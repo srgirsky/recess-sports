@@ -38,6 +38,8 @@ import {
   DoubleSide,
   EdgesGeometry,
   Fog,
+  GreaterDepth,
+  Group,
   LineBasicMaterial,
   LineSegments,
   Mesh,
@@ -1250,6 +1252,22 @@ export class GameView {
     );
     this.scene.add(ball);
     this.refs.ball = ball;
+
+    // The pitch can cross behind the batter's helmet for a quarter second.
+    // Only paint the pixels hidden behind nearer geometry. The ordinary
+    // lit ball writes depth first, so clear flight keeps its shading. Both
+    // passes inherit the ball's scale, trajectory and intentional hiding.
+    const hidden = { depthFunc: GreaterDepth, depthWrite: false, transparent: true, toneMapped: false };
+    const rim = new Mesh(ball.geometry, new MeshBasicMaterial({ ...hidden, color: 0x14202e }));
+    const mark = new Mesh(ball.geometry, new MeshBasicMaterial({ ...hidden, color: 0xfff4de }));
+    rim.scale.setScalar(1.24);
+    rim.renderOrder = 43;
+    mark.renderOrder = 44;
+    const marker = new Group();
+    marker.add(rim, mark);
+    marker.visible = false;
+    ball.add(marker);
+    this.refs.pitchMarker = marker;
 
     // BB2026's two load-bearing live-play cues: a ground shadow that makes
     // height readable and a ring around the one fielder receiving steering.
@@ -2979,7 +2997,8 @@ export class GameView {
       this.cue = null;
       return;
     }
-    this.applyCue(chooseCamera(cameraInputFor(frame, holdElapsedSec, this.stealCam(frame)), this.cue ?? undefined), dt);
+    const input = cameraInputFor(frame, holdElapsedSec, this.stealCam(frame));
+    this.applyCue(chooseCamera(input, this.cue ?? undefined, this.camera.aspect), dt);
   }
 
   /** The steal cam's subject when the view wants it: the runner's spot and his bag. */
@@ -3019,7 +3038,7 @@ export class GameView {
         );
       }
     }
-    this.camera.fov = rig.fov;
+    this.camera.fov = next.fov ?? rig.fov;
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.target);
     this.camera.updateProjectionMatrix();

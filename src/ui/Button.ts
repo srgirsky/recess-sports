@@ -6,7 +6,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../config';
 import { FONT, OUTLINE, OUTLINE_HEX, RADIUS } from './theme';
-import { tagUi } from './layout';
+import { hitFromBox, tagUi } from './layout';
 
 export interface ButtonOpts {
   x: number;
@@ -67,11 +67,6 @@ export function makeButton(scene: Phaser.Scene, opts: ButtonOpts): Phaser.GameOb
 
   container.add([g, text]);
   container.setSize(w, h + lip);
-  container.setInteractive({
-    hitArea: new Phaser.Geom.Rectangle(-w / 2, -h / 2, w, h + lip),
-    hitAreaCallback: Phaser.Geom.Rectangle.Contains,
-    useHandCursor: true,
-  });
 
   const press = () => {
     draw(lip);
@@ -92,7 +87,7 @@ export function makeButton(scene: Phaser.Scene, opts: ButtonOpts): Phaser.GameOb
   // The drawn shape runs from -h/2 - stroke/2 down to +h/2 + lip + stroke/2, so
   // the true box is BELOW-centre by lip/2. `setSize(w, h + lip)` alone reports
   // the right size at the wrong place; layout needs both.
-  return tagUi(container, {
+  tagUi(container, {
     role: 'button',
     ox: 0,
     oy: lip / 2,
@@ -100,4 +95,7 @@ export function makeButton(scene: Phaser.Scene, opts: ButtonOpts): Phaser.GameOb
     h: h + lip + 5,
     label: opts.label,
   });
+  // The face and lip are clickable up to the centre of the 5px outline.
+  hitFromBox(container, { padX: -2.5, padY: -2.5 });
+  return container;
 }

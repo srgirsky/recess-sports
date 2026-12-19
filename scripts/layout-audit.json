@@ -20,6 +20,8 @@
   "scenes": [
     { "id": "GameSetup", "key": "GameSetup", "cycleVenues": true, "cycleDifficulties": true },
     { "id": "Schoolyard title", "key": "Schoolyard", "data": { "straightToDraft": false }, "settle": 2500 },
+    { "id": "Lineup", "key": "Lineup" },
+    { "id": "Lineup second player", "key": "Lineup", "data": { "matchType": "passplay", "pass": 2 } },
     { "id": "Settings", "key": "Settings" },
     { "id": "Album", "key": "Album" },
     { "id": "Lobby", "key": "Lobby" },

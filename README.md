@@ -44,9 +44,14 @@ can still play, but saves and preferences may disappear on reload.
 - Tap to swing or pitch. With a keyboard, use **Space** at the plate and
   **Esc** to pause or resume. A focused 3D button takes Space for itself.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
-  throw or send a runner. **More Games → Learn to Play** starts a coached inning.
+  throw or send a runner. Narrow windows automatically widen the pitch
+  view to keep both the mound and plate on screen. A cream dot with a dark
+  rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
+  starts a coached inning.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
+  On the lineup screen, select two names to swap batting order or two
+  fielders to swap positions. **Play Ball** sits beside **Auto**.
 
 ### 3D review flags
 
@@ -587,9 +592,9 @@ npx playwright install chromium   # once
 npm run audit:layout
 ```
 
-It sweeps the content that actually causes trouble (all three venues, every
-difficulty, the longest of the 56 team names, all five Result variants) in both
-the Fredoka and font-blocked states. Deliberate exceptions live in
+It checks venues, difficulty settings, solo and second-player lineups,
+long team names and results with Fredoka loaded and blocked. Tap checks
+include Phaser's display origin for both text and containers. Deliberate exceptions live in
 `scripts/layout-audit.json` with a written reason. It also runs in CI
 (`.github/workflows/ci.yml`) on every pull request.
 

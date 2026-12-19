@@ -140,6 +140,9 @@ async function auditScene(page, spec, loose) {
       }
 
       let data = spec.data;
+      if (spec.key === 'Lineup') {
+        data = { ...data, playerTeam: team, aiTeam: ids.slice(9, 18) };
+      }
       if (spec.result) {
         // The box score is content too: the nine LONGEST names, every column
         // at double digits, both teams lined (pass-and-play features the

@@ -45,6 +45,7 @@ export interface SceneRefs {
   directors: Map<string, AnimationDirector>;
   ball: Object3D;
   /** Render-only field chrome. Optional so non-game review surfaces stay cheap. */
+  pitchMarker?: Object3D;
   ballShadow?: Object3D;
   activeFielderRing?: Object3D;
 }
@@ -223,6 +224,7 @@ export function applySnapshot(refs: SceneRefs, snap: ReplaySnapshot, view: Snaps
     }
   }
   refs.ball.position.set(snap.ball[0], snap.ball[1], snap.ball[2]);
+  if (refs.pitchMarker) refs.pitchMarker.visible = false;
   const at = { x: snap.ball[0], y: snap.ball[1], z: snap.ball[2] };
   const presence = ballPresenceCue(at, view.cameraAt ?? { x: 0, y: 0, z: 0 }, 'live', view.cameraAt !== undefined, view.ballProjection);
   refs.ball.scale.setScalar(presence.scale);
@@ -238,6 +240,7 @@ export function applySnapshot(refs: SceneRefs, snap: ReplaySnapshot, view: Snaps
 /** Field chrome reads the already-positioned ball and active fielder. */
 function applyReadability(refs: SceneRefs, frame: LiveFrame, view: FrameViewOptions): void {
   const enabled = view.readability !== false;
+  if (refs.pitchMarker) refs.pitchMarker.visible = enabled && frame.phase === 'pitch';
   const presence = ballPresenceCue(
     { x: refs.ball.position.x, y: refs.ball.position.y, z: refs.ball.position.z },
     view.cameraAt ?? { x: 0, y: 0, z: 0 },

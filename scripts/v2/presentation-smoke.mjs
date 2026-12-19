@@ -139,6 +139,7 @@ const REACH = (untilSrc, paintTicks, endIsReach = false, step = 6) => `(async ()
     replay: s.replaying === true,
     replayUp: document.body.classList.contains('replay'),
     tape: Array.isArray(s.tape) ? s.tape.length : 0,
+    pitchMarker: s.refs.pitchMarker?.parent === s.refs.ball && s.refs.pitchMarker.visible,
     ball: { x: +s.refs.ball.position.x.toFixed(2), y: +s.refs.ball.position.y.toFixed(2), z: +s.refs.ball.position.z.toFixed(2), visible: s.refs.ball.visible },
     // Live-play probe: who holds the ball, whether a throw is in the air, and
     // the runner picture — the fields the live beats assert on.
@@ -182,7 +183,10 @@ const BEATS = [
     name: 'pitch-flight',
     until: '(f, s) => f.phase === "pitch" && s.pitchElapsed > 0.12',
     paint: 4,
-    expect: (r) => [[r.ball.visible === true, 'the pitched ball is visible']],
+    expect: (r) => [
+      [r.ball.visible === true, 'the pitched ball is visible'],
+      [r.pitchMarker, 'the occlusion marker follows the pitched ball'],
+    ],
   },
   {
     name: 'between',
@@ -220,6 +224,7 @@ const BEATS = [
     expect: (r) => [
       [r.phase === 'live', `a ball in play goes live (got phase ${r.phase})`],
       [r.ball.visible === true, 'the live ball is visible'],
+      [!r.pitchMarker, 'the pitch marker clears on contact'],
     ],
   },
   {
@@ -412,6 +417,21 @@ async function frontDoorBeats(browser, failures, report) {
       return false;
     });
     if (!pitch) return failures.push('front-door: never reached the first pitch');
+    // Rotate at release. A HUD can fit perfectly while the real ball is
+    // outside the camera. Inspect the painted scene after each resize.
+    for (const [width, height] of [[390, 844], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      const inFrame = await page.evaluate(() => {
+        window.dispatchEvent(new Event('resize'));
+        const app = window.__spike;
+        app.devPaint(1);
+        const { camera, refs } = app.game;
+        const p = refs.ball.getWorldPosition(refs.ball.position.clone()).project(camera);
+        return Math.abs(camera.aspect - innerWidth / innerHeight) < 0.01 &&
+          Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95 && Math.abs(p.z) < 1;
+      });
+      await shoot(`release-${width}`, inFrame, `pitch release stays in frame at ${width}×${height}`);
+    }
     await page.keyboard.press('Escape');
     await page.keyboard.press('Space');
     const frozen = await page.evaluate(() =>
@@ -503,6 +523,7 @@ const REPLAY_BEATS = [
     expect: (r) => [
       [r.replay === true, 'the tape is playing back after the play-end hold'],
       [r.replayUp === true, 'the letterbox and badge are up (body.replay)'],
+      [!r.pitchMarker, 'the pitch marker stays off during replay'],
       [r.phase === 'between', 'the sim is frozen on its between frame while the tape plays'],
     ],
   },

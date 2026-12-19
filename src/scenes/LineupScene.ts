@@ -16,7 +16,7 @@ import { storyLineup } from '../systems/quirks';
 import { autoAssign, swapOrder, swapPositions, validateLineup, type LineupPlan } from '../systems/lineup';
 import { makeButton } from '../ui/Button';
 import { heading, ribbon, pill, FONT } from '../ui/theme';
-import { tagUi, hitFromBox } from '../ui/layout';
+import { column, hitFromBox, MIN_TOUCH, row, tagUi } from '../ui/layout';
 import { activeSession, dropSession } from '../net/peer';
 import { popIn } from '../ui/anim';
 import * as audio from '../systems/audio';
@@ -62,12 +62,12 @@ const PAD_SPOTS: Record<PositionId, { x: number; y: number }> = {
   C: { x: 700, y: 520 },
   P: { x: 700, y: 420 },
   '1B': { x: 800, y: 400 },
-  '2B': { x: 758, y: 330 },
-  SS: { x: 642, y: 330 },
+  '2B': { x: 758, y: 310 },
+  SS: { x: 642, y: 310 },
   '3B': { x: 600, y: 400 },
-  LF: { x: 570, y: 240 },
-  CF: { x: 700, y: 215 },
-  RF: { x: 830, y: 240 },
+  LF: { x: 570, y: 218 },
+  CF: { x: 700, y: 185 },
+  RF: { x: 830, y: 218 },
 };
 
 interface Chip {
@@ -214,14 +214,14 @@ export class LineupScene extends Phaser.Scene {
       this.matchType === 'passplay' ? (this.pass === 2 ? '2️⃣ PLAYER 2' : '1️⃣ PLAYER 1') : '⚾ YOUR';
     ribbon(this, GAME_WIDTH / 2, 46, `${who} LINEUP`);
     heading(this, 190, 96, '1 → 9', 26, '#fff4de');
-    heading(this, 700, 96, 'POSITIONS', 26, '#fff4de');
+    heading(this, 700, 110, 'POSITIONS', 26, '#fff4de');
 
     this.buildChips();
     this.buildIdentityPicker();
     this.queueJerseys();
 
-    makeButton(this, {
-      x: 190,
+    const auto = makeButton(this, {
+      x: 0,
       y: GAME_HEIGHT - 56,
       label: 'AUTO',
       icon: '⚡',
@@ -234,8 +234,8 @@ export class LineupScene extends Phaser.Scene {
         this.buildChips();
       },
     });
-    makeButton(this, {
-      x: GAME_WIDTH - 190,
+    const play = makeButton(this, {
+      x: 0,
       y: GAME_HEIGHT - 56,
       label: 'PLAY BALL!',
       icon: '▶',
@@ -243,6 +243,8 @@ export class LineupScene extends Phaser.Scene {
       height: 74,
       onClick: () => this.go(),
     });
+    // Leave home plate clear all the way through the catcher's label.
+    row([auto, play], { left: 60, gap: 48 });
   }
 
   private go(): void {
@@ -360,25 +362,40 @@ export class LineupScene extends Phaser.Scene {
       return;
     }
 
-    UNIFORM_COLORS.forEach((u, i) => {
+    // Give each choice the same target even when the glyph is small. Put
+    // the two grids between the order and the diamond, above the buttons.
+    const choice = (art: Phaser.GameObjects.GameObject, label: string, pick: () => void) => {
+      const cell = this.add.container(0, 0, [art]);
+      tagUi(cell, { role: 'icon', ox: 0, oy: 0, w: MIN_TOUCH, h: MIN_TOUCH, label });
+      hitFromBox(cell);
+      cell.on('pointerdown', pick);
+      root.add(cell);
+      return cell;
+    };
+    const colors = UNIFORM_COLORS.map((u, i) => {
       const dot = this.add
-        .circle((i % 4) * 34 - 51, 74 + Math.floor(i / 4) * 34, 13, parseInt(u.jersey.slice(1), 16))
+        .circle(0, 0, 18, parseInt(u.jersey.slice(1), 16))
         .setStrokeStyle(3, i === this.identity.color ? COLORS.gold : COLORS.ink, 1);
-      dot.setInteractive();
-      dot.on('pointerdown', () => this.setIdentity({ ...this.identity, color: i }));
-      root.add(dot);
+      return choice(dot, u.jersey, () => this.setIdentity({ ...this.identity, color: i }));
     });
-    TEAM_LOGOS.forEach((l, i) => {
+    const logos = TEAM_LOGOS.map((l, i) => {
       const t = this.add
-        .text((i % 4) * 36 - 54, 152 + Math.floor(i / 4) * 38, l.icon, {
-          fontSize: i === this.identity.logo ? '30px' : '22px',
+        .text(0, 0, l.icon, {
+          fontSize: i === this.identity.logo ? '34px' : '26px',
         })
         .setOrigin(0.5);
       t.setAlpha(i === this.identity.logo ? 1 : 0.65);
-      t.setInteractive();
-      t.on('pointerdown', () => this.setIdentity({ ...this.identity, logo: i }));
-      root.add(t);
+      return choice(t, l.name, () => this.setIdentity({ ...this.identity, logo: i }));
     });
+    const rows = [];
+    for (const group of [colors, logos]) {
+      for (let i = 0; i < group.length; i += 3) {
+        const cells = group.slice(i, i + 3);
+        row(cells, { centerX: 0, gap: 2 });
+        rows.push(cells);
+      }
+    }
+    column(rows, { top: 60, gap: 2 });
     this.identityUi = root;
   }
 
@@ -438,13 +455,13 @@ export class LineupScene extends Phaser.Scene {
     this.chips = [];
 
     // Batting order: two columns of portrait chips, numbered.
-    this.plan.order.forEach((id, i) => {
-      const col = i < 5 ? 0 : 1;
-      const row = i % 5;
-      const x = 105 + col * 165;
-      const y = 158 + row * 88;
-      this.chips.push(this.makeChip(x, y, id, 'order', i, `${i + 1}`));
+    const order = this.plan.order.map((id, i) => {
+      const chip = this.makeChip(i < 5 ? 76 : 236, 0, id, 'order', i, `${i + 1}`);
+      this.chips.push(chip);
+      return chip.container;
     });
+    const lines = order.slice(0, 5).map((first, i) => [first, ...order.slice(i + 5, i + 6)]);
+    column(lines, { top: 120, bottom: 532, gap: 2, justify: 'space-between' });
 
     // Position pads on the diamond.
     const byPos = new Map<PositionId, string>();
@@ -496,12 +513,15 @@ export class LineupScene extends Phaser.Scene {
         })
         .setOrigin(0, 0.5)
         .setStroke('#14202e', 4);
+      name.setScale(Math.min(1, 66 / name.width));
       c.add(name);
     }
-    c.setSize(84, 78);
-    // setInteractive only — no Text is created, removed or reordered here, so
-    // this stays neutral to the seeded goldlog stream (see AGENTS.md).
-    tagUi(c, { role: 'card', ox: 0, oy: 0, w: 84, h: 78, label: char.name.split(' ')[0] });
+    // Include the name beside each portrait and the tag below each fielder.
+    const box = kind === 'order'
+      ? { ox: 31, oy: 0, w: 158, h: 80 }
+      : { ox: 0, oy: 4, w: 84, h: 84 };
+    c.setSize(box.w, box.h);
+    tagUi(c, { role: 'card', ...box, label: char.name.split(' ')[0] });
     hitFromBox(c);
     const chip: Chip = { container: c, ring, kind, slot };
     c.on('pointerdown', () => this.tapChip(chip, char.name));

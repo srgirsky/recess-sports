@@ -48,10 +48,9 @@ function hitBox(o: Item): Box | null {
   const h = input?.hitArea as Phaser.Geom.Rectangle | undefined;
   if (!h || typeof h.width !== 'number') return null;
   const d = o.getWorldTransformMatrix().decomposeMatrix();
-  const isText = (o as Phaser.GameObjects.GameObject).type === 'Text';
-  const t = o as unknown as { width: number; height: number; originX: number; originY: number };
-  const lx = h.x + h.width / 2 - (isText ? t.width * t.originX : 0);
-  const ly = h.y + h.height / 2 - (isText ? t.height * t.originY : 0);
+  const target = o as Item & Phaser.GameObjects.Components.Origin;
+  const lx = h.x + h.width / 2 - target.displayOriginX;
+  const ly = h.y + h.height / 2 - target.displayOriginY;
   return {
     x: d.translateX + lx * d.scaleX,
     y: d.translateY + ly * d.scaleY,
