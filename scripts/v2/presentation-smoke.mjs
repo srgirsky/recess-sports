@@ -150,6 +150,7 @@ const REACH = (untilSrc, paintTicks, endIsReach = false, step = 6) => `(async ()
     ev: (window.__ev ?? []).reduce((m, e) => { m[e.t] = (m[e.t] ?? 0) + 1; return m; }, {}),
     hr: (window.__ev ?? []).filter((e) => e.t === 'contact' && e.hit === 'HR' && !e.foul).length,
     gameOver: (window.__result ?? null) !== null,
+    callout: document.querySelector('.play-callout.is-open .play-callout__label')?.textContent ?? null,
   };
 })()`;
 
@@ -162,6 +163,7 @@ const BEATS = [
     expect: (r) => [
       [r.batter?.clip === 'bat_stance', `batter waits in bat_stance (got ${r.batter?.clip})`],
       [r.batter?.bat === true, 'the batter holds a visible bat'],
+      [r.callout !== 'OUT', 'the last out has cleared before the new batter steps in'],
       [r.catcher?.clip === 'catcher_squat', `catcher squats in catcher_squat (got ${r.catcher?.clip})`],
     ],
   },
@@ -289,7 +291,11 @@ const BEATS = [
     name: 'half-flip',
     until: '(f) => f.half === "bottom"',
     paint: 30,
-    expect: (r) => [[r.half === 'bottom', 'the inning flips to the YOU-PITCH half']],
+    expect: (r) => [
+      [r.half === 'bottom', 'the inning flips to the YOU-PITCH half'],
+      [r.batter?.bat === true, 'the new batter has a bat after changing sides'],
+      [r.catcher?.clip === 'catcher_squat', 'the new catcher crouches clear of the plate'],
+    ],
   },
   {
     name: 'fly-catch',
@@ -385,6 +391,39 @@ async function frontDoorBeats(browser, failures, report) {
       rearmed !== null,
       rearmed ? 'the CPU picked and the turn came back' : 'the draft never handed the turn back'
     );
+    if (!rearmed) return;
+
+    // Exercise the modal and field on one real pitch, with no rAF between
+    // keys. A shortcut leaking through pause would spend the only swing.
+    await page.$eval('.draft-head__fill', (el) => el.click());
+    await page.$eval('.draft-preview .btn--hero', (el) => el.click());
+    await page.$eval('.screen--team .btn--hero', (el) => el.click());
+    await page.waitForFunction(() => !document.body.classList.contains('screen-open'), null, { polling: 100 });
+    const pitch = await page.evaluate(() => {
+      const app = window.__spike;
+      for (let i = 0; i < 600; i++) {
+        if (app.devStepFixedClock(1)?.phase === 'pitch') {
+          app.devPaint(1);
+          window.__swings = 0;
+          app.game.onInput((verb) => { if (verb === 'swing') window.__swings++; });
+          return true;
+        }
+      }
+      return false;
+    });
+    if (!pitch) return failures.push('front-door: never reached the first pitch');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Space');
+    const frozen = await page.evaluate(() =>
+      !!document.querySelector('.screen--pause') && window.__swings === 0
+    );
+    if (!frozen) failures.push('front-door: Escape did not pause or Space swung through the menu');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Space');
+    const swung = await page.evaluate(() =>
+      !document.querySelector('.screen--pause') && window.__swings === 1
+    );
+    if (!swung) failures.push('front-door: no swing after resuming');
   } finally {
     for (const e of errors) failures.push(`front-door pageerror: ${e}`);
     await page.close().catch(() => {});

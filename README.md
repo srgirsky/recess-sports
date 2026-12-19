@@ -5,7 +5,7 @@ characters, then play a short pitch-and-swing game. **The characters are the
 product** — every player draft pick is tallied (the "voting machine"), so pick
 rates tell us which kids to turn into toys and shows.
 
-Built with **Phaser 3 + TypeScript + Vite**. It's a static site — no server, no
+Built with **three.js** (3D), **Phaser 3** (Classic), TypeScript and Vite. It's a static site — no server, no
 database, free to host. All state (including pick tallies) lives in the browser
 for now; a real cross-player backend comes later.
 
@@ -29,18 +29,33 @@ runserver, but faster).
 
 ### Two games, one dev server
 
-The repo builds **two entry points**, and the same `npm run dev` serves both:
-
-| URL | what |
+| Local URL | Game |
 |---|---|
-| `http://localhost:5173/` | **v1** — the shipped Phaser game. Live, stable. |
-| `http://localhost:5173/v2/` | **v2** — the three.js rebuild, in progress. |
+| `http://localhost:5173/` | 3D by default. A bare visit remembers a previous Classic choice. |
+| `http://localhost:5173/v2/` | Always opens the 3D game. |
+| `http://localhost:5173/classic/` | Classic, the 2D Phaser game. |
 
-v2 currently boots the **Look Spike** (the 3D park + proxy characters, for
-judging the art direction). Useful query flags:
+Both title screens let you switch games. If 3D cannot start on your device,
+use **Classic** on the recovery screen. When browser storage is blocked you
+can still play, but saves and preferences may disappear on reload.
+
+### Playing
+
+- Tap to swing or pitch. With a keyboard, use **Space** at the plate and
+  **Esc** to pause or resume. A focused 3D button takes Space for itself.
+- In 3D, move the pointer to aim, drag to field a ball, and tap a base to
+  throw or send a runner. **More Games → Learn to Play** starts a coached inning.
+- In Classic, turning a phone sideways gives you a bigger field. In portrait
+  you can also use the large **Swing** or **Pitch** button below the field.
+
+### 3D review flags
+
+Append these to `/v2/`. Combine flags with `&`.
 
 | flag | effect |
 |---|---|
+| `?play=1` | go straight to a game with no menus |
+| `?spike=1` | open the Look Spike to review the park and cast |
 | `?anims=1` | the **Animation Spike** — review every clip (see below) |
 | `?kids=18` | force the worst-case character count for a perf read |
 | `?kid=<id>` | fill the Look Spike with one character for close model review |
@@ -559,22 +574,9 @@ npm run sync:decoders
 
 `npm test` fails if they drift from the installed `three`.
 
-## Where the two games live
-
-The site ships **two games from one build**:
-
-| URL | Game |
-|---|---|
-| `/` | **v2** — the three.js rebuild. The front door. |
-| `/v2/` | the same page, kept as a permanent alias: every measurement script, `npm run audit:v2-layout` and `.claude/skills/verify` drive it by URL. |
-| `/classic/` | **v1** — the shipped Phaser game, unchanged. Still holds Recess Week, the sticker album, pass-and-play and online play. |
-
-Each links to the other, so nothing is reachable only by typing a URL. v1 was
-**moved, not retired**; `src/` outside `src/v2/**` is still frozen.
-
 ## Checking the layout
 
-Every menu screen is a fixed 960×640 absolute layout, and pills size themselves
+Each Classic menu uses a fixed 960×640 layout, and pills size themselves
 to their *rendered* text — so a label change or a platform's wider emoji can push
 two controls into each other. This boots every screen headlessly and fails if any
 two pieces of chrome overlap, leave the frame, collide in tap-area, or end up too

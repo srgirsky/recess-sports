@@ -31,7 +31,7 @@ import { cloneState, sampleAt, stepFlight, type BallState } from '../sim/flight'
 import type { KidView } from './CharacterModel';
 import { AnimationDirector } from './AnimationDirector';
 import type { CameraInput } from './cameraCues';
-import { clipSpec, type AnimName } from './clips';
+import { clipSpec, holdsBat, type AnimName } from './clips';
 import { activeFielderCue, ballPresenceCue, ballShadowCue, type BallProjection } from './readabilityCues';
 import { homeRunTrot, throwFacingTarget } from './actionCues';
 import { battingPlacement, battingRunOut } from './battingPose';
@@ -315,7 +315,10 @@ function applyIdleDefence(
     // same reason the posts are: whoever just came in from batting still has
     // last half's state.
     dir?.setGloveVisible(true);
-    if (!protectedIds.has(id) && !holdsOneShot(dir)) {
+    // A new pitch needs the catcher below the plate camera even if the
+    // last play's reaction is still running when the teams change sides.
+    const crouch = pos === 'C' && frame.phase === 'windup';
+    if (!protectedIds.has(id) && (crouch || !holdsOneShot(dir))) {
       if (pos === 'C') dir?.play(CATCHER_STANCE);
       else dir?.setLocomotionSpeed(0);
     }
@@ -382,7 +385,10 @@ function applyIdleDefence(
       dir.battingPose.contact = batter.root.parent ? batter.root.parent.localToWorld(point) : point;
     } else if (dir && frame.phase === 'windup') dir.battingPose.contact = null;
     dir?.setGloveVisible(false);
-    if (!protectedIds.has(frame.batterId) && !holdsOneShot(dir)) dir?.play('bat_stance');
+    // At the next windup a throw or cheer left over from the field must
+    // give way to a bat. Preserve a bunt and the swing's follow-through.
+    const needsBat = frame.phase === 'windup' && dir?.playing && !holdsBat(dir.playing);
+    if (!protectedIds.has(frame.batterId) && (needsBat || !holdsOneShot(dir))) dir?.play('bat_stance');
   }
 }
 

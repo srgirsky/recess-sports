@@ -489,7 +489,7 @@ export class GameView {
   private aimBar: Mesh | null = null;
   private spotMarker: Mesh | null = null;
   private readonly ndc = new Vector2();
-  private pointerDownAt = 0;
+  private press: { id: number; at: number; phase: LiveFrame['phase'] } | null = null;
   /** Frozen by the pause screen. The renderer keeps painting; time stops. */
   private paused = false;
   private pauseBtn: HTMLButtonElement | null = null;
@@ -521,7 +521,7 @@ export class GameView {
   private hold: { play: PlayState; sec: number; total: number } | null = null;
   /** The plate appearance that just ended, waiting for `advance` to stage its reactions. */
   private paEvent: Extract<SimEvent, { t: 'pa' }> | null = null;
-  /** A batter's reaction held back until his home-run trot is over. */
+  /** The pitcher finishing a catch or the batter rounding the bases. */
   private pendingReaction: { id: string; won: boolean } | null = null;
   /**
    * The instant replay's tape: one snapshot per DRAWN live tick of the play in
@@ -556,6 +556,8 @@ export class GameView {
   });
   private readonly matchupTally = new MatchupTally();
   private readonly callouts: PlayCallouts;
+  /** Pauses stop this clock. Fixed steps without a paint still advance it. */
+  private calloutMs = 0;
   private pickerEl: HTMLElement | null = null;
   private controlHintEl: HTMLElement | null = null;
   private teamNames: ScoreboardTeams = { away: 'ROCKETS', home: 'COMETS' };
@@ -669,6 +671,9 @@ export class GameView {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', (e) => {
+      if (this.press?.id === e.pointerId) this.press = null;
+    });
     window.addEventListener('keydown', this.onKeyDown);
   }
 
@@ -773,13 +778,16 @@ export class GameView {
   }
 
   private readonly onPointerDown = (e: PointerEvent): void => {
-    this.pointerDownAt = performance.now();
+    if (!e.isPrimary || e.button !== 0 || this.paused) return;
+    this.press = null;
     // Any tap skips a replay — the canvas already receives every non-HUD tap
     // by construction, so no new target exists to size or audit.
     if (this.replay) {
       this.endReplay();
       return;
     }
+    if (!this.frame) return;
+    this.press = { id: e.pointerId, at: performance.now(), phase: this.frame.phase };
     if (this.batting) {
       const h = this.toPlateHeight(e);
       if (h !== null) this.aimHeightFt = h;
@@ -803,6 +811,7 @@ export class GameView {
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!e.isPrimary || this.paused || this.replay) return;
     // ★ AIM TRACKS WITHOUT A BUTTON HELD; steering needs one. A batter is
     // watching the ball for its whole flight and has nothing to press until he
     // decides to swing, so requiring a drag would make the aim unreachable
@@ -818,7 +827,7 @@ export class GameView {
       return;
     }
     if (this.liveControl !== 'field') return;
-    if (e.buttons === 0) return;
+    if (e.buttons === 0 || this.press?.id !== e.pointerId) return;
     const at = this.toField(e);
     if (at) {
       this.inputs.pointer = at;
@@ -834,8 +843,18 @@ export class GameView {
    * Tapping a BASE throws to it; tapping anywhere else, while chasing, dives.
    */
   private readonly onPointerUp = (e: PointerEvent): void => {
-    const quick = performance.now() - this.pointerDownAt < TAP_MAX_MS;
-    if (!quick) return;
+    // A skip, cancelled touch, or release from a different phase cannot
+    // become a swing, a pitch, or a dive in the play that follows it.
+    const press = this.press;
+    if (!press || press.id !== e.pointerId) return;
+    this.press = null;
+    if (this.paused || this.replay || press.phase !== this.frame?.phase) return;
+    if (performance.now() - press.at >= TAP_MAX_MS) return;
+    this.act(e);
+  };
+
+  /** Space uses the same plate timing and current aim as a quick field tap. */
+  private act(e?: PointerEvent): void {
     if (this.batting) {
       // ★ THE TAP IS THE WHOLE SWING, and it carries the time it happened
       // rather than firing immediately: the pitch resolves when the frame ends,
@@ -856,7 +875,7 @@ export class GameView {
     }
     if (this.onTheMound) {
       // A throw over is still in the air: the pitcher has no ball to pitch.
-      if (this.pickoffRun) return;
+      if (this.pickoffRun || this.deliveryStarted) return;
       // ★ THE TAP RELEASES IT. There is no meter to fill — `sim.humanPitch`:
       // how hard it leaves the hand is the kid's arm and how far it misses the
       // spot is his `pitching` stat, so a meter would be a second source for
@@ -876,7 +895,7 @@ export class GameView {
       return;
     }
     const liveControl = this.liveControl;
-    if (!liveControl) return;
+    if (!liveControl || !e) return;
     const at = this.toField(e);
     if (!at) return;
     // Keep the batting-side invariant explicit at the tap dispatch. The mode
@@ -890,7 +909,7 @@ export class GameView {
       this.inputs.dive = true;
       this.tapped('dive');
     }
-  };
+  }
 
   /**
    * v1's baserunning verb, unchanged: tap a base AHEAD of a runner to send him,
@@ -920,12 +939,28 @@ export class GameView {
 
   /** Number keys pick the pitch (5-7 the specials); Q/W/E propose a spend. Both labelled in the HUD. */
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    const i = KINDS.indexOf(KINDS[Number(e.key) - 1]);
-    if (Number(e.key) >= 1 && Number(e.key) <= KINDS.length && i >= 0) {
-      this.pitchKind = KINDS[Number(e.key) - 1];
+    if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (document.body.classList.contains('screen-open')) return;
+    if (e.key === 'Escape') {
+      this.pauseRequest?.();
+      return;
     }
-    const special = SPECIAL_KINDS.find((k) => specialKey(k) === Number(e.key));
-    if (special) this.pickSpecial(special);
+    if (this.paused) return;
+    if (e.key === ' ') {
+      // A focused button owns Space, including mute and pause.
+      if (e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      if (this.replay) this.endReplay();
+      else this.act();
+      return;
+    }
+    if (this.replay) return;
+    if (this.onTheMound && !this.deliveryStarted) {
+      const kind = KINDS[Number(e.key) - 1];
+      if (kind && !this.baseCards.get(kind)?.hidden) this.pitchKind = kind;
+      const special = SPECIAL_KINDS.find((k) => specialKey(k) === Number(e.key));
+      if (special) this.pickSpecial(special);
+    }
     const spend = SPEND_KINDS.find((k) => SPEND_CARDS[k].key === e.key.toUpperCase());
     if (spend) this.proposeSpend(spend);
     if (e.key.toUpperCase() === 'B') this.toggleBunt();
@@ -1736,6 +1771,7 @@ export class GameView {
     this.slidLegs.clear();
     this.diveClips.clear();
     this.inputs = {};
+    this.press = null;
     this.stealRun = null;
     this.pickoffRun = null;
     this.heldPickoff = null;
@@ -1815,14 +1851,18 @@ export class GameView {
 
   /** Let both principals react to the plate appearance they just finished.
    * The bridge protects these one-shots from its idle loops until they settle.
-   * A batter who homered is trotting for the hold; his cheer waits for the
-   * plate, or he would celebrate in place while sliding round the bases. */
+   * Wait for the hold to finish before replacing a pitcher's catch or
+   * a batter's home-run trot with a celebration. */
   private stageReactions(): void {
     const e = this.paEvent;
     if (!e) return;
     this.paEvent = null;
     const batterWon = e.result === 'hit' || e.result === 'walk';
-    this.refs.directors.get(e.pitcherId)?.playReaction(!batterWon, { restart: true });
+    const pitcherCaught = this.hold?.play.events.some((event) =>
+      event.t === 'catch' && event.fielder === e.pitcherId
+    );
+    if (pitcherCaught) this.pendingReaction = { id: e.pitcherId, won: !batterWon };
+    else this.refs.directors.get(e.pitcherId)?.playReaction(!batterWon, { restart: true });
     if (this.hold?.play.homeRun) this.pendingReaction = { id: e.batterId, won: batterWon };
     else this.refs.directors.get(e.batterId)?.playReaction(batterWon, { restart: true });
   }
@@ -1972,6 +2012,7 @@ export class GameView {
   /** Freeze or resume the whole view. See the tick's pause branch. */
   setPaused(paused: boolean): void {
     this.paused = paused;
+    this.press = null;
     // On the App path a pause screen covers the HUD, so the glyph swap is
     // invisible there; on the bare play surface the button IS the resume.
     if (this.pauseBtn) {
@@ -2588,33 +2629,33 @@ export class GameView {
     }) ?? null;
   }
 
-  private readonly tick = (now: number): void => {
-    const dt = Math.min((now - this.last) / 1000, 0.1);
-    this.last = now;
+  private readonly tick = (frameMs: number): void => {
+    const dt = Math.min((frameMs - this.last) / 1000, 0.1);
+    this.last = frameMs;
 
     // Paused is FROZEN, not torn down: the park stays visible behind the
     // pause screen, but no sim time, no animation and no chrome advances —
     // and nothing accumulates, so resuming does not fast-forward.
     if (this.paused) {
       this.acc = 0;
-      this.renderer.render(this.scene, this.camera, now);
+      this.renderer.render(this.scene, this.camera, frameMs);
       requestAnimationFrame(this.tick);
       return;
     }
 
+    this.calloutMs += dt * 1000;
+    const now = this.calloutMs;
+    this.callouts.tick(now);
     // A replay is playback, not time: the pump is skipped exactly as pause
     // skips it, and the game resumes on the same sim instant it left.
     if (this.replay) {
       this.acc = 0;
-      this.callouts.tick(now);
       this.stepReplay(dt);
-      this.renderer.render(this.scene, this.camera, now);
+      this.renderer.render(this.scene, this.camera, frameMs);
       requestAnimationFrame(this.tick);
       return;
     }
 
-    // The verdict's beat runs on this clock, never the wall's (PlayCallouts).
-    this.callouts.tick(now);
     // ★ FIXED-STEP ACCUMULATOR. The sim never sees the render delta.
     this.acc += dt;
     const step = 1 / SIM_HZ;
@@ -2626,7 +2667,7 @@ export class GameView {
       this.pendingReplay = false;
       if (this.startReplay()) {
         this.stepReplay(0);
-        this.renderer.render(this.scene, this.camera, now);
+        this.renderer.render(this.scene, this.camera, frameMs);
         requestAnimationFrame(this.tick);
         return;
       }
@@ -2690,7 +2731,7 @@ export class GameView {
       }
       this.paintHud(this.frame);
     }
-    this.renderer.render(this.scene, this.camera, now);
+    this.renderer.render(this.scene, this.camera, frameMs);
     this.renderDraftPresentation();
     requestAnimationFrame(this.tick);
   };
@@ -3013,6 +3054,19 @@ export class GameView {
   private mountHud(): void {
     const hud = document.getElementById('hud');
     if (!hud) return;
+    // Pointer presses are immediate. Keyboard and assistive clicks have
+    // zero detail and no pointerdown, so route only those through click.
+    const bind = (button: HTMLButtonElement, action: () => void) => {
+      const run = () => {
+        if (!this.paused && !this.replay && !document.body.classList.contains('screen-open')) action();
+      };
+      button.addEventListener('pointerdown', (e) => {
+        if (e.isPrimary && e.button === 0) run();
+      });
+      button.addEventListener('click', (e) => {
+        if (e.detail === 0) run();
+      });
+    };
     // The pause, top-left — the mute's mirror, and the one exit a five-year-old
     // has from a game going badly (re-audit #4: no in-game pause/quit existed).
     const pause = document.createElement('button');
@@ -3047,7 +3101,7 @@ export class GameView {
     };
     KINDS.forEach((kind, i) => {
       const card = pitchCard(kind, i + 1);
-      card.addEventListener('pointerdown', () => {
+      bind(card, () => {
         this.pitchKind = kind;
       });
       this.baseCards.set(kind, card);
@@ -3062,7 +3116,7 @@ export class GameView {
       const card = pitchCard(kind, specialKey(kind));
       card.classList.add('pitch-card--special');
       card.hidden = true;
-      card.addEventListener('pointerdown', () => this.pickSpecial(kind));
+      bind(card, () => this.pickSpecial(kind));
       this.specialCards.set(kind, card);
       this.pickerEl.appendChild(card);
     }
@@ -3080,7 +3134,7 @@ export class GameView {
       '<kbd class="pitch-card__key">P</kbd>';
     this.pickoffEl.setAttribute('aria-label', 'Throw over to the runner');
     this.pickoffEl.hidden = true;
-    this.pickoffEl.addEventListener('pointerdown', () => this.throwOver());
+    bind(this.pickoffEl, () => this.throwOver());
     this.pickerEl.appendChild(this.pickoffEl);
     hud.appendChild(this.pickerEl);
     // The spend tray (`features.juice`): the picker's mirror on the left
@@ -3099,7 +3153,7 @@ export class GameView {
         `<span class="spend-chip__name">${art.label}</span>` +
         `<kbd class="spend-chip__key">${art.key}</kbd>`;
       chip.hidden = true;
-      chip.addEventListener('pointerdown', () => this.proposeSpend(kind));
+      bind(chip, () => this.proposeSpend(kind));
       this.trayChips.set(kind, chip);
       this.trayEl.appendChild(chip);
     }
@@ -3115,7 +3169,7 @@ export class GameView {
       '<kbd class="spend-chip__key">B</kbd>';
     this.buntEl.setAttribute('aria-label', 'Bunt');
     this.buntEl.hidden = true;
-    this.buntEl.addEventListener('pointerdown', () => this.toggleBunt());
+    bind(this.buntEl, () => this.toggleBunt());
     // STEAL above BUNT, THROW! below: one column on the right edge, so the
     // stickers that can show together (pass and play shows a batter's and a
     // fielder's at once) stack rather than share a box.
@@ -3130,7 +3184,7 @@ export class GameView {
       '<kbd class="spend-chip__key">S</kbd>';
     this.stealEl.setAttribute('aria-label', 'Steal a base');
     this.stealEl.hidden = true;
-    this.stealEl.addEventListener('pointerdown', () => this.toggleSteal());
+    bind(this.stealEl, () => this.toggleSteal());
     this.throwEl = document.createElement('button');
     this.throwEl.type = 'button';
     this.throwEl.className = 'spend-chip throw-chip interactive';
@@ -3140,7 +3194,7 @@ export class GameView {
       '<kbd class="spend-chip__key">T</kbd>';
     this.throwEl.setAttribute('aria-label', 'Throw to the base');
     this.throwEl.hidden = true;
-    this.throwEl.addEventListener('pointerdown', () => this.throwDown());
+    bind(this.throwEl, () => this.throwDown());
     this.edgeChipsEl.append(this.stealEl, this.buntEl, this.throwEl);
     hud.appendChild(this.edgeChipsEl);
     // SHIFT (`features.shifts`): one chip that cycles NORMAL → PULL → OPPO,
@@ -3149,7 +3203,7 @@ export class GameView {
     this.shiftEl.type = 'button';
     this.shiftEl.className = 'spend-chip shift-chip interactive';
     this.shiftEl.hidden = true;
-    this.shiftEl.addEventListener('pointerdown', () => this.cycleShift());
+    bind(this.shiftEl, () => this.cycleShift());
     this.trayEl.appendChild(this.shiftEl);
   }
 
@@ -3159,7 +3213,7 @@ export class GameView {
       const hint = controlHint(
         this.controlMode,
         frame.half,
-        frame.phase,
+        frame.phase === 'windup' && this.deliveryStarted && controls.pitch ? 'between' : frame.phase,
         frame.phase === 'pitch' && frame.steal !== null ? this.character(frame.steal.runnerId).name : false
       );
       if (this.controlHintEl.textContent !== hint) this.controlHintEl.textContent = hint;
@@ -3239,7 +3293,7 @@ export class GameView {
     }
     // ★ THE PICKER IS SHOWN, NOT HIDDEN BEHIND A KEYBINDING NOBODY KNOWS.
     if (!this.pickerEl) return;
-    this.pickerEl.classList.toggle('is-open', this.onTheMound);
+    this.pickerEl.classList.toggle('is-open', this.onTheMound && !this.deliveryStarted);
     // The specials: on the picker only with the flag on; each card broke or
     // not by the sim's own `canSpend`. A picked special the meter can no
     // longer cover falls back to the fastball, so what the card says is what
@@ -3418,6 +3472,9 @@ export class GameView {
     if (this.replay) this.endReplay();
     const count = Math.max(0, Math.floor(ticks));
     for (let i = 0; i < count; i++) {
+      this.calloutMs += 1000 / SIM_HZ;
+      const now = this.calloutMs;
+      this.callouts.tick(now);
       this.pump(1 / SIM_HZ);
       // ★ PARTICLES AGE WITH THE REACH. Contact embers live 0.4-0.7s and age
       // only in `tick`, which a reach skips: the smoke's stills carried a

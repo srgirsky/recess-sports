@@ -67,10 +67,11 @@ try {
     // feature on; unset — CI — it is the shipped page.
     const query = process.env.DRAFT_STAGE_QUERY ? `?${process.env.DRAFT_STAGE_QUERY}` : '';
     await page.goto(`http://localhost:${port}/v2/${query}`, { waitUntil: 'networkidle' });
+    // rAF is frozen above. Poll on wall time even when assets finish after networkidle.
     await page.waitForFunction(() => {
       const b = document.querySelector('.screen--title .btn');
       return b && !b.disabled && window.__spike?.game;
-    }, null, { timeout: 60_000 });
+    }, null, { timeout: 60_000, polling: 100 });
     const paint = (n) => page.evaluate((n) => window.__spike.game.devPaint(n), n);
     const probe = async (beat) => {
       const r = await page.evaluate(() => {

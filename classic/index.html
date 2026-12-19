@@ -43,10 +43,58 @@
         display: block;
         margin: 0 auto;
       }
+      /* Classic fits a 3:2 field. Put the timing button in the unused
+         portrait margin so a thumb never has to cover the ball. */
+      .phone-tip, #timing { display: none; }
+      @media (max-width: 600px) and (max-aspect-ratio: 3/4) {
+        body {
+          background: radial-gradient(ellipse at center, #254667, #0d1b2a);
+          font-family: Fredoka, sans-serif;
+        }
+        .phone-tip, #timing:not([hidden]) {
+          position: absolute;
+          left: 50%;
+          transform: translate(-50%, -50%);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 0.65rem;
+          white-space: nowrap;
+        }
+        .phone-tip {
+          pointer-events: none;
+          top: calc(25% - 16.667vw);
+          margin: 0;
+          color: #fff4de;
+          font-size: clamp(15px, 4.6vw, 22px);
+          font-weight: 600;
+        }
+        #timing {
+          top: calc(75% + 16.667vw);
+          width: min(72vw, 290px);
+          height: min(17vw, 84px);
+          border-radius: 100px;
+          border: 3px solid #26333f;
+          box-shadow: 0 6px #bd7210, inset 0 4px #ffe88b;
+          background: #ffce3a;
+          color: #14202e;
+          font: 700 clamp(21px, 7vw, 34px) Fredoka, sans-serif;
+        }
+        #timing:active { box-shadow: 0 2px #bd7210; }
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <p class="phone-tip">
+      <svg width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="#ffce3a"
+        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="16" width="30" height="17" rx="4" />
+        <path d="M28 23v3M7 11C10 3 21 1 28 9m-6 0h6V3" />
+      </svg>
+      Turn sideways for a bigger field
+    </p>
+    <button id="timing" type="button" hidden></button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
