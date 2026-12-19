@@ -198,6 +198,8 @@ export const FIELD_SOLVE = {
 
 export interface CameraCue {
   preset: CameraPreset;
+  /** A lens override when the viewport would crop the subject. */
+  fov?: number;
   /** Where the camera should be looking, ft. */
   focus: [number, number, number];
   /**
@@ -270,8 +272,8 @@ export function ndcThrough(
 
 /**
  * Would every interest point sit inside the safe rect from this rig? Judged
- * at 4:3 — the narrowest frame the game ships to — so a fit here fits every
- * wider aspect too (vertical fov is fixed; width only grows).
+ * at 4:3 for the field presets. The plate shot also accounts for narrower
+ * windows, where the ball starts well to the left of the strike zone.
  */
 function fitsRig(
   rig: CameraRig,
@@ -294,7 +296,7 @@ function fitsRig(
  * blend across that much distance takes ~400ms during which a six-year-old
  * cannot tell where the ball is. Blends are reserved for non-gameplay.
  */
-export function chooseCamera(input: CameraInput, prev?: CameraCue): CameraCue {
+export function chooseCamera(input: CameraInput, prev?: CameraCue, aspect = 4 / 3): CameraCue {
   /**
    * The cast the live frame owes the player: ball, chaser, every runner and
    * the bag each is racing toward — BB2026's high view "keeps ball, chaser,
@@ -371,7 +373,19 @@ export function chooseCamera(input: CameraInput, prev?: CameraCue): CameraCue {
   }
 
   if (input.phase === 'pitch' || input.phase === 'between') {
-    return { preset: 'PITCH', focus: [0, 2.4, 1], transition: prev?.preset === 'PITCH' ? { blendMs: 0 } : 'cut' };
+    // Keep the offset eye that clears the catcher. As the window narrows
+    // from 4:3 to square, aim a little toward the mound (mirrored sim x).
+    // Below square, preserve the horizontal span by widening the vertical
+    // lens. A resize must land immediately, even in the middle of a pitch.
+    const narrow = Math.min(1, Math.max(0, 4 - 3 * aspect));
+    const focus: CameraCue['focus'] = [narrow ? -1.15 * narrow : 0, 2.4, 1];
+    const same = prev?.preset === 'PITCH' && prev.focus[0] === focus[0];
+    const cue: CameraCue = { preset: 'PITCH', focus, transition: same ? { blendMs: 0 } : 'cut' };
+    if (aspect < 1) {
+      const halfAngle = RIGS.PITCH.fov * Math.PI / 360;
+      cue.fov = Math.atan(Math.tan(halfAngle) / aspect) * 360 / Math.PI;
+    }
+    return cue;
   }
 
   if (input.bangBangSec !== undefined && input.bangBangSec <= 0.4) {

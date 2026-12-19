@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CAMERA_FAR_FT, FIELD_SOLVE, RIGS, SAFE_RECT, chooseCamera, damp, ndcThrough, type CameraPreset } from './cameraCues';
 import { SKY_RADIUS_FT } from './Sky';
-import { FIRST, HOME, SECOND, THIRD, VENUE_GEOMETRY, fenceDistAt, pointAt } from '../sim/field';
+import { FIRST, HOME, MOUND, SECOND, THIRD, VENUE_GEOMETRY, fenceDistAt, pointAt } from '../sim/field';
 
 // The measurement records are the source of truth; read them rather than
 // restating their numbers here, so a record edit can't silently pass.
@@ -185,6 +185,38 @@ describe('camera policy', () => {
   it('returns to the pitch view between pitches', () => {
     expect(chooseCamera({ phase: 'between' }).preset).toBe('PITCH');
   });
+});
+
+describe('pitch framing across screen shapes', () => {
+  it.each([4 / 3, 16 / 10, 16 / 9, 21 / 9])('keeps the desktop shot at aspect %f', (aspect) => {
+    const cue = chooseCamera({ phase: 'pitch' }, undefined, aspect);
+    expect(cue.focus).toEqual([0, 2.4, 1]);
+    expect(cue.fov ?? RIGS.PITCH.fov).toBe(RIGS.PITCH.fov);
+  });
+
+  it.each([390 / 844, 375 / 667, 3 / 4, 1, 1.1, 1.25, 4 / 3, 16 / 9])(
+    'keeps the mound, flight and plate inside the frame at aspect %f',
+    (aspect) => {
+      const prev = chooseCamera({ phase: 'between' });
+      const cue = chooseCamera({ phase: 'pitch' }, prev, aspect);
+      const rig = RIGS[cue.preset];
+      const cam = new PerspectiveCamera(cue.fov ?? rig.fov, aspect, 0.5, CAMERA_FAR_FT);
+      cam.position.set(...rig.eye);
+      cam.lookAt(-cue.focus[0], cue.focus[1], cue.focus[2]);
+      cam.updateMatrixWorld();
+      // The pitch is a cut on rotation. A slow pan would still lose release.
+      if (aspect < 4 / 3) expect(cue.transition).toBe('cut');
+      for (const z of [MOUND.z, MOUND.z / 2, HOME.z]) {
+        for (const x of [-1, 1]) {
+          for (const y of z === HOME.z ? [1, 4] : [2, 9]) {
+            const p = new Vector3(x, y, z).project(cam);
+            expect(Math.abs(p.x)).toBeLessThan(0.92);
+            expect(Math.abs(p.y)).toBeLessThan(0.92);
+          }
+        }
+      }
+    }
+  );
 });
 
 describe('damp', () => {

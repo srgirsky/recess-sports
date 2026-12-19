@@ -58,17 +58,16 @@
   }
 
   /**
-   * World-space AABB of the tap target. Container hit areas are origin-centred;
-   * Text hit areas are in top-left frame coords, so those need the origin backed
-   * out first.
+   * Undo the display origin Phaser adds before calling the hit test.
+   * Sized containers have one too. Ignoring it concealed a half-button
+   * offset on both axes, even when a click on the painted face missed.
    */
   function hitOf(it) {
     const h = it.o.input && it.o.input.hitArea;
     if (!h || typeof h.width !== 'number') return null;
     const d = it.o.getWorldTransformMatrix().decomposeMatrix();
-    const isText = it.o.type === 'Text';
-    const lx = h.x + h.width / 2 - (isText ? it.o.width * it.o.originX : 0);
-    const ly = h.y + h.height / 2 - (isText ? it.o.height * it.o.originY : 0);
+    const lx = h.x + h.width / 2 - it.o.displayOriginX;
+    const ly = h.y + h.height / 2 - it.o.displayOriginY;
     return {
       x: d.translateX + lx * d.scaleX,
       y: d.translateY + ly * d.scaleY,

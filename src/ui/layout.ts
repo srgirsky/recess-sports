@@ -279,8 +279,11 @@ export function hitFromBox(c: Phaser.GameObjects.Container, opts: HitOpts = {}):
   const m = metaOf(c as unknown as Item);
   const w = Math.max(m.w + padX * 2, minTouch);
   const h = Math.max(m.h + padY * 2, minTouch);
+  // InputManager.pointWithinHitArea adds the display origin even for
+  // containers. A sized container's local (0, 0) is therefore tested at
+  // (width / 2, height / 2). Unsized containers have a zero origin.
   c.setInteractive(
-    new Phaser.Geom.Rectangle(m.ox - w / 2, m.oy - h / 2, w, h),
+    new Phaser.Geom.Rectangle(c.displayOriginX + m.ox - w / 2, c.displayOriginY + m.oy - h / 2, w, h),
     Phaser.Geom.Rectangle.Contains
   );
   if (handCursor && c.input) c.input.cursor = 'pointer';
