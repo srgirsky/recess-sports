@@ -43,6 +43,8 @@
 //                   (`render/replayCues.ts`) — in slow motion, never re-simulated.
 // ---------------------------------------------------------------------------
 
+import { Router } from './ui/Router';
+import { TitleScreen } from './ui/screens/TitleScreen';
 import { App } from './App';
 import { GameView } from './game/GameView';
 import { isLogEnabled } from './ui/sessionLogEnabled';
@@ -111,4 +113,10 @@ async function boot(): Promise<void> {
   }
 
 }
-void boot();
+// A device without WebGL2 fails during construction, before App.start can
+// show its loading screen. Keep the route to the canvas-based game available.
+void boot().catch((error) => {
+  if (params.has('play') || params.has('anims') || params.has('spike')) throw error;
+  console.error('[3D] Could not open the game', error);
+  new Router(screens).show(TitleScreen.startup('error'));
+});

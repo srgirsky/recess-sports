@@ -97,13 +97,20 @@ export function decodeCustomPlayer(raw: string | null): CustomPlayerProfile | nu
 }
 
 export function loadCustomPlayer(): CustomPlayerProfile | null {
-  if (typeof localStorage === 'undefined') return null;
-  return decodeCustomPlayer(localStorage.getItem(CUSTOM_PLAYER_STORAGE_KEY));
+  try {
+    return decodeCustomPlayer(localStorage.getItem(CUSTOM_PLAYER_STORAGE_KEY));
+  } catch {
+    // Even reading the storage property can throw in a restricted browser.
+    return null;
+  }
 }
 
 export function saveCustomPlayer(profile: CustomPlayerProfile): void {
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(CUSTOM_PLAYER_STORAGE_KEY, JSON.stringify(profile));
+  try {
+    localStorage.setItem(CUSTOM_PLAYER_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // App keeps the new captain for this session even if storage is full.
+  }
 }
 
 export function customPlayerVisual(profile: CustomPlayerProfile): VisualParams {

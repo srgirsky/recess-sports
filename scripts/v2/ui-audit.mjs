@@ -619,7 +619,11 @@ const SCREENS = [
         if (document.querySelector('.screen--draft .btn--hero:not(.is-hidden)')) break;
         const card = document.querySelector('.draft-board:not(.is-locked) .kid');
         if (!card) { await new Promise((r) => setTimeout(r, 200)); i--; continue; }
+        card.focus({ preventScroll: true });
         card.click();
+        if (document.activeElement !== card || card.getAttribute('aria-pressed') !== 'true') {
+          return 'preview lost the selected card or keyboard focus';
+        }
         const confirm = document.querySelector('.draft-preview__pick');
         if (!confirm) return 'draft preview never offered PICK ME';
         confirm.click();
@@ -662,8 +666,7 @@ const SCREENS = [
     reach: `(async () => {
       const [{ TitleScreen }, { Router }] = await Promise.all([
         import('/src/v2/ui/screens/TitleScreen.ts'), import('/src/v2/ui/Router.ts')]);
-      const noop = () => {};
-      new Router(document.getElementById('screens')).show(new TitleScreen(noop, noop, noop, noop, '${startup}'));
+      new Router(document.getElementById('screens')).show(TitleScreen.startup('${startup}'));
       return 'ok';
     })()`,
     mustSee: '.screen--title .btn--hero',
@@ -685,13 +688,15 @@ async function auditScreen(page, vp, screen) {
     return 0;
   }
   // A technically reachable scroller hid ALL alternatives below the candidate
-  // on sideways phones. The initial choice must have a full on-screen card.
-  if (screen.name === 'draft' && vp.width >= 640 && vp.height <= 460) {
-    const card = await page.evaluate(() => {
-      const r = document.querySelector('.draft-board .kid')?.getBoundingClientRect();
-      return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
-    });
-    if (!card || !insideFrame(asBox(card), vp.width, vp.height, -0.5)) {
+  // on phones. Require a complete alternative beside the default candidate.
+  if (screen.name === 'draft') {
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('.draft-board .kid')].slice(0, 2).map((card) => {
+        const r = card.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      })
+    );
+    if (cards.length !== 2 || cards.some((card) => !insideFrame(asBox(card), vp.width, vp.height, -0.5))) {
       fail(where, 'the initial roster choice is below the fold — a phone must show alternatives before a pick');
     }
   }
@@ -814,6 +819,11 @@ async function main() {
       // The renderer sizes its drawing buffer on resize, not on a CSS change,
       // so the shrink above only takes effect once it is told to look again.
       await page.evaluate('window.dispatchEvent(new Event("resize"))');
+      // Bare play uses short names. A real team adds a colour and an article,
+      // which used to push the base diamond past the right edge on phones.
+      await page.evaluate(() => window.__spike.setTeamNames({
+        away: 'THE PURPLE ALL-STARS', home: 'THE ORANGE ROCKETS',
+      }));
       for (const state of STATES) {
         const n = await auditOne(page, vp, state);
         audited += n;

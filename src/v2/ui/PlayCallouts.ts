@@ -6,8 +6,8 @@
 // plus a `setTimeout`, both wall time, while the game runs on its own render
 // clock: pause left the verdict fading over a frozen field, and the
 // presentation smoke (which paints the fixed clock) caught every verdict
-// mid-fade. GameView now calls `tick(now)` with the same `now` it renders
-// from, and the Web Animation's time is set from it.
+// mid-fade. GameView now calls `tick(now)` with elapsed game time, so the
+// animation freezes on pause and advances through undrawn fixed steps.
 // ---------------------------------------------------------------------------
 
 import type { SimEvent } from '../sim/game';
@@ -40,8 +40,8 @@ export class PlayCallouts {
     this.root.className = `play-callout is-${model.kind} is-open`;
     // A second call before the first clears restarts the pop.
     this.anim?.cancel();
-    const motion = Number.parseFloat(getComputedStyle(this.root).getPropertyValue('--motion-scale')) || 1;
-    this.anim = this.root.animate(calloutKeyframes(motion), { duration: CALLOUT_TOTAL_MS, fill: 'both' });
+    const motion = Number.parseFloat(getComputedStyle(this.root).getPropertyValue('--motion-scale'));
+    this.anim = this.root.animate(calloutKeyframes(Number.isFinite(motion) ? motion : 1), { duration: CALLOUT_TOTAL_MS, fill: 'both' });
     this.anim.pause();
     this.anim.currentTime = 0;
     this.startedAt = this.lastNow;

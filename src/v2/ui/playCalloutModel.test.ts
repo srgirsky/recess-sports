@@ -74,6 +74,13 @@ describe('a story beat is named, icon first', () => {
 });
 
 describe('the verdict stays up long enough to read', () => {
+  it('keeps the same fade and reading time without movement under reduced motion', () => {
+    const still = calloutKeyframes(0);
+    expect(new Set(still.map((f) => f.transform)).size).toBe(1);
+    const timing = (f: Keyframe) => [f.offset, f.opacity];
+    expect(still.map(timing)).toEqual(calloutKeyframes().map(timing));
+  });
+
   it('holds full strength for at least 1.2s (main: ~650ms of a 1050ms pop)', () => {
     const frames = calloutKeyframes();
     const opaque = frames.filter((f) => f.opacity === 1).map((f) => f.offset as number);

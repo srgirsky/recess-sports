@@ -56,7 +56,8 @@ export const CALLOUT_TOTAL_MS = CALLOUT_BEAT.popMs + CALLOUT_BEAT.holdMs + CALLO
 /** The pop, the hold and the fade as Web Animations keyframes. */
 export function calloutKeyframes(motionScale = 1): Keyframe[] {
   const at = (ms: number) => ms / CALLOUT_TOTAL_MS;
-  const t = (scale: number, rot: number, lift = -50) => `translate(-50%, ${lift}%) scale(${scale}) rotate(${rot}deg)`;
+  const t = (scale: number, rot: number, lift = -50) =>
+    motionScale === 0 ? 'translate(-50%, -50%)' : `translate(-50%, ${lift}%) scale(${scale}) rotate(${rot}deg)`;
   return [
     { offset: 0, opacity: 0, transform: t(0.7, -2) },
     { offset: at(CALLOUT_BEAT.popMs * 0.6), opacity: 1, transform: t(1 + 0.12 * motionScale, 1) },

@@ -2018,10 +2018,7 @@ export class GameScene extends Phaser.Scene {
     this.pauseRequested = true;
     // A held throw-charge would orphan its pointerup while input is paused,
     // making the next unrelated pointerup fire the throw. Cancel it.
-    if (this.charging) {
-      this.charging = false;
-      this.liveView.cancelCharge();
-    }
+    this.cancelFieldPress();
     audio.cancelSpeech(); // the announcer must not talk over the menu
     // Net: mirror the pause on the friend's device; only we resume it.
     if (this.matchType === 'net') {
@@ -5431,18 +5428,17 @@ export class GameScene extends Phaser.Scene {
     };
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (this.remoteActs()) return; // net: don't fight the injected remote stream
+      if (this.spectator || this.remoteActs()) return; // net: don't fight the injected remote stream
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;
     });
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.spectator || this.remoteActs()) return;
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;
-      if (this.spectator) return; // WATCH: taps do nothing, the auto-driver plays
-      if (this.remoteActs()) return; // net: the other device's moment
       if (this.phase === 'pitching') this.onSwing();
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {
@@ -5454,8 +5450,10 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    this.input.on('pointerup', () => {
-      if (this.remoteActs()) return; // net: the other device's moment
+    this.input.on('pointerupoutside', () => this.cancelFieldPress());
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (this.spectator || this.remoteActs()) return;
+      if (p.wasCanceled) return this.cancelFieldPress();
       if (this.phase === 'fielding' && this.charging) {
         this.releaseThrow();
       } else if (
@@ -5469,8 +5467,8 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    this.input.keyboard?.on('keydown-SPACE', () => {
-      if (this.remoteActs()) return; // net: the other device's moment
+    const act = () => {
+      if (this.spectator || this.remoteActs() || this.pauseRequested || this.replaying) return;
       if (this.phase === 'pitching') this.onSwing();
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {
@@ -5492,7 +5490,11 @@ export class GameScene extends Phaser.Scene {
           0.8 * (this.liveParams.throwSpeedMax - this.liveParams.throwSpeedMin);
         this.pendingThrow = { base: chooseThrowTarget(this.livePlay, speed), power: 0.8 };
       }
+    };
+    this.input.keyboard?.on('keydown-SPACE', (e: KeyboardEvent) => {
+      if (!e.repeat) act();
     });
+    this.bindTimingButton(act);
 
     // Pause keys. Guard key-repeat so a held key doesn't bounce pause/resume.
     const pauseKey = (e: KeyboardEvent) => {
@@ -5500,6 +5502,50 @@ export class GameScene extends Phaser.Scene {
     };
     this.input.keyboard?.on('keydown-ESC', pauseKey);
     this.input.keyboard?.on('keydown-P', pauseKey);
+  }
+
+  /** The phone's letterbox has room for a thumb. Mirror SPACE at the
+   * plate without moving the aiming cursor to the bottom of the screen. */
+  private bindTimingButton(act: () => void): void {
+    const button = document.getElementById('timing');
+    if (!button || this.spectator) return;
+    const hide = () => { if (!button.hidden) button.hidden = true; };
+    const refresh = () => {
+      if (this.remoteActs() || this.pauseRequested || this.replaying) return hide();
+      const label = this.phase === 'pitching' ? '🏏 SWING' : this.phase === 'aiming' ? '⚾ PITCH' : '';
+      if (!label) return hide();
+      if (button.textContent !== label) button.textContent = label;
+      if (button.hidden) button.hidden = false;
+    };
+    const activate = () => {
+      if (this.scene.isActive() && (this.phase === 'pitching' || this.phase === 'aiming')) act();
+    };
+    const press = (e: PointerEvent) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      activate();
+    };
+    const click = (e: MouseEvent) => {
+      if (e.detail === 0) activate(); // keyboard or assistive click
+    };
+    button.addEventListener('pointerdown', press);
+    button.addEventListener('click', click);
+    this.events.on('postupdate', refresh);
+    this.events.on('pause', hide);
+    this.events.once('shutdown', () => {
+      hide();
+      button.removeEventListener('pointerdown', press);
+      button.removeEventListener('click', click);
+      this.events.off('postupdate', refresh);
+      this.events.off('pause', hide);
+    });
+  }
+
+  private cancelFieldPress(): void {
+    this.pressAt = -Infinity;
+    if (!this.charging) return;
+    this.charging = false;
+    this.liveView.cancelCharge();
   }
 
   /** A fresh press while holding the ball = start charging a throw at a base. */

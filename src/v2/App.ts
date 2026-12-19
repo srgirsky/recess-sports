@@ -144,8 +144,7 @@ export class App {
     // Show the actual title while assets load. A blank canvas gives a child
     // no sign the game is starting; disabled game actions prevent entry into
     // an incomplete scene, while Classic remains available.
-    const noop = () => {};
-    this.router.show(new TitleScreen(noop, noop, noop, noop, 'loading'));
+    this.router.show(TitleScreen.startup('loading'));
     try {
       if (isLogEnabled(location.search)) {
         const { SessionLog } = await import('./ui/sessionLog');
@@ -155,7 +154,7 @@ export class App {
       if (this.customPlayer) await this.game.setCustomPlayer(this.customPlayer);
     } catch (error) {
       console.error('[App] Could not start the game', error);
-      this.router.show(new TitleScreen(noop, noop, noop, noop, 'error'));
+      this.router.show(TitleScreen.startup('error'));
       return;
     }
     this.game.setTeamNames(this.names());

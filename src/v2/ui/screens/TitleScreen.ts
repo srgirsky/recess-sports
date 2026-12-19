@@ -23,6 +23,11 @@ import { assetUrl } from '../../render/assets';
 import { setGameChoice } from '../../../data/gameChoice';
 
 export class TitleScreen implements Screen {
+  static startup(state: 'loading' | 'error'): TitleScreen {
+    const noop = () => {};
+    return new TitleScreen(noop, noop, noop, noop, state);
+  }
+
   constructor(
     private readonly onPlay: () => void,
     private readonly onClubhouse: () => void,
@@ -58,7 +63,7 @@ export class TitleScreen implements Screen {
       el('h1', 'title-card__mark title-card__mark--two', 'SPORTS'),
       el('p', 'title-card__tag', this.startup === 'loading'
         ? 'getting the team ready…'
-        : this.startup === 'error' ? 'the team couldn’t load' : 'pick your team · play ball')
+        : this.startup === 'error' ? '3D couldn’t start · try Classic' : 'pick your team · play ball')
     );
     if (this.startup) card.querySelector('.title-card__tag')?.setAttribute('role', 'status');
     lockup.append(hero('nostrike', 'left'), card, hero('wheelchair_ace', 'right'));

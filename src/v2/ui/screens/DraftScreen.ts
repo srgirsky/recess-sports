@@ -130,6 +130,7 @@ export class DraftScreen implements Screen {
     const head = el('div', 'draft-head');
     head.appendChild(el('h1', 'draft-head__title', 'PICK YOUR TEAM'));
     this.status = el('p', 'draft-head__status');
+    this.status.setAttribute('role', 'status');
     head.appendChild(this.status);
     if (this.onBack) head.appendChild(button('← BACK', this.onBack, 'draft-head__back btn--quiet btn--small'));
     this.fill = button('⚡ PICK THE REST', () => this.fillTeam(), 'draft-head__fill btn--quiet btn--small');
@@ -137,6 +138,7 @@ export class DraftScreen implements Screen {
 
     this.slots = el('div', 'draft-slots');
     this.board = el('div', 'draft-board');
+    for (const id of this.state.pool) this.board.appendChild(this.card(id));
     this.spotlight = el('aside', 'draft-preview');
     const workbench = el('div', 'draft-workbench');
     // The place comes first: the board is a horizontal bench below the live
@@ -171,7 +173,6 @@ export class DraftScreen implements Screen {
     node.type = 'button';
     node.dataset.id = id;
     node.setAttribute('aria-label', `${c.name}: ${c.tagline}`);
-    node.setAttribute('aria-pressed', String(this.spotlightMode === 'pick' && this.spotlightId === id));
 
     const art = el('div', 'kid__art');
     art.appendChild(portrait(c, c.name, { street: true }));
@@ -305,27 +306,21 @@ export class DraftScreen implements Screen {
     // Your nine slots, filled left to right. The slot that JUST filled pops —
     // BB's trading-card beat, spent on the moment the vote lands in the tray.
     const filled = this.state.playerTeam.filter(Boolean).length;
-    this.slots.replaceChildren();
-    for (let i = 0; i < 9; i++) {
-      const id = this.state.playerTeam[i];
-      const isNew = id !== undefined && i === filled - 1 && filled > this.painted;
-      const slot = el('div', `draft-slot${id ? ' is-filled' : ''}${isNew ? ' is-new' : ''}`);
-      if (id) {
-        const art = el('div', 'draft-slot__art');
-        const kid = this.lookup(id);
-        art.appendChild(portrait(kid, kid.name, { uniform: 0 }));
-        slot.appendChild(art);
-      }
-      this.slots.appendChild(slot);
-    }
-    this.painted = filled;
+    if (!this.slots.childElementCount || filled !== this.painted) this.paintSlots(filled);
 
-    // The board: whoever is left.
-    this.board.replaceChildren();
-    for (const id of this.state.pool) this.board.appendChild(this.card(id));
-    this.paintSpotlight();
-
+    // The pool only shrinks. Keep the other cards, their images, keyboard
+    // focus and scroll position intact when previewing or taking a kid.
     const done = isDraftComplete(this.state);
+    for (const card of this.board.querySelectorAll<HTMLButtonElement>('.kid')) {
+      const id = card.dataset.id!;
+      if (!this.state.pool.includes(id)) {
+        card.remove();
+        continue;
+      }
+      card.disabled = this.busy || done;
+      card.setAttribute('aria-pressed', String(this.spotlightMode === 'pick' && this.spotlightId === id));
+    }
+    this.paintSpotlight();
     // The CPU reveal names its kid AND hands the turn back — without the
     // second half the board reads locked after every reveal (round-2 nit).
     this.status.textContent = cpuTook
@@ -347,6 +342,23 @@ export class DraftScreen implements Screen {
     this.go.classList.toggle('is-hidden', !done || !!this.friend);
     this.fill.classList.toggle('is-hidden', done || !!this.friend);
     this.board.classList.toggle('is-locked', this.busy || done);
+  }
+
+  private paintSlots(filled: number): void {
+    this.slots.replaceChildren();
+    for (let i = 0; i < 9; i++) {
+      const id = this.state.playerTeam[i];
+      const isNew = id !== undefined && i === filled - 1 && filled > this.painted;
+      const slot = el('div', `draft-slot${id ? ' is-filled' : ''}${isNew ? ' is-new' : ''}`);
+      if (id) {
+        const art = el('div', 'draft-slot__art');
+        const kid = this.lookup(id);
+        art.appendChild(portrait(kid, kid.name, { uniform: 0 }));
+        slot.appendChild(art);
+      }
+      this.slots.appendChild(slot);
+    }
+    this.painted = filled;
   }
 
   private paintSpotlight(): void {

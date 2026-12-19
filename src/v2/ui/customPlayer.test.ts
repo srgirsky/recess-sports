@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CUSTOM_PLAYER_ID } from '../../data/characters';
 import {
   CUSTOM_HAIR,
@@ -7,6 +7,8 @@ import {
   DEFAULT_CUSTOM_PLAYER,
   customPlayerCharacter,
   decodeCustomPlayer,
+  loadCustomPlayer,
+  saveCustomPlayer,
 } from './customPlayer';
 
 describe('custom player profile', () => {
@@ -34,6 +36,17 @@ describe('custom player profile', () => {
     }))!;
     expect(profile).toEqual(DEFAULT_CUSTOM_PLAYER);
     expect(CUSTOM_HAIR).toContain(customPlayerCharacter(profile).visual.hair);
+  });
+
+  it('keeps the game playable when storage rejects reads or writes', () => {
+    const denied = () => { throw new Error('Storage blocked'); };
+    vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
+    try {
+      expect(loadCustomPlayer()).toBeNull();
+      expect(() => saveCustomPlayer(DEFAULT_CUSTOM_PLAYER)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('ignores unreadable and unknown versions', () => {

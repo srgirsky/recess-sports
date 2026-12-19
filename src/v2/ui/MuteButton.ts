@@ -23,7 +23,7 @@ export class MuteButton {
 
   constructor(private readonly sound: Sound) {
     this.el = button('', () => this.flip(), 'btn--mute');
-    this.el.setAttribute('aria-label', 'sound on or off');
+    this.el.setAttribute('aria-label', 'mute sound');
     this.paint();
   }
 
@@ -40,6 +40,7 @@ export class MuteButton {
     // The icon IS the label. Nothing here is readable at four years old, and a
     // crossed-out speaker is understood before any of the words for it are.
     this.el.textContent = this.sound.muted ? '🔇' : '🔊';
+    this.el.setAttribute('aria-pressed', String(this.sound.muted));
     this.el.classList.toggle('is-muted', this.sound.muted);
   }
 }

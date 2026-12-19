@@ -78,6 +78,7 @@
   --tap-min: 3.5rem;
 
   color-scheme: dark;
+  --motion-scale: 1;
 }
 
 /* Kids' devices are frequently set to reduce motion by accident; respect it,
@@ -86,7 +87,4 @@
   :root {
     --motion-scale: 0;
   }
-}
-:root {
-  --motion-scale: 1;
 }
