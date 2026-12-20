@@ -86,7 +86,7 @@ import {
 } from './play';
 import type { LaunchSpec } from './launch';
 import { planDefence, type DefencePlan } from './lineup';
-import { DEFAULT_GEOMETRY, type FieldGeometry, type PositionId } from './field';
+import { BASE_COVER, DEFAULT_GEOMETRY, type FieldGeometry, type PositionId } from './field';
 import type { Rng } from './rng';
 import { cpuShift, type Shift } from './shifts';
 import { assistBatter, assistPitchPlan, assistSwing, cpuRunsOn, type Skill } from './assist';
@@ -685,10 +685,14 @@ function* playAtBatLive(
   // Nobody to throw at when nobody is on, or when the batting side is a CPU
   // whose league never runs on this person — a chip that can never pay off
   // is a trap for a kid, so it is not offered.
-  const pickoffsLeft = (): number =>
-    leadBase() === null || (args.assist?.pitches && !cpuRunners)
-      ? 0
-      : Math.max(0, RUN.PICKOFF_MAX_PER_PA - pickoffs);
+  const pickoffsLeft = (): number => {
+    const base = leadBase();
+    if (!base || (args.assist?.pitches && !cpuRunners)) return 0;
+    // A pickoff is a set play. The named infielder must be able to
+    // receive it. Never turn a missing defender or a short arm into an out.
+    if (!Object.values(args.defence).includes(BASE_COVER[base]) || pickoffThrowSec(args.pitcher, base) === null) return 0;
+    return Math.max(0, RUN.PICKOFF_MAX_PER_PA - pickoffs);
+  };
 
   for (;;) {
     if (pitches++ >= GAME.MAX_PITCHES_PER_PA) {

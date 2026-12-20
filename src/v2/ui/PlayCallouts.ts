@@ -31,8 +31,8 @@ export class PlayCallouts {
     host.appendChild(this.root);
   }
 
-  onEvent(e: SimEvent): void {
-    const model = playCalloutFor(e);
+  onEvent(e: SimEvent, travelSec: number): void {
+    const model = playCalloutFor(e, travelSec);
     if (!model) return;
     this.label.textContent = model.label;
     this.detail.textContent = model.detail ?? '';

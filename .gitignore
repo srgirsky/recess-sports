@@ -21,3 +21,4 @@ _crit_*.mjs
 
 # Reproducible whole-game review packets; promote selected receipts/media for sign-off.
 .art-review/
+.smoke/

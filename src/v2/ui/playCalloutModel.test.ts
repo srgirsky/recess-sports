@@ -98,3 +98,17 @@ describe('the verdict stays up long enough to read', () => {
     expect(view.match(/this\.callouts\.tick\(now\)/g)?.length).toBe(2);
   });
 });
+
+describe('swing guidance uses the timing window of the actual pitch', () => {
+  it.each([-0.001, 0, 0.001, 0.05])('distinguishes an aim miss from a timing miss at %s seconds', error => {
+    const e = { t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec: error };
+    expect(playCalloutFor(event(e), 1)?.detail).toBe('CHECK AIM');
+    expect(playCalloutFor(event({ ...e, kind: 'foulTip' }), 1)?.detail).toBe('ON TIME');
+  });
+  it('still gives early and late feedback outside the window', () => {
+    for (const timingErrorSec of [-0.3, 0.3]) {
+      const e = event({ t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec });
+      expect(playCalloutFor(e, 1)?.detail).toBe(timingErrorSec < 0 ? 'EARLY' : 'LATE');
+    }
+  });
+});

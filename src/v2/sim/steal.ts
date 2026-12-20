@@ -375,5 +375,5 @@ export function pickoffRace(spec: PickoffSpec, rng: Rng): PickoffResult {
   const projected = projectedPickoffMarginSec(spec);
   if (!Number.isFinite(projected)) return { out: false, marginSec: projected, leadFt };
   const marginSec = projected - jumpSecOf(spec.runner, rng);
-  return { out: !(marginSec > 0), marginSec, leadFt };
+  return { out: marginSec < 0, marginSec, leadFt };
 }

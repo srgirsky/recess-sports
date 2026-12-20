@@ -85,7 +85,7 @@ import {
   slideCue,
   throwPreparationCue,
 } from '../render/actionCues';
-import type { AnimName } from '../render/clips';
+import { markerLeadSec, type AnimName } from '../render/clips';
 import {
   CAMERA_FAR_FT,
   RIGS,
@@ -126,7 +126,7 @@ import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from
 import type { InputVerb } from '../ui/sessionModel';
 import { plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
 import { SPECIAL_PITCH_KINDS, isSpecialPitch, type PitchKind, type SpecialPitchKind } from '../sim/pitch';
-import { BASEPATH, FIRST, SECOND, THIRD, HOME, basePos, dist, fenceDistAt, pointAt, type FieldGeometry, type Vec2 } from '../sim/field';
+import { BASE_COVER, BASEPATH, FIRST, SECOND, THIRD, HOME, basePos, dist, fenceDistAt, pointAt, type FieldGeometry, type Vec2 } from '../sim/field';
 import { hash01 } from '../../art/fieldTexture';
 import { makeRng } from '../sim/rng';
 import { VENUE_GEOMETRY, type VenueId } from '../sim/field';
@@ -242,7 +242,7 @@ const STEAL_OUT_LINGER_SEC = 1.6;
 /** How far along the basepath the tag gets him: short of the bag, not on it. */
 const STEAL_TAG_FRAC = 0.82;
 /** A runner picked off is tagged this far off his bag, diving. */
-const PICKOFF_TAG_FRAC = 0.06;
+const PICKOFF_TAG_FRAC = DEFENSE.REACH_FT / BASEPATH;
 /** A runner who got back holds his bag this long before the pitcher may go on. */
 const PICKOFF_SAFE_HOLD_SEC = 0.5;
 /** How far a leaning runner's false break carries him, basepaths, before he turns. */
@@ -445,8 +445,10 @@ export class GameView {
     leaning: boolean;
     leadFt: number;
     throwSec: number;
+    marginSec: number;
     elapsedSec: number;
     delivered: boolean;
+    receiving: boolean;
   } | null = null;
   private heldPickoff: Extract<SimEvent, { t: 'pickoff' }> | null = null;
   /**
@@ -508,6 +510,8 @@ export class GameView {
   private last = 0;
   /** Real seconds spent on the current pitch, so the ball can be drawn flying. */
   private pitchElapsed = 0;
+  // Contact feedback can arrive a full live play after the pitch frame.
+  private pitchTravelSec = 0;
   /** Real seconds still to wait on a `between` beat. */
   private wait = 0;
   /**
@@ -793,6 +797,12 @@ export class GameView {
     if (this.batting) {
       const h = this.toPlateHeight(e);
       if (h !== null) this.aimHeightFt = h;
+      // Mouse-down is the swing, just like Space-down. Consume this press
+      // so its release cannot send a runner. Touch remains cancellable.
+      if (e.pointerType === 'mouse') {
+        this.press = null;
+        this.act(e);
+      }
       return;
     }
     if (this.onTheMound) {
@@ -1017,7 +1027,10 @@ export class GameView {
 
   /** The windup came back with a throw over on it: play it from the first motion. */
   private beginPickoffRun(p: NonNullable<LiveFrame['pickoff']>): void {
-    this.pickoffRun = { ...p, elapsedSec: 0, delivered: false };
+    this.pickoffRun = {
+      ...p, marginSec: this.heldPickoff?.marginSec ?? 0,
+      elapsedSec: 0, delivered: false, receiving: false,
+    };
     // A throw over resets the pitch clock — the person gets their full beat
     // back once the ball is.
     this.windupElapsed = 0;
@@ -1037,6 +1050,12 @@ export class GameView {
   private advancePickoffRun(step: number): void {
     const run = this.pickoffRun!;
     run.elapsedSec += step;
+    const left = run.throwSec - run.elapsedSec;
+    if (!run.receiving && left <= markerLeadSec('catch_low') && this.frame) {
+      const id = Object.keys(this.frame.defence).find(k => this.frame!.defence[k] === BASE_COVER[run.base]);
+      if (id) this.refs.directors.get(id)?.playToMarker('catch_low', Math.max(0, left), { restart: true });
+      run.receiving = true;
+    }
     if (!run.delivered && run.elapsedSec >= run.throwSec) {
       run.delivered = true;
       const e = this.heldPickoff;
@@ -1069,16 +1088,17 @@ export class GameView {
     const t = run.elapsedSec;
     const lead = run.leadFt / BASEPATH;
     const end = run.out ? PICKOFF_TAG_FRAC : 0;
-    // When he reaches his bag: a safe runner beats the ball by the margin the
-    // lead was sized to; a tagged one gets there just after it.
-    const arriveSec = run.out ? run.throwSec + 0.15 : run.throwSec - RUN.LEAD_RETURN_MARGIN_SEC;
+    // Use the actual read from the race. A tagged runner meets the glove
+    // short of the bag at the catch. A safe runner has already arrived.
+    const arriveSec = run.throwSec - Math.max(0, run.marginSec);
     let frac: number;
     let moving: boolean;
     if (run.leaning) {
-      const turnSec = RUN.PICKOFF_MOVE_SEC + RUN.PICKOFF_READ_LEANING_SEC;
+      // Read time starts with the pitcher's first motion, not release.
+      const turnSec = RUN.PICKOFF_READ_LEANING_SEC;
       if (t < turnSec) {
-        frac = lead + PICKOFF_LEAN_FRAC * Math.min(1, t / RUN.PICKOFF_MOVE_SEC);
-        moving = t < RUN.PICKOFF_MOVE_SEC;
+        frac = lead + PICKOFF_LEAN_FRAC * (t / turnSec);
+        moving = true;
       } else {
         const u = Math.min(1, (t - turnSec) / Math.max(0.05, arriveSec - turnSec));
         frac = lead + PICKOFF_LEAN_FRAC + (end - lead - PICKOFF_LEAN_FRAC) * u;
@@ -1099,6 +1119,7 @@ export class GameView {
       frac: Math.max(0, frac),
       speedFts: moving ? PICKOFF_RETURN_FTS : 0,
       back: true,
+      breaking: run.leaning && t < RUN.PICKOFF_READ_LEANING_SEC,
     };
   }
 
@@ -1107,7 +1128,11 @@ export class GameView {
     const run = this.pickoffRun;
     if (!run) return undefined;
     const fly = Math.max(0.05, run.throwSec - RUN.PICKOFF_MOVE_SEC);
-    return { base: run.base, frac: (run.elapsedSec - RUN.PICKOFF_MOVE_SEC) / fly };
+    return {
+      base: run.base,
+      frac: (run.elapsedSec - RUN.PICKOFF_MOVE_SEC) / fly,
+      coverProgress: run.elapsedSec / (run.throwSec - markerLeadSec('catch_low')),
+    };
   }
 
   /** The race resolved: a runner cut down sulks where the tag got him; one who made it cheers on arrival. */
@@ -1839,7 +1864,7 @@ export class GameView {
       return;
     }
     this.matchupTally.onEvent(e);
-    this.callouts.onEvent(e);
+    this.callouts.onEvent(e, this.pitchTravelSec);
     if (e.t === 'pa') this.reactToPlateAppearance(e);
     if (e.t === 'steal') this.onStealResolved(e);
     // ★ THE SKY AGREES WITH A NIGHT HOMER. Render-side chrome reacting
@@ -2165,8 +2190,11 @@ export class GameView {
     if (this.frame.phase === 'live' && this.frame.play) {
       foldHighlights(this.highlights, this.frame.play, cameraInputFor(this.frame));
     }
-    if (this.frame.phase === 'pitch') this.pitchElapsed = 0;
-    if (this.frame.phase === 'pitch') this.cpuSwingStarted = false;
+    if (this.frame.phase === 'pitch') {
+      this.pitchElapsed = 0;
+      this.pitchTravelSec = this.frame.pitch!.travelSec;
+      this.cpuSwingStarted = false;
+    }
     if (this.frame.phase === 'pitch' || this.frame.phase === 'windup') net?.windowOpened();
     if (net?.role === 'guest' && net.game?.needsKey) net.askForKey();
     // The runner breaks at release and keeps running past the pitch frame;
@@ -2832,7 +2860,12 @@ export class GameView {
     }
     if (this.frame.phase === 'pitch') {
       this.pitchElapsed += step;
-      const closed = this.pitchElapsed >= this.frame.pitch!.travelSec + SWING_TAIL_SEC;
+      // Once the local batter has committed there is no late input left
+      // to wait for. Keep the full window for takes, steals and online play.
+      const committed = !net && !this.frame.steal && this.batting && !!this.inputs.swing;
+      const closed = committed
+        ? this.pitchElapsed >= this.frame.pitch!.travelSec
+        : this.pitchElapsed >= this.frame.pitch!.travelSec + SWING_TAIL_SEC;
       if (!closed) return;
       // Our window has closed. The guest says so (its swing, if any, already
       // went); the host, if the other kid had a verb on this pitch — the bat,
@@ -3009,7 +3042,11 @@ export class GameView {
     if (frame.phase === 'pitch' && this.humanBats) return undefined;
     const a = basePos(run.from);
     const b = basePos(run.to);
-    return { runner: [a.x + (b.x - a.x) * run.frac, a.z + (b.z - a.z) * run.frac], bag: [b.x, b.z] };
+    return {
+      runner: [a.x + (b.x - a.x) * run.frac, a.z + (b.z - a.z) * run.frac],
+      bag: run.back ? [a.x, a.z] : [b.x, b.z],
+      pickoffFlight: this.pickoffThrowView()?.frac,
+    };
   }
 
   /** Move the camera toward a cue: a cut lands it, a blend damps it. */
@@ -3017,7 +3054,7 @@ export class GameView {
     const cut = next.transition === 'cut' || !this.cue;
     this.cue = next;
     const rig = RIGS[next.preset];
-    const wantEye = new Vector3(rig.eye[0], rig.eye[1], rig.eye[2]);
+    const wantEye = new Vector3(...(next.eye ?? rig.eye));
     // Sim → world: the policy's focus is sim-space (it tracks ball and
     // runners), and the scene mirror means the drawn ball sits at −x. The
     // rig eyes stay as authored — they are already visual-space.
@@ -3228,8 +3265,16 @@ export class GameView {
 
   private paintHud(frame: LiveFrame): void {
     const controls = controlsAt(this.controlMode, frame.half);
+    // The sim already knows who won. Keep the diamond and outs on the
+    // pre-throw state until the same instant as the glove and the call.
+    const pick = this.pickoffRun;
+    if (pick?.out && !pick.delivered) {
+      const bases: LiveFrame['bases'] = [...frame.bases];
+      bases[pick.base - 1] = true;
+      frame = { ...frame, bases, outs: frame.outs - 1 };
+    }
     if (this.controlHintEl) {
-      const hint = controlHint(
+      const hint = pick ? '' : controlHint(
         this.controlMode,
         frame.half,
         frame.phase === 'windup' && this.deliveryStarted && controls.pitch ? 'between' : frame.phase,
@@ -3312,7 +3357,7 @@ export class GameView {
     }
     // ★ THE PICKER IS SHOWN, NOT HIDDEN BEHIND A KEYBINDING NOBODY KNOWS.
     if (!this.pickerEl) return;
-    this.pickerEl.classList.toggle('is-open', this.onTheMound && !this.deliveryStarted);
+    this.pickerEl.classList.toggle('is-open', this.onTheMound && !this.deliveryStarted && !pick);
     // The specials: on the picker only with the flag on; each card broke or
     // not by the sim's own `canSpend`. A picked special the meter can no
     // longer cover falls back to the fastball, so what the card says is what

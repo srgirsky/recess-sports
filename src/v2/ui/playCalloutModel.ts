@@ -7,6 +7,7 @@
 // so this file translates those facts and never re-judges a pitch or play.
 // ---------------------------------------------------------------------------
 
+import { timingQuality } from '../sim/contact';
 import type { SimEvent } from '../sim/game';
 import type { SpendKind } from '../sim/juice';
 import type { StoryBeat } from '../sim/quirks';
@@ -73,14 +74,17 @@ export interface PlayCalloutModel {
   detail: string | null;
 }
 
-function timingDetail(errorSec: number | null): string | null {
+function timingDetail(errorSec: number | null, travelSec: number, miss = false): string | null {
   if (errorSec === null) return null;
+  // A pitch can pass above or below a perfectly timed swing. Give the
+  // player a useful correction instead of grading a millisecond as late.
+  if (travelSec > 0 && timingQuality(errorSec, travelSec) === 1) return miss ? 'CHECK AIM' : 'ON TIME';
   if (errorSec < 0) return 'EARLY';
   if (errorSec > 0) return 'LATE';
   return 'ON TIME';
 }
 
-export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
+export function playCalloutFor(e: SimEvent, travelSec = 0): PlayCalloutModel | null {
   if (e.t === 'pitch') {
     switch (e.kind) {
       case 'ball':
@@ -95,10 +99,10 @@ export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
         return {
           kind: 'strike',
           label: e.strikes === 2 ? 'STRIKEOUT!' : 'STRIKE',
-          detail: timingDetail(e.timingErrorSec),
+          detail: timingDetail(e.timingErrorSec, travelSec, true),
         };
       case 'foulTip':
-        return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec) };
+        return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec) };
       case 'inPlay':
         // The contact event arrives after the live play and owns the verdict.
         return null;
@@ -123,7 +127,7 @@ export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
       ? { kind: 'out', label: 'OUT', detail: 'PICKED OFF' }
       : { kind: 'safe', label: 'SAFE', detail: e.leaning ? 'GOT BACK' : 'ON THE BAG' };
   }
-  if (e.foul) return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec) };
+  if (e.foul) return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec) };
   if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: 'TOUCH ’EM ALL' };
   if (e.hit === 'out') return { kind: 'out', label: 'OUT', detail: e.flyCaught ? 'NICE CATCH' : null };
   const detail = e.hit === '1B' ? 'SINGLE' : e.hit === '2B' ? 'DOUBLE' : 'TRIPLE';
