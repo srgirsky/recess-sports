@@ -97,6 +97,7 @@ import {
   reverseLeg,
   startLeg,
   stepRunner,
+  strideSpeed,
   type Base,
   type RunnerState,
 } from './runners';
@@ -494,7 +495,7 @@ export function simulatePlay(spec: PlaySpec, rng: Rng, dtSec = 1 / 120): PlayOut
 /** Advance the ball. Returns true if it turned up somewhere new. */
 function advanceBall(s: PlayState, dtSec: number): boolean {
   if (s.throw) {
-    if (s.elapsedSec >= s.throw.arrivesAtSec) return arriveThrow(s);
+    if (s.elapsedSec >= s.throw.arrivesAtSec) return arriveThrow(s, dtSec);
     return false;
   }
   if (s.heldBy !== null) {
@@ -1162,7 +1163,7 @@ function leadRunnerTarget(s: PlayState): 1 | 2 | 3 | 4 | null {
  * put out on a throw to a teammate, and v1 is emphatic about this: "That return
  * is the whole safety argument for the mechanic; do not restructure it away."
  */
-function arriveThrow(s: PlayState): boolean {
+function arriveThrow(s: PlayState, dtSec: number): boolean {
   const th = s.throw!;
   s.throw = null;
 
@@ -1193,6 +1194,11 @@ function arriveThrow(s: PlayState): boolean {
     if (r.done !== null || isSettled(r)) continue;
     if (r.to !== th.target.base) continue;
     if (!isForced(s, r)) continue; // an unforced runner must be TAGGED
+    // Throws resolve before moveRunners. Compare within this step using
+    // stepRunner's actual stride, so the order of the two updates cannot
+    // award the defence a whole frame. The throw must beat the runner.
+    const flightLeft = Math.max(0, th.arrivesAtSec - (s.elapsedSec - dtSec));
+    if (remainingFt(r) <= strideSpeed(r, dtSec) * flightLeft + 1e-9) continue;
     r.done = 'out';
     recordOut(s, th.target.base, r.charId);
   }

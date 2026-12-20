@@ -31,7 +31,7 @@ import { traceLooseBall } from './bounce';
 import { launch, type LaunchSpec } from './launch';
 import { DEFENSE, PLAY } from './params';
 import { sprintTimeSec } from './athletes';
-import { BASEPATH, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
+import { BASEPATH, FIELD_POSITIONS, VENUE_GEOMETRY, basePos, dist, type VenueId } from './field';
 import { makeRng } from './rng';
 import { mphToFts } from './units';
 import { autoAssign } from '../../systems/lineup';
@@ -1075,4 +1075,35 @@ describe('★ the runner verbs: a person may send, and may hold', () => {
     expect(batter.from).toBeGreaterThanOrEqual(0);
     expect(outcome.baseIds.filter(Boolean).length + (outcome.batterOut ? 1 : 0)).toBeGreaterThan(0);
   });
+});
+
+describe('close plays at first', () => {
+  // Both arrivals fall in one 60 Hz step. Before comparing the remaining
+  // flight with the actual stride, even a runner 8 ms ahead was out.
+  for (const hz of [30, 60, 120, 240]) {
+    it.each([
+      [4, 12, 'safe'],
+      [4, 4, 'safe'],
+      [14, 8, 'out'],
+    ] as const)(`at ${hz} Hz, runner %d ms vs throw %d ms is %s`, (runMs, ballMs, verdict) => {
+      const s = beginPlay(spec(GROUNDER(10)), makeRng('first-base-race'));
+      const r = s.runners[0];
+      s.elapsedSec = 4;
+      r.speedFts = r.topFts;
+      r.alongFt = r.legFt - r.speedFts * runMs / 1000;
+      s.fielders.find(f => f.position === '1B')!.p = { ...basePos(1) };
+      s.throw = {
+        from: { x: 0, z: 30 }, releasedAtSec: 3, arrivesAtSec: s.elapsedSec + ballMs / 1000,
+        target: { kind: 'base', base: 1 },
+      };
+      const calls = [];
+      for (let i = 0; i < 10 && s.phase === 'live'; i++) {
+        stepPlay(s, 1 / hz);
+        calls.push(...s.events.filter(e => e.t === 'out' || e.t === 'safe'));
+      }
+      expect(calls).toEqual([{ t: verdict, runner: r.charId, base: 1 }]);
+      expect(s.outs).toBe(verdict === 'out' ? 1 : 0);
+      expect(finishPlay(s).baseIds[0]).toBe(verdict === 'safe' ? r.charId : null);
+    });
+  }
 });

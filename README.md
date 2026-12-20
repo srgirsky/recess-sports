@@ -43,7 +43,8 @@ can still play, but saves and preferences may disappear on reload.
 
 - Tap to swing or pitch. With a keyboard, use **Space** at the plate and
   **Esc** to pause or resume. A focused 3D button takes Space for itself.
-- In 3D, move the pointer to aim, drag to field a ball, and tap a base to
+- In 3D, move the pointer to aim. A mouse swing registers when you press
+  the button. Press **P** for a pickoff when offered. Drag to field a ball and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
   rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
@@ -628,6 +629,23 @@ batter in `bat_stance` holding a visible bat, the catcher crouched in
 `field_ready`, the pitcher mid-`pitch_windup`. Screenshots and a `report.json`
 land in `outDir` (default `.smoke/`). It exists because 1,857 state-level
 tests stayed green while the painted game showed none of those things.
+
+### Checking 3D plays
+
+Run `npm run smoke:plays [outDir]` for the 1280×720 Chromium playtest. It starts
+Vite on port 5187. CI saves screenshots and measurements from `.smoke/plays`
+as the **desktop-plays** artifact. The test uses mouse and keyboard input,
+tracks the ball in flight, and checks safe and out pickoffs at first and
+second against the displayed glove, runner, bag, call and scoreboard. The
+simulation tests cover close force plays and ties at four step rates.
+
+Also play at normal speed with a mouse, Space and touch on a phone. Try short
+and held presses before, at and after the crossing. Vary aim height. For a
+close play, watch a screen recording at quarter speed and check who arrived
+first, whether a defender caught the ball, and whether a tag was needed and
+visible. Record the game version, seed, inning, input and viewport with any
+failure. Add the smallest repeatable case to the tests. Run Classic and
+online sessions separately. A fixed clock cannot tell you how input feels.
 
 ## Whole-game art review
 

@@ -198,6 +198,8 @@ export const FIELD_SOLVE = {
 
 export interface CameraCue {
   preset: CameraPreset;
+  /** Optional world-space eye looking down the throw from behind the bag. */
+  eye?: [number, number, number];
   /** A lens override when the viewport would crop the subject. */
   fov?: number;
   /** Where the camera should be looking, ft. */
@@ -229,7 +231,7 @@ export interface CameraInput {
   bangBangSec?: number;
   homer?: boolean;
   /** A stolen base in progress — the runner's spot and the bag he is taking, (x, z) ft: the steal cam's subject. */
-  steal?: { runner: readonly [number, number]; bag: readonly [number, number] };
+  steal?: { runner: readonly [number, number]; bag: readonly [number, number]; pickoffFlight?: number };
 }
 
 /**
@@ -365,6 +367,19 @@ export function chooseCamera(input: CameraInput, prev?: CameraCue, aspect = 4 / 
   if (input.steal && input.phase !== 'live' && input.phase !== 'contact') {
     const [rx, rz] = input.steal.runner;
     const [bx, bz] = input.steal.bag;
+    if (input.steal.pickoffFlight !== undefined) {
+      // Look back down the throw. At first the usual home-plate view
+      // hides the glove behind the runner. Tighten as the throw arrives.
+      const t = Math.max(0, Math.min(1, input.steal.pickoffFlight));
+      return {
+        preset: 'PLAY',
+        eye: bx > 0 ? [-bx - 34, 42, bz] : [0, 42, bz + 34],
+        fov: 56 - 30 * t * t * (3 - 2 * t) + (aspect < 1 ? 10 : 0),
+        // Leave room above the tag for the verdict.
+        focus: [(rx + bx) / 2, 5, (rz + bz) / 2],
+        transition: prev?.eye ? { blendMs: 220 } : 'cut',
+      };
+    }
     return {
       preset: 'PLAY',
       focus: [(rx + bx) / 2, 2.5, (rz + bz) / 2],

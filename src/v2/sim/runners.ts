@@ -109,6 +109,10 @@ export function startLeg(r: RunnerState, to: Base): boolean {
   return r.legFt > 0;
 }
 
+export function strideSpeed(r: RunnerState, dtSec: number): number {
+  return Math.min(r.topFts, r.speedFts + r.accelFtS2 * dtSec);
+}
+
 export type RunnerStep = 'idle' | 'running' | 'arrived';
 
 /**
@@ -128,9 +132,7 @@ export function stepRunner(r: RunnerState, dtSec: number, nowSec: number): Runne
     return 'idle';
   }
 
-  const top = r.topFts;
-  const next = r.speedFts + r.accelFtS2 * dtSec;
-  r.speedFts = next > top ? top : next;
+  r.speedFts = strideSpeed(r, dtSec);
   r.alongFt += r.speedFts * dtSec;
   if (r.alongFt < r.legFt) return 'running';
 

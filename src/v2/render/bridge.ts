@@ -23,9 +23,11 @@
 import { Vector3, type Object3D } from 'three';
 import type { LiveFrame } from '../sim/game';
 import type { PlayState } from '../sim/play';
-import { FIELD_POSITIONS, HOME, basePos } from '../sim/field';
+import { BASEPATH, BASE_COVER, FIELD_POSITIONS, HOME, basePos } from '../sim/field';
 import { shiftedPost } from '../sim/shifts';
 import { DEFENSE } from '../sim/params';
+import { G } from '../sim/units';
+import { GLOVE_ANCHOR_BONE } from './props';
 import { isSettled, remainingFt, runnerPos } from '../sim/runners';
 import { cloneState, sampleAt, stepFlight, type BallState } from '../sim/flight';
 import type { KidView } from './CharacterModel';
@@ -63,14 +65,14 @@ export interface FrameViewOptions {
    * pitch frame): where the runner is along `from -> to`, 0..1, and how fast
    * his feet should move. Overrides his bag placement until the view drops it.
    */
-  stealRun?: { runnerId: string; from: 1 | 2; to: 2 | 3; frac: number; speedFts: number; back?: boolean };
+  stealRun?: { runnerId: string; from: 1 | 2; to: 2 | 3; frac: number; speedFts: number; back?: boolean; breaking?: boolean };
   /**
    * A throw over in flight (`LiveFrame.pickoff` on a windup frame): which bag
    * and how far along, 0..1; past 1 the ball sits in the baseman's mitt.
    * Before 0 it is still in the pitcher's hand. The runner comes back along
    * `stealRun` with `back` set.
    */
-  pickoffThrow?: { base: 1 | 2; frac: number };
+  pickoffThrow?: { base: 1 | 2; frac: number; coverProgress: number };
   /** Last frame's camera eye, for the ball's apparent-size cue. */
   cameraAt?: { x: number; y: number; z: number };
   /**
@@ -98,7 +100,10 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
   const hand = kid?.bones.find(b=>b.name==='RightHand');
   if (hand && id && refs.directors.get(id)?.playing === 'throw_overhand') {
     kid!.root.updateMatrixWorld(true);
+    // Bones report world coordinates. The ball is a child of the mirrored
+    // field, so storing world X directly would send a throw across the park.
     const palm = hand.localToWorld(new Vector3(.12,-.04,0));
+    refs.ball.parent?.worldToLocal(palm);
     if (held) refs.ball.position.copy(palm);
     else if (play.throw && throwBallOrigins.get(refs)?.flight !== play.throw) {
       throwBallOrigins.set(refs,{flight:play.throw,offset:palm.sub(refs.ball.position)});
@@ -109,10 +114,9 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
     if (!held) lastThrowCarrier.delete(refs);
     return;
   }
-  const origin=throwBallOrigins.get(refs);
+  const origin = throwBallOrigins.get(refs);
   if (origin?.flight !== play.throw) return;
-  const progress=(play.elapsedSec-play.throw.releasedAtSec)/(play.throw.arrivesAtSec-play.throw.releasedAtSec);
-  const t=Math.min(1,Math.max(0,progress*4));
+  const t = Math.min(1, throwProgress(play.throw, play.elapsedSec) * 4);
   refs.ball.position.addScaledVector(origin.offset,1-t*t*(3-2*t));
 }
 
@@ -138,9 +142,8 @@ export function applyFrame(
     // first thing watching the page found: with no live `PlayState` the view
     // drew nobody but the batter, so the park was empty until contact and full
     // afterwards. A fielder is on the field the whole time.
-    applyIdleDefence(refs, frame, protectedIds, view.batAimHeightFt, view.stealRun);
+    applyIdleDefence(refs, frame, protectedIds, view.batAimHeightFt, view.stealRun, view.pickoffThrow?.coverProgress);
     if (frame.phase === 'pitch' && frame.pitch) applyPitch(refs, frame, pitchElapsedSec);
-    else if (frame.phase === 'windup' && view.pickoffThrow && view.pickoffThrow.frac >= 0) applyPickoffBall(refs, view.pickoffThrow);
     else if (frame.phase === 'windup') restBall(refs);
   }
   const carrier = frame.phase === 'live' && frame.play?.phase === 'live' && frame.play.heldBy !== null
@@ -150,6 +153,7 @@ export function applyFrame(
     d.update(dtSec);
   }
   if (frame.phase === 'live' && frame.play) applyThrowBall(refs, frame.play);
+  if (frame.phase === 'windup' && view.pickoffThrow) applyPickoffBall(refs, frame, view.pickoffThrow);
   applyReadability(refs, frame, view);
 }
 
@@ -244,7 +248,7 @@ function applyReadability(refs: SceneRefs, frame: LiveFrame, view: FrameViewOpti
   const presence = ballPresenceCue(
     { x: refs.ball.position.x, y: refs.ball.position.y, z: refs.ball.position.z },
     view.cameraAt ?? { x: 0, y: 0, z: 0 },
-    frame.phase,
+    view.pickoffThrow ? 'live' : frame.phase,
     enabled && view.cameraAt !== undefined,
     view.ballProjection
   );
@@ -252,7 +256,7 @@ function applyReadability(refs: SceneRefs, frame: LiveFrame, view: FrameViewOpti
   if (refs.ballShadow) {
     const cue = ballShadowCue(
       { x: refs.ball.position.x, y: refs.ball.position.y, z: refs.ball.position.z },
-      frame.phase,
+      view.pickoffThrow ? 'live' : frame.phase,
       enabled
     );
     refs.ballShadow.visible = cue.visible;
@@ -287,14 +291,39 @@ function applyIdleDefence(
   frame: LiveFrame,
   protectedIds: ReadonlySet<string>,
   batAimHeightFt?: number,
-  stealRun?: FrameViewOptions['stealRun']
+  stealRun?: FrameViewOptions['stealRun'],
+  coverProgress?: number
 ): void {
   for (const [id, pos] of Object.entries(frame.defence)) {
     const kid = refs.kids.get(id);
     if (!kid) continue;
-    const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
-    kid.setPosition(at.x, at.z);
-    kid.setFacing(Math.atan2(HOME.x - at.x, HOME.z - at.z));
+    // On a throw over, cover the runner's original bag. Move in while
+    // the pitcher turns, with room for the runner on the basepath.
+    const pick = coverProgress === undefined ? null : frame.pickoff;
+    const progress = coverProgress ?? 0;
+    const covering = pick && pos === BASE_COVER[pick.base];
+    const post = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
+    if (covering) {
+      const bag = basePos(pick.base);
+      const next = basePos(pick.base + 1);
+      const dx = (next.x - bag.x) / BASEPATH;
+      const dz = (next.z - bag.z) / BASEPATH;
+      // Stand on the infield side of the path, within arm's reach of
+      // both the bag and the point where the runner meets the tag.
+      const u = Math.min(1, Math.max(0, progress));
+      const ahead = pick.out ? DEFENSE.REACH_FT / 2 : 0;
+      const side = DEFENSE.REACH_FT * 0.8;
+      const x = bag.x + dx * ahead - dz * side;
+      const z = bag.z + dz * ahead + dx * side;
+      kid.setPosition(post.x + (x - post.x) * u, post.z + (z - post.z) * u);
+      // Turn the glove shoulder into the tag for the low catch.
+      kid.setFacing(u < 1 ? Math.atan2(x - post.x, z - post.z)
+        : Math.atan2(bag.x + dx * 2 * ahead - x, bag.z + dz * 2 * ahead - z) + Math.PI / 5);
+    } else {
+      kid.setPosition(post.x, post.z);
+      const face = pos === 'P' && pick ? basePos(pick.base) : HOME;
+      kid.setFacing(Math.atan2(face.x - post.x, face.z - post.z));
+    }
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post
     // is z -5 and the PITCH rig watches from z -18, so he is the nearest thing
     // to the lens by a factor of three and a standing catcher fills the middle
@@ -321,8 +350,9 @@ function applyIdleDefence(
     // A new pitch needs the catcher below the plate camera even if the
     // last play's reaction is still running when the teams change sides.
     const crouch = pos === 'C' && frame.phase === 'windup';
-    if (!protectedIds.has(id) && (crouch || !holdsOneShot(dir))) {
-      if (pos === 'C') dir?.play(CATCHER_STANCE);
+    if (!protectedIds.has(id) && (crouch || !holdsOneShot(dir) || (covering && progress < 1))) {
+      if (covering && progress < 1) dir?.play('run');
+      else if (pos === 'C') dir?.play(CATCHER_STANCE);
       else dir?.setLocomotionSpeed(0);
     }
   }
@@ -358,7 +388,7 @@ function applyIdleDefence(
     const b = basePos(stealRun.to);
     kid?.setPosition(a.x + (b.x - a.x) * stealRun.frac, a.z + (b.z - a.z) * stealRun.frac);
     // Diving back from a lead he faces his own bag; stealing, the next one.
-    const [fx, fz] = stealRun.back ? [a.x - b.x, a.z - b.z] : [b.x - a.x, b.z - a.z];
+    const [fx, fz] = stealRun.back && !stealRun.breaking ? [a.x - b.x, a.z - b.z] : [b.x - a.x, b.z - a.z];
     kid?.setFacing(Math.atan2(fx, fz));
     const dir = refs.directors.get(stealRun.runnerId);
     dir?.setGloveVisible(false);
@@ -398,6 +428,28 @@ function applyIdleDefence(
 /** The clip the catcher holds between pitches; `catcherSquat.test.ts` measures it. */
 export const CATCHER_STANCE = 'catcher_squat' satisfies AnimName;
 
+function throwProgress(flight: NonNullable<PlayState['throw']>, elapsedSec: number): number {
+  const duration = flight.arrivesAtSec - flight.releasedAtSec;
+  return duration > 0 ? Math.min(1, Math.max(0, (elapsedSec - flight.releasedAtSec) / duration)) : 1;
+}
+
+/** The fielders, the ball mesh and the camera follow the same flight. */
+function liveBallAt(play: PlayState) {
+  if (!play.throw) return play.ball.p;
+  // The sim stores a release point and an arrival time. Its loose-ball
+  // position stays at release until the catch, including on relay throws.
+  const { from, target, releasedAtSec, arrivesAtSec } = play.throw;
+  const to = target.kind === 'base' ? basePos(target.base) : target.at;
+  const duration = arrivesAtSec - releasedAtSec;
+  const progress = throwProgress(play.throw, play.elapsedSec);
+  // Same-height ballistic arc, matching throwFlightSec.
+  return {
+    x: from.x + (to.x - from.x) * progress,
+    y: DEFENSE.CATCH_CENTRE_FT + 0.5 * G * duration * duration * progress * (1 - progress),
+    z: from.z + (to.z - from.z) * progress,
+  };
+}
+
 /** A ball in play: nine fielders, the runners, and the ball itself. */
 function applyLive(
   refs: SceneRefs,
@@ -405,7 +457,8 @@ function applyLive(
   protectedIds: ReadonlySet<string>,
   holdElapsedSec?: number
 ): void {
-  refs.ball.position.set(play.ball.p.x, play.ball.p.y, play.ball.p.z);
+  const ball = liveBallAt(play);
+  refs.ball.position.set(ball.x, ball.y, ball.z);
   // The home-run trot: choreography for a play the sim has already scored.
   // Positions come from the cue instead of the runner's frozen leg; the
   // `PlayState` itself is read and never written, as everything here is.
@@ -422,7 +475,7 @@ function applyLive(
     const throwTarget = throwFacingTarget(play, f.charId);
     if (throwTarget) kid.setFacing(Math.atan2(throwTarget.x-f.p.x,throwTarget.z-f.p.z));
     else if (refs.directors.get(f.charId)?.playing !== 'throw_overhand') {
-      kid.setFacing(Math.atan2(play.ball.p.x - f.p.x, play.ball.p.z - f.p.z));
+      kid.setFacing(Math.atan2(ball.x - f.p.x, ball.z - f.p.z));
     }
     // Playback rate follows the SIM's speed, which is what stops feet skating —
     // see `clips.ts`'s `authoredSpeedFts`.
@@ -485,12 +538,15 @@ const PITCH_HZ = 240;
 /** One sim tick. Below this, a play has only just started — that is contact. */
 const CONTACT_TICK_SEC = 1 / 60 + 1e-9;
 function pitchAt(frame: LiveFrame, elapsedSec: number): BallState {
-  const { release, travelSec } = frame.pitch!;
-  const want = elapsedSec < 0 ? 0 : elapsedSec > travelSec ? travelSec : elapsedSec;
+  const { release } = frame.pitch!;
+  // A take or a late swing still has an input window after the crossing.
+  // Continue the same flight into the mitt instead of parking at the plate.
+  const want = Math.max(0, elapsedSec);
   const dt = 1 / PITCH_HZ;
   let cur: BallState = cloneState(release);
   let t = 0;
   while (t + dt <= want) {
+    if (cur.p.z <= FIELD_POSITIONS.C.z) return cur;
     cur = stepFlight(cur, dt, {}).state;
     t += dt;
   }
@@ -521,12 +577,30 @@ function restBall(refs: SceneRefs): void {
  * the race the instant it was ordered and the view is playing it back at the
  * race's own pace (`LiveFrame.pickoff.throwSec`), the way a steal is run.
  */
-function applyPickoffBall(refs: SceneRefs, t: { base: 1 | 2; frac: number }): void {
+function applyPickoffBall(refs: SceneRefs, frame: LiveFrame, t: NonNullable<FrameViewOptions['pickoffThrow']>): void {
   const from = FIELD_POSITIONS.P;
-  const to = basePos(t.base);
-  const f = Math.min(1, t.frac);
-  const arc = 2.5 * 4 * f * (1 - f);
-  refs.ball.position.set(from.x + (to.x - from.x) * f, DEFENSE.CATCH_CENTRE_FT + arc, from.z + (to.z - from.z) * f);
+  const hand = refs.kids.get(frame.pitcherId)?.bones.find(b => b.name === 'RightHand');
+  const id = Object.keys(frame.defence).find(k => frame.defence[k] === BASE_COVER[t.base]);
+  const glove = id && refs.kids.get(id)?.bones.find(b => b.name === GLOVE_ANCHOR_BONE);
+  const bag = basePos(t.base);
+  const to = new Vector3(bag.x, DEFENSE.CATCH_CENTRE_FT, bag.z);
+  const f = Math.max(0, Math.min(1, t.frac));
+  // Aim for the bag until the receiver plants. Following a running
+  // infielder’s hand for the entire flight would bend the throw.
+  if (glove && f > 0.75) {
+    const mitt = glove.getWorldPosition(new Vector3());
+    refs.ball.parent?.worldToLocal(mitt);
+    to.lerp(mitt, 4 * f - 3);
+  }
+  const ball = refs.ball.position;
+  ball.set(from.x, DEFENSE.CATCH_CENTRE_FT, from.z);
+  if (hand && f < 0.25) {
+    const palm = hand.getWorldPosition(new Vector3());
+    refs.ball.parent?.worldToLocal(palm);
+    ball.lerp(palm, 1 - 4 * f);
+  }
+  ball.lerp(to, f);
+  ball.y += 2.5 * 4 * f * (1 - f);
 }
 
 /**
@@ -559,6 +633,7 @@ export function cameraInputFor(
   }
   if (frame.phase === 'live' && frame.play) {
     const p = frame.play;
+    const ball = liveBallAt(p);
     const chaser = p.fielders[p.active];
     const live = p.runners.filter((r) => r.done === null);
     const lead = live[0];
@@ -592,7 +667,7 @@ export function cameraInputFor(
       // proven in v1 and in BB2001 — unreachable while looking wired. Caught by
       // asserting the cut in `cameraCues.test.ts` against the real caller.
       phase: p.elapsedSec <= CONTACT_TICK_SEC ? 'contact' : 'live',
-      ball: [p.ball.p.x, p.ball.p.y, p.ball.p.z],
+      ball: [ball.x, ball.y, ball.z],
       chaser: chaser ? [chaser.p.x, chaser.p.z] : undefined,
       leadRunner: lead ? [runnerPos(lead).x, runnerPos(lead).z] : undefined,
       // The whole cast, so the policy's fit ladder can promise every runner

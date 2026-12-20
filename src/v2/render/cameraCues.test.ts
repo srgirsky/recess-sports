@@ -428,6 +428,30 @@ describe('★ the steal cam (2026-10-29): a runner going is seen', () => {
     }
   });
 
+  it('frames a pickoff from release to the return at either bag, including portrait', () => {
+    for (const aspect of [16 / 9, 4 / 3, 390 / 844]) {
+      for (const [bag, next] of legs) {
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10;
+          const frac = 0.2 * (1 - t);
+          const runner = [bag[0] + frac * (next[0] - bag[0]), bag[1] + frac * (next[1] - bag[1])] as const;
+          const cue = chooseCamera({ phase: 'between', steal: { runner, bag, pickoffFlight: t } }, undefined, aspect);
+          const focus = [-cue.focus[0], cue.focus[1], cue.focus[2]] as const;
+          const points = [
+            [-bag[0], 0, bag[1]],
+            [-runner[0], 5, runner[1]],
+            [-bag[0] * t, 3 + 10 * t * (1 - t), MOUND.z + t * (bag[1] - MOUND.z)],
+          ] as const;
+          for (const p of points) {
+            const ndc = ndcThrough(cue.eye!, focus, cue.fov!, aspect, p);
+            expect(ndc).not.toBeNull();
+            expect(Math.max(...ndc!.map(Math.abs)), JSON.stringify({ aspect, bag, t, p })).toBeLessThan(1);
+          }
+        }
+      }
+    }
+  });
+
   it('cuts in from the plate, tracks with a blend, and yields to a live play', () => {
     const steal = { runner: [FIRST.x, FIRST.z] as const, bag: [SECOND.x, SECOND.z] as const };
     const plate = chooseCamera({ phase: 'pitch' });
