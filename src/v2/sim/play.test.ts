@@ -20,6 +20,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   beginPlay,
+  plannedThrow,
   finishPlay,
   simulatePlay,
   stepPlay,
@@ -31,7 +32,7 @@ import { traceLooseBall } from './bounce';
 import { launch, type LaunchSpec } from './launch';
 import { DEFENSE, PLAY } from './params';
 import { sprintTimeSec } from './athletes';
-import { BASEPATH, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
+import { BASEPATH, basePos, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
 import { makeRng } from './rng';
 import { mphToFts } from './units';
 import { autoAssign } from '../../systems/lineup';
@@ -1090,4 +1091,189 @@ it('leaves a bounded chance to run after a deep pickup on the human side', () =>
   expect(s.phase).toBe('live');
   stepPlay(s, TICK, { sendRunner: r.charId });
   expect(r.to).toBe(2);
+});
+
+describe('playtest replays on the diamond', () => {
+  const sprout = getCharacter('sprout');
+  const high: LaunchSpec = { exitVelocityFts: 75, launchAngleDeg: 75, sprayDeg: -5, spinRpm: 1600, heightFt: 2.5 };
+
+  it.each(['air', 'drop2'])('waits for a catch or drop before confirming a run (%s)', seed => {
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), runners: [{ base: 3, char: sprout }], outs: 2 }), makeRng(seed));
+    const events: PlayState['events'] = [];
+    let beatCatch = false;
+    for (let n = 0; n < 2200 && s.phase === 'live'; n++) {
+      stepPlay(s, TICK, n === 36 ? { sendRunner: sprout.id } : {});
+      events.push(...s.events);
+      const r = s.runners[0];
+      if (r.to === 4 && r.alongFt === r.legFt && s.landedAtSec === null) {
+        beatCatch = true;
+        expect(s.runs).toBe(0);
+      }
+    }
+    expect(beatCatch).toBe(true);
+    expect(s.phase).toBe('done');
+    const o = finishPlay(s);
+    if (seed === 'air') {
+      expect(o).toMatchObject({ batterOut: true, flyCaught: true, runs: 0, outs: 1 });
+      expect(kinds(events)).not.toContain('score');
+    } else {
+      expect(kinds(events)).toContain('error');
+      expect(o).toMatchObject({ flyCaught: false, runs: 1 });
+      expect(events.filter(e => e.t === 'score')).toEqual([{ t: 'score', runner: sprout.id }]);
+      expect(kinds(events).indexOf('score')).toBeGreaterThan(kinds(events).indexOf('error'));
+    }
+  });
+
+  it.each([1, 2])('checks for a force at first before scoring on a grounder with %i outs', outs => {
+    const s = beginPlay(spec({ ...GROUNDER(-42, 48), spinRpm: 800 }, {
+      batter: getCharacter('tank'), runners: [{ base: 3, char: sprout }], outs,
+    }), makeRng('force'));
+    const events: PlayState['events'] = [];
+    let pending = false;
+    for (let n = 0; n < 1500 && s.phase === 'live'; n++) {
+      stepPlay(s, 1 / 60, n === 2 ? { sendRunner: sprout.id } : {});
+      events.push(...s.events);
+      if (s.pendingRuns?.includes(sprout.id)) {
+        pending = true;
+        expect(s.runs).toBe(0);
+      }
+    }
+    expect(pending).toBe(true);
+    expect(events).toContainEqual({ t: 'out', runner: 'tank', base: 1 });
+    expect(events.filter(e => e.t === 'score')).toHaveLength(outs === 2 ? 0 : 1);
+    expect(finishPlay(s).runs).toBe(outs === 2 ? 0 : 1);
+  });
+
+  it('keeps the force at second after a faster batter reaches first', () => {
+    const s = beginPlay(spec({ ...GROUNDER(-35, 40), spinRpm: 800 }, {
+      batter: sprout, outs: 2,
+      runners: [{ base: 1, char: getCharacter('tank') }, { base: 3, char: getCharacter('chip') }],
+    }), makeRng('force2'));
+    const events: PlayState['events'] = [];
+    let pendingAfterFirst = false;
+    for (let i = 0; i < 600 && s.phase === 'live'; i++) {
+      stepPlay(s, 1 / 60, i === 1 ? { sendRunner: 'chip' } : {});
+      events.push(...s.events);
+      if (s.pendingRuns?.includes('chip') && s.runners.some(r => r.charId === sprout.id && r.from === 1)) {
+        pendingAfterFirst = true;
+      }
+    }
+    expect(pendingAfterFirst).toBe(true);
+    expect(events).toContainEqual({ t: 'out', runner: 'tank', base: 2 });
+    expect(kinds(events)).not.toContain('score');
+    expect(finishPlay(s)).toMatchObject({ runs: 0, outs: 1, batterOut: false });
+  });
+
+  it.each([-15, -10, 0, 10, 15])('remembers a single early base tap through the transfer at spray %i', sprayDeg => {
+    for (const tick of [1, 26, 27]) {
+      const s = beginPlay(spec({ ...GROUNDER(sprayDeg, 52), launchAngleDeg: 6, spinRpm: 800 }), makeRng('throw'));
+      for (let n = 0; n < 600 && s.heldBy === null; n++) stepPlay(s, 1 / 60);
+      expect(plannedThrow(s)?.target).toMatchObject({ kind: 'base', base: 1 });
+      for (let i = 1; i <= 40 && !s.throw; i++) {
+        stepPlay(s, 1 / 60, i === tick ? { throwTo: { base: 3 } } : {});
+        if (i >= tick && !s.throw) {
+          expect(s.queuedThrow).toBe(3);
+          expect(plannedThrow(s)?.target).toMatchObject({ kind: 'base', base: 3 });
+        }
+      }
+      expect(s.throw?.target).toMatchObject({ kind: 'base', base: 3 });
+      expect(s.queuedThrow).toBeUndefined();
+    }
+  });
+
+  it('shows the requested target, then attributes only the deliberate wrong-base throw to Roya', () => {
+    const { rocket, ...others } = PLAN.positions;
+    for (const story of [false, true]) {
+      const s = beginPlay(spec({ ...GROUNDER(-10, 52), launchAngleDeg: 6, spinRpm: 800 }, {
+        story, batter: sprout, defence: { ...others, moose: rocket },
+      }), makeRng('aim6'));
+      for (let n = 0; s.heldBy === null && n < 600; n++) stepPlay(s, 1 / 60);
+      stepPlay(s, 1 / 60, { throwTo: { base: 3 } });
+      expect(plannedThrow(s)?.target).toEqual({ kind: 'base', base: 3 });
+      const events: PlayState['events'] = [];
+      for (let n = 0; n < 600 && s.phase === 'live'; n++) {
+        stepPlay(s, 1 / 60);
+        events.push(...s.events);
+      }
+      expect(events.filter(e => e.t === 'throw')).toEqual([{ t: 'throw', fielder: 'moose', toBase: story ? 4 : 3 }]);
+      expect(events.filter(e => e.t === 'stray')).toEqual(story ? [{ t: 'stray', fielder: 'moose', toBase: 4 }] : []);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    }
+  });
+
+  it('remembers one quick change of mind without stuttering back and forth', () => {
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), runners: [{ base: 2, char: sprout }] }), makeRng('air'));
+    const r = s.runners[0];
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    for (let i = 0; i < 120; i++) stepPlay(s, TICK);
+    expect(r.to).toBe(3);
+    stepPlay(s, TICK, { holdRunner: sprout.id });
+    expect(r.to).toBe(2);
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(r.to).toBe(2);
+    for (let i = 0; i < 90; i++) stepPlay(s, TICK);
+    expect(r.to).toBe(3);
+    for (let i = 0; i < 1500 && s.phase === 'live'; i++) stepPlay(s, TICK);
+    expect(s.phase).toBe('done');
+    expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+  });
+
+  it('takes the force instead of throwing back to the bag already underfoot', () => {
+    const s = beginPlay(spec(GROUNDER(-10)), makeRng('touch'));
+    s.heldBy = s.active;
+    s.heldAtSec = -DEFENSE.RELEASE_SEC;
+    s.fielders[s.active].p = { ...basePos(1) };
+    stepPlay(s, TICK, { throwTo: { base: 1 } });
+    expect(kinds(s.events)).not.toContain('throw');
+    expect(s.phase).toBe('done');
+    expect(finishPlay(s).batterOut).toBe(true);
+  });
+
+  it.each([-20, -25, 0])('queues second while en route to first and lets the runner stop on first at spray %i', spray => {
+    for (const cancel of [false, true]) {
+      const ground = spray === -20 ? GROUNDER(-20, 40) : spray === -25 ? GROUNDER(-25, 75) : GROUNDER(0, 80);
+      const s = beginPlay(spec(ground), makeRng('queue'));
+      let rounded = false;
+      for (let n = 0; n < 1500 && s.phase === 'live'; n++) {
+        stepPlay(s, 1 / 60, n === 36 ? { queueRunner: BATTER.id } : cancel && n === 75 ? { holdRunner: BATTER.id } : {});
+        if (n === 36) expect(s.runners[0].queued).toBe(true);
+        if (s.runners[0].to === 2) rounded = true;
+      }
+      expect(rounded).toBe(!cancel);
+      expect(s.runners[0].queued).toBeFalsy();
+      if (cancel) expect(finishPlay(s).baseIds[0]).toBe(BATTER.id);
+    }
+  });
+
+  it('refuses an occupied route and clears queued instructions on a catch', () => {
+    const traffic = beginPlay(spec(GROUNDER(-20), { runners: [{ base: 2, char: sprout }] }), makeRng('traffic'));
+    stepPlay(traffic, TICK, { queueRunner: BATTER.id });
+    expect(traffic.runners.find(r => r.charId === BATTER.id)!.queued).toBeFalsy();
+
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), outs: 2 }), makeRng('air'));
+    stepPlay(s, TICK, { queueRunner: s.batterId });
+    expect(s.runners[0].queued).toBe(true);
+    for (let n = 0; n < 2200 && s.phase === 'live'; n++) stepPlay(s, TICK);
+    expect(s.flyCaught).toBe(true);
+    expect(s.runners[0].queued).toBeFalsy();
+    expect(s.runners[0].done).toBe('out');
+  });
+
+  it('allows time after a shallow outfield pickup without delaying an infielder', () => {
+    for (const position of ['CF', 'SS'] as const) {
+      const s = beginPlay(spec(GAP), makeRng('shallow'));
+      s.humanRunning = true;
+      const r = s.runners[0];
+      r.from = r.to = 1;
+      r.hold = true;
+      s.heldBy = s.active = s.fielders.findIndex(f => f.position === position);
+      s.heldAtSec = s.elapsedSec;
+      s.fielders[s.active].p = { x: 0, z: 78 };
+      stepPlay(s, TICK);
+      expect(s.phase).toBe(position === 'CF' ? 'live' : 'done');
+      while (s.phase === 'live' && s.elapsedSec < PLAY.OUTFIELD_DECISION_SEC + TICK) stepPlay(s, TICK);
+      expect(s.phase).toBe('done');
+    }
+  });
 });

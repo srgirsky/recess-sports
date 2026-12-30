@@ -103,6 +103,7 @@ export type NetMsg =
       throwTo?: { base: 1 | 2 | 3 | 4; power: number };
       run?: boolean;
       send?: string;
+      queue?: string;
       hold?: string;
       /** Steal-race reaction time (ms) measured on the defender's device. */
       stealTap?: number;

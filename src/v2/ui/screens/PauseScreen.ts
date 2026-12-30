@@ -7,17 +7,19 @@
 // PLAYING costs nothing and GO HOME is the title's own flow.
 // ---------------------------------------------------------------------------
 
+import { setupHelp } from '../../../ui/setupHelp';
 import { button, el } from '../dom';
 import type { Screen } from '../Router';
 
 export class PauseScreen implements Screen {
   constructor(
     private readonly onResume: () => void,
-    private readonly onQuit: () => void
+    private readonly onQuit: () => void,
+    private readonly read?: (line: string) => void
   ) {}
 
   private readonly resumeKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && !e.repeat) this.onResume();
+    if (e.key === 'Escape' && !e.repeat && !document.querySelector('.setup-guide[open]')) this.onResume();
   };
 
   unmount(): void {
@@ -36,8 +38,21 @@ export class PauseScreen implements Screen {
     const quit = button('', this.onQuit, 'mode-card');
     quit.setAttribute('aria-label', 'go home');
     quit.append(el('span', 'mode-card__icon', '🏠'), el('strong', 'mode-card__title', 'GO HOME'));
-    cards.append(resume, quit);
-    root.append(sign, cards);
+    const guide = setupHelp([
+      ['🏏 Bat', 'Aim the yellow bat up or down. Tap at the ball’s height when it reaches you. Wait to let a pitch go by.'],
+      ['🚶 Winnie', 'Winnie waits instead of swinging. Four balls send her to first.'],
+      ['🧢 Bunt', 'Tap Bunt, then tap as the ball arrives for a short hit. Tap Bunt again to go back to swinging.'],
+      ['👟 Run', 'Tap the path toward the next base. Tap first to cancel a run to second.'],
+      ['💨 Steal', 'Tap Steal before a pitch to try for the next base. You could be tagged out!'],
+      ['⚾ Pitch', 'Pick a pitch. Tap the box to throw. The pink square is your aim and the white circle shows where the pitch went.'],
+      ['🧤 Field', 'Drag to chase the ball. Let go for help. When you have it, tap a base to throw.'],
+      ['👀 Pick off', 'Throw back to the base before pitching to catch a runner sneaking away.'],
+      ['⚡ Juice', 'When juice is on, big plays earn points. Spend them for a big swing, faster feet, better catches or special pitches.'],
+    ], this.read, 'How to play');
+    const tips = button('', () => guide.showModal(), 'mode-card');
+    tips.append(el('span', 'mode-card__icon', '💡'), el('strong', 'mode-card__title', 'HOW TO PLAY'));
+    cards.append(resume, tips, quit);
+    root.append(sign, cards, guide);
     return root;
   }
 }

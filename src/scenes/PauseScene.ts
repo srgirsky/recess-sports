@@ -9,11 +9,15 @@ import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
 import { makeButton } from '../ui/Button';
 import { makeMuteButton } from '../ui/MuteButton';
 import { heading, panel } from '../ui/theme';
+import { setupHelp } from '../ui/setupHelp';
+import * as audio from '../systems/audio';
+import { commentatorProfile } from '../systems/voices';
 import { dropSession } from '../net/peer';
 
 /** Net variants: 'waiting' = channel lost (no PLAY — the session's wall-clock
  *  reconnect drives resume); 'peer' = the friend paused (only they resume). */
 export interface PauseData {
+  tips?: [string, string][];
   net?: 'waiting' | 'peer';
 }
 
@@ -26,6 +30,21 @@ export class PauseScene extends Phaser.Scene {
 
   create(data?: PauseData): void {
     this.net = data?.net;
+    if (data?.tips) {
+      // The Phaser clock stays frozen for as long as a player needs to
+      // listen. Close in place, then resume via the normal pause lifecycle.
+      const guide = setupHelp(data.tips, line => audio.say(line, commentatorProfile('A'), 'flush'), 'How to play');
+      document.body.append(guide);
+      const done = () => this.resumeGame();
+      guide.addEventListener('close', done);
+      this.events.once('shutdown', () => {
+        guide.removeEventListener('close', done);
+        guide.remove();
+        audio.cancelSpeech();
+      });
+      guide.showModal();
+      return;
+    }
     const cx = GAME_WIDTH / 2;
     const cy = GAME_HEIGHT / 2;
 

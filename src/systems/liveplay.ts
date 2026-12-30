@@ -78,6 +78,8 @@ export interface FielderState {
 export interface RunnerState {
   /** A hold lasts until another order or a force, even after touching the bag. */
   hold?: boolean;
+  /** Round the next bag once, unless held, retired or forced to tag up. */
+  queued?: boolean;
   charId: string;
   isBatter: boolean;
   /** Base occupied when the play began (0 for the batter). */
@@ -203,6 +205,7 @@ export interface LivePlayState {
   outsBefore: number;
   outs: number;
   runs: number;
+  pendingRuns?: string[];
   flyCaught: boolean;
   elapsed: number;
   /** elapsed value when the ball was last secured (for throw-delay timers). */
@@ -267,6 +270,7 @@ export interface LiveInputs {
   run?: boolean;
   /** Offense (main mode): send this settled/tagging runner to the next base. */
   sendRunner?: string;
+  queueRunner?: string;
   /** Offense (main mode): turn this mid-leg runner back to the base behind. */
   holdRunner?: string;
   /** Defense (main mode): tap-to-dive — a one-tick lunge signal. */
@@ -423,10 +427,28 @@ export function stepLivePlay(
     s.reelect = false;
     electChaserNow(s, params);
   }
+  if (halfHasThreeOuts(s)) {
+    endPlay(s);
+    return s;
+  }
   maybeThrow(s, inputs, params, rng);
+  // Capture the order before movement. A tap on the last frame of the
+  // approach still counts even when the runner touches the base this tick.
+  if (s.mode === 'offense' && params.manualBaserunning && inputs.queueRunner && !s.flyCaught) {
+    const r = s.runners.find(o => o.charId === inputs.queueRunner);
+    if (r && !r.done && !r.tagging && !r.returning && r.from < r.to && r.to < 4 &&
+        (r.to === 3 || !s.runners.some(o => !o.done && o.to === r.to + 1))) {
+      r.queued = true;
+      r.hold = false;
+    }
+  }
   moveRunners(s, dtMs);
   carrierTouchesBags(s, params);
-  decideRunning(s, inputs, params);
+  for (const r of s.runners) {
+    if (r.queued && (r.done || r.tagging || s.flyCaught)) r.queued = false;
+  }
+  if (!halfHasThreeOuts(s)) decideRunning(s, inputs, params);
+  if (s.pendingRuns?.length && !s.runners.some(r => isForced(s, r))) creditRuns(s);
   checkTermination(s, params);
   return s;
 }
@@ -846,7 +868,7 @@ export function rollCatch(glove: number, kind: 'fly' | 'grounder', mult: number,
 /** Does this throw sail past the bag? Pure, exported for tests. */
 export function rollThrowError(arm: number, power: number, mult: number, rng: () => number): boolean {
   if (mult <= 0) return false;
-  const overcharge = power >= 0.98 ? ERRORS.OVERCHARGE_PENALTY : 0;
+  const overcharge = power >= ERRORS.OVERCHARGE_START ? ERRORS.OVERCHARGE_PENALTY : 0;
   const chance = (Math.max(0.01, ERRORS.WILD_BASE - (arm - 5) * ERRORS.PER_ARM) + overcharge) * mult;
   return rng() < chance;
 }
@@ -1007,6 +1029,9 @@ function maybeThrow(
 
   if (s.mode === 'defense') {
     if (inputs.throwTo) {
+      // Already covering this bag? Keep possession for the tag instead of
+      // repeatedly throwing at our own feet, which makes the runner safe.
+      if (carrier && dist(carrier.pos, basePos(inputs.throwTo.base)) <= RUN2.SAFE_RADIUS) return;
       const base = baseSheThrowsTo(s, carrier, inputs.throwTo.base, mult, rng);
       // The wrong base gets everything she has.
       const power = base === inputs.throwTo.base ? inputs.throwTo.power : 1;
@@ -1019,7 +1044,9 @@ function maybeThrow(
     } else if (s.elapsed - s.heldAt >= params.autoThrowMs && anyForwardMover(s)) {
       // Idle-kid rescue: the sim throws a decent (not perfect) ball by itself.
       const speed = params.throwSpeedMin + 0.75 * (params.throwSpeedMax - params.throwSpeedMin);
-      launchThrow(s, { kind: 'base', base: chooseThrowTarget(s, speed) }, speed, 0, false, carrier);
+      const base = chooseThrowTarget(s, speed);
+      if (carrier && dist(carrier.pos, basePos(base)) <= RUN2.SAFE_RADIUS) return;
+      launchThrow(s, { kind: 'base', base }, speed, 0, false, carrier);
     }
   } else {
     // THE LOOK-BACK RULE. The ball is back in the infield and everyone still
@@ -1268,9 +1295,8 @@ function arriveThrow(s: LivePlayState, target: ThrowTarget, params: LiveParams):
   for (const r of s.runners) {
     if (halfHasThreeOuts(s)) break; // the third out ends the play — no fourth
     if (outAtBag(s, r, base, params)) {
-      r.done = 'out';
+      retireRunner(s, r);
       r.pos = { ...basePos(base) };
-      s.outs += 1;
       s.events.push({ t: 'out', base, runner: r.charId });
     }
   }
@@ -1309,9 +1335,8 @@ function carrierTouchesBags(s: LivePlayState, params: LiveParams): void {
     for (const r of s.runners) {
       if (halfHasThreeOuts(s)) return; // the third out ends the play — no fourth
       if (outAtBag(s, r, base, params)) {
-        r.done = 'out';
+        retireRunner(s, r);
         r.pos = { ...basePos(base) };
-        s.outs += 1;
         s.events.push({ t: 'out', base, runner: r.charId });
       }
     }
@@ -1324,12 +1349,36 @@ function carrierTouchesBags(s: LivePlayState, params: LiveParams): void {
       if (r.done !== null || r.returning || onABag(r)) continue;
       if (r.untaggable) continue; // Ollie has never been tagged out
       if (dist(carrier.pos, r.pos) <= RUN2.TAG_RADIUS) {
-        r.done = 'out';
-        s.outs += 1;
+        retireRunner(s, r);
         s.events.push({ t: 'out', base: Math.max(1, Math.min(4, r.to)) as 1 | 2 | 3 | 4, runner: r.charId });
       }
     }
   }
+}
+
+// The force to the next bag survives the trailing runner reaching their
+// own bag, but ends on a catch, a trailing out or touching the forced bag.
+function isForced(s: LivePlayState, r: RunnerState): boolean {
+  if (s.flyCaught || r.done || r.returning || r.from !== r.startBase) return false;
+  for (let b = 0; b < r.startBase; b++) {
+    if (!s.runners.some(o => o.startBase === b && o.done !== 'out')) return false;
+  }
+  return true;
+}
+
+function retireRunner(s: LivePlayState, r: RunnerState): void {
+  if (s.outsBefore + s.outs === 2 && isForced(s, r)) s.pendingRuns = undefined;
+  r.done = 'out';
+  s.outs += 1;
+}
+
+function creditRuns(s: LivePlayState): void {
+  if (!s.pendingRuns) return;
+  for (const runner of s.pendingRuns) {
+    s.runs += 1;
+    s.events.push({ t: 'score', runner });
+  }
+  s.pendingRuns = undefined;
 }
 
 /** True once the half's third out is on the board — the play is already over. */
@@ -1364,6 +1413,9 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
     r.progress = Math.min(waiting ? RUN2.OCCUPIED_FIRST_LIMIT : 1, r.progress + dtMs / r.legMs);
     r.pos = lerpVec(basePos(r.from), basePos(r.to), r.progress);
     if (r.progress >= 1) {
+      // Reaching a bag while a fly is up is reversible. At home, keep the
+      // leg open so a catch sends the runner back without a score event.
+      if (r.to === 4 && s.ball.phase === 'flight') continue;
       r.from = r.to;
       r.progress = 0;
       r.touchedAt = s.elapsed;
@@ -1382,9 +1434,8 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
         }
       } else if (r.to >= 4) {
         r.done = 'scored';
-        s.runs += 1;
-        s.events.push({ t: 'score', runner: r.charId });
-      } else {
+        (s.pendingRuns ??= []).push(r.charId);
+      } else if (s.ball.phase !== 'flight') {
         // Clamp like the tagging branch above: `to` is 1-3 here in practice,
         // but the event contract is 1|2|3 and a 0 would leak to the announcer.
         s.events.push({ t: 'safe', base: Math.max(1, Math.min(3, r.to)) as 1 | 2 | 3, runner: r.charId });
@@ -1403,10 +1454,20 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
         if (inputs.holdRunner === r.charId) {
           r.hold = true;
           r.goAfterTag = false;
+          // Cancelling a request to round the bag means stop AT the bag.
+          if (r.queued) {
+            r.queued = false;
+            continue;
+          }
           if (!forced && !r.tagging && r.to > r.from && r.from > 0 &&
               !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
             reverseLeg(r, s.elapsed);
           }
+        }
+        if (r.queued && r.from === r.to) {
+          r.queued = false;
+          startLeg(s, r); // recheck occupancy at the moment of the turn
+          continue;
         }
         if (inputs.sendRunner === r.charId || (inputs.run && !s.flyCaught && !r.hold && r.from === r.to)) {
           r.hold = false;
@@ -1571,6 +1632,10 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
     if (s.mode === 'offense' && !s.flyCaught && s.runners.some(r => r.done === null)) {
       if (s.relay && !s.relay.delivered) return;
       const edge = BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS;
+      const carrier = s.ball.heldBy === null ? undefined : s.fielders[s.ball.heldBy];
+      if (carrier?.position.endsWith('F') && s.elapsed - s.heldAt < RUN2.SHALLOW_DECISION_MS &&
+          s.runners.some(r => !r.done && !r.hold && r.from > 0 &&
+            (r.from === 3 || !s.runners.some(o => !o.done && o.to === r.from + 1)))) return;
       if (dist(s.ball.pos, HOME) >= edge) {
         if (s.elapsed - s.heldAt < RUN2.OUTFIELD_DECISION_MS) return;
         // Easy mode and strong arms can skip the normal cutoff. With no
@@ -1598,6 +1663,8 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
 }
 
 function endPlay(s: LivePlayState): void {
+  creditRuns(s);
+  for (const r of s.runners) if (r.queued) r.queued = false;
   s.phase = 'done';
   s.events.push({ t: 'playOver' });
 }
@@ -1754,18 +1821,6 @@ function bestBeatableBase(s: LivePlayState, throwSpeed: number): 1 | 2 | 3 | 4 |
     if (throwMs < runnerMs && (bestBase === null || base > bestBase)) bestBase = base;
   }
   return bestBase;
-}
-
-/** Standard force chain: forced iff every base behind (down to the plate) is occupied. */
-function isForced(s: LivePlayState, r: RunnerState): boolean {
-  if (r.isBatter) return r.from === 0;
-  const occupied = new Set(
-    s.runners.filter((o) => o.done === null && !o.returning).map((o) => o.from)
-  );
-  for (let b = 0; b < r.from; b++) {
-    if (!occupied.has(b as Base)) return false;
-  }
-  return true;
 }
 
 function settledRunners(s: LivePlayState): RunnerState[] {

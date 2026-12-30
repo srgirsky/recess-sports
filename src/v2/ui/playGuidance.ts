@@ -1,0 +1,27 @@
+// Read the same state as the drawing. In particular, no guessed result may
+// replace a call: a projection into foul ground only suppresses the run hint.
+import { decideAfterHalf, shouldSkipBottom } from '../../systems/gameflow';
+import type { LiveFrame } from '../sim/game';
+import { GAME } from '../sim/params';
+import { isFair } from '../sim/field';
+import type { PlayState } from '../sim/play';
+
+export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore' | 'awayScore' | 'outs'>, regulation: number): boolean {
+  if (frame.outs < 3) return false;
+  const { inning, half, homeScore, awayScore } = frame;
+  return half === 'top' ? shouldSkipBottom(inning, regulation, homeScore, awayScore)
+    : decideAfterHalf(inning, half, regulation, awayScore, homeScore, GAME.MAX_EXTRA_INNINGS).done;
+}
+
+export function showRunningTargets(play: PlayState): boolean {
+  if (play.foul || play.homeRun || play.phase === 'done') return false;
+  return play.landedAtSec !== null || !play.trace.landing || isFair(play.trace.landing);
+}
+
+const BAG_NAMES = ['', '1ST', '2ND', '3RD', 'HOME'];
+export function queuedRunHint(to: number): string {
+  return `✅ GO TO ${BAG_NAMES[to + 1]} · TAP ${BAG_NAMES[to]} TO STOP`;
+}
+export function throwHint(to: number): string {
+  return `✅ THROW TO ${BAG_NAMES[to]}`;
+}

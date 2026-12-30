@@ -1,0 +1,99 @@
+import type { ModeFeatures } from '../../config';
+import type { Character, Quirk } from '../../data/types';
+import { QUIRK_LABEL } from '../../data/quirkLabels';
+
+type Tip = [string, string];
+
+const TRAIT: Record<Quirk, string> = {
+  never_swings: 'Wait for four balls to walk to first. No swings!',
+  green_light: 'This runner sometimes steals a base on their own.',
+  wild_arm: 'Fast pitches can fly past the box.',
+  wobble: 'These pitches wiggle on the way in.',
+  wrong_base: 'Sometimes this player throws to a different base than the one you tap.',
+  clutch_behind: 'Watch for a big hit if this team falls behind.',
+  clutch_risp: 'A runner on second or third helps this hitter in a tie or when behind.',
+  clutch_runners: 'This batter hits better with a runner on base.',
+  moonshot: 'Time it just right for a home run!',
+  foul_back: 'A little hit often goes foul. Try again.',
+  same_spot: 'Watch for a soft hit to the same spot.',
+  hit_by_pitch: 'Getting hit by a pitch earns a trip to first.',
+  always_bunts: 'A bunt taps the ball softly. Try Crazy Bunt for a surprise.',
+  one_curve: 'This pitcher only throws curves.',
+  the_loop: 'The curve starts outside the box and loops back in.',
+  rainbow: 'Wait a little longer for this high pitch.',
+  heater: 'Look out for an extra fast pitch!',
+  velocity: 'These pitches arrive a little sooner.',
+  forty_percent: 'The wobbler can turn into an easy slow pitch.',
+  brick_house: 'This catcher holds on tight and reaches farther.',
+  sure_hands: 'This fielder holds on to catches.',
+  never_tagged: 'This runner slips past tags.',
+  fence_arm: 'Even from the fence, this player can throw straight to a base.',
+  plays_alone: 'One fast player covers the whole outfield.',
+  eyes_closed: 'The ball disappears halfway in. Remember where it was headed.',
+};
+
+export function traitTip(kid: Character): Tip | undefined {
+  if (kid.quirk) return [`${kid.name} · ${QUIRK_LABEL[kid.quirk]}`, TRAIT[kid.quirk]];
+  if (kid.ability === 'never_strikes_out') return [`🎯 ${kid.name}`, 'Even a missed swing can tap the ball.'];
+  return undefined;
+}
+
+/** Put the current action first. A read-aloud card must describe an available control. */
+export function classicTips(
+  role: 'bat' | 'pitch' | 'field' | 'run', features: ModeFeatures, kids: Character[], batter?: Character
+): Tip[] {
+  const tips: Tip[] = [];
+  const waits = batter?.quirk === 'never_swings';
+  const bunts = batter?.quirk === 'always_bunts';
+  const swing: Tip = ['🏏 Swing', features.battingCursor && features.pitchSelection
+    ? 'Move your dot into the gold circle. Tap there when the white ring meets it.'
+    : 'Tap when the white ring meets the gold one. Let a red pitch go.'];
+  const pitch: Tip = ['⚾ Pitch', features.pitchSelection
+    ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
+    : 'Tap when the white ring meets the gold one.'];
+  const field: Tip = ['🧤 Throw', 'Drag to the ball. Once you have it, hold a base and let go in the green.'];
+  const run: Tip = ['👟 Run', features.manualBaserunning
+    ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
+    : 'Tap to run to the next base.'];
+  if (role === 'bat' || role === 'run') {
+    if (waits) tips.push(traitTip(batter)!, run);
+    else tips.push(...(role === 'bat' ? [swing, run] : [run, swing]));
+    if (features.swingChoice && !waits && !bunts) tips.push(
+      ['🏏 Normal', 'Start with a regular swing. Tap More to try a different swing.'],
+      ['🛡 Safe', 'Get more time to swing, but hit a little softer.'],
+      ['💪 Big swing', 'Hit farther. Timing is trickier!'],
+      ['⬇️ Grounder', 'Hit along the ground to avoid a catch.'],
+      ['🤏 Bunt', 'Tap the ball a short way to help a runner.']
+    );
+    if (features.steals) tips.push(['💨 Steal', 'Try for the next open base without a hit. Watch for the throw!']);
+    if (features.juice && !waits) tips.push(['⚡ Power', 'Spend juice for a harder hit.']);
+    if (features.juice) tips.push(
+      ['💨 Turbo', 'Run faster on your next play.'],
+      ['🧢 Rally', 'Your team gets more time to swing until you change sides.']
+    );
+  } else {
+    tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
+    if (features.pitchSelection) tips.push(
+      ['💨 Fast or 🐢 Slow', 'Try a fast pitch, then a slow one to fool the batter.'],
+      ['🌙 Curve or 🌀 Screw', 'These pitches bend in opposite directions.'],
+      ['🚶 Walk', 'Give the batter first base without pitching.'],
+      ['🧤 Normal', 'Tap to move the fielders closer or farther away.'],
+      ['👀 Pick off', 'Throw to a runner’s base before the pitch to catch a steal.']
+    );
+    if (features.dive) tips.push(['🧤 Dive', 'Tap quickly while chasing the ball to dive for it.']);
+    if (features.fatigue) tips.push(['🥵 New pitcher', 'Bring in a fresh arm when your pitcher gets tired.']);
+    if (features.juice) tips.push(
+      ['🧤 Glove', 'Get extra help catching the next ball.'],
+      ['🔥 Fireball', 'Throw a super fast pitch.'],
+      ['🧊 Freeze', 'The ball stops in the air, then takes off again.'],
+      ['⚡ Crazy', 'Make the ball wiggle on the way in.']
+    );
+  }
+  if (features.juice) tips.splice(2, 0, ['⚡ Juice', 'Good plays fill the bar. A lock means you need more juice. The number is the cost.']);
+  for (const kid of kids) {
+    if (waits && kid.id === batter.id) continue;
+    const tip = traitTip(kid);
+    if (tip) tips.push(tip);
+  }
+  return tips;
+}

@@ -202,7 +202,7 @@ export const FLOW = {
   BIG_BANNER_HOLD_MS: 3179,
   /**
    * THE MOUND IDLE CLOCK. You are pitching and dithering over the card menu;
-   * this is how long before the game picks for you (fastball, down the middle)
+   * this is how long before the game aims the selected pitch down the middle
    * so play cannot stall. BB's clock is on this side too -- long enough that
    * normal play never reaches it (pace.pitchCadence).
    *
@@ -439,7 +439,7 @@ export const HUD = {
   /** Announcer banner band, top-center. */
   ANNOUNCER: { CY: 72, W: 640, H: 62 },
   /** Corner buttons (top-right, clear of the card stacks below them). */
-  CORNER: { MUTE_X: 930, PAUSE_X: 882, Y: 34 },
+  CORNER: { MUTE_X: 930, PAUSE_X: 882, HELP_X: 831, Y: 34 },
   /**
    * ✅ DONE / 👀 STOP — the way out of PRACTICE and WATCH.
    *
@@ -794,6 +794,10 @@ export const LIVE = {
   /** Hold-to-charge time (ms) for a full-power throw. Short, Backyard-style:
    *  once you've fielded it, the out is about picking the base, not the charge. */
   THROW_METER_MS: 450,
+  QUICK_THROW_POWER: 0.8, // keyboard throw and the matching suggested base
+  /** Show the release cue before the overcharge penalty begins. */
+  THROW_WARNING: 0.8,
+  THROW_GREEN: 0.45,
   /** Throw flight speed (px/s) at zero / full charge.
    *  NOT MEASURED — scaled 1/1.987 with RUNNER_SPEED. defense.throwSpeed is
    *  still awaiting-measurement: the clean target (catcher→2B on a steal) turned
@@ -883,6 +887,7 @@ export const LIVE = {
  * by the mode's error multiplier — kid mode runs at 0.
  */
 export const ERRORS = {
+  OVERCHARGE_START: 0.98,
   /** Drop chance on a fly catch at glove 5. Each glove point is ±PER_GLOVE. */
   DROP_BASE: 0.14,
   PER_GLOVE: 0.02,
@@ -959,7 +964,7 @@ export const STEAL_REACT = {
 /** Two-device play over WebRTC (src/net/*; PeerJS free cloud broker). */
 export const NET = {
   /** Bumped on any wire-format change; hello handshake rejects mismatches. */
-  PROTOCOL_VERSION: 10, // v10: hello.game/night, the opaque 'v2' kind. v9: steal/relief/rematch/resync msgs, swing.steal, HudSnap.stamina. v8: venueId 'sandbox' | 'orchard'. v7: SwingType 'grounder'
+  PROTOCOL_VERSION: 11, // v11: next-base orders and queued runner snapshots. v10: hello.game/night, the opaque 'v2' kind. v9: steal/relief/rematch/resync msgs, swing.steal, HudSnap.stamina. v8: venueId 'sandbox' | 'orchard'. v7: SwingType 'grounder'
   /** liveFrame + liveInput pointer stream rate (full ReplayFrames, no deltas). */
   FRAME_HZ: 20,
   /** "Looking for your friend… 🔍" window before the no-blame GOOD GAME. */
@@ -1139,6 +1144,7 @@ export const RUN2 = {
   // Keep a batter short of a teammate waiting to see a fly come down.
   OCCUPIED_FIRST_LIMIT: 0.82,
   OUTFIELD_DECISION_MS: 1800,
+  SHALLOW_DECISION_MS: 900,
   /** Ball-carrier within this of an off-bag runner = tag, you're out. */
   TAG_RADIUS: 26,
   /** A runner within this of a bag counts as standing ON it (untaggable). */

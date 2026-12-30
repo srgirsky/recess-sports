@@ -31,12 +31,15 @@ export class PlayCallouts {
     host.appendChild(this.root);
   }
 
-  onEvent(e: SimEvent): void {
-    const model = playCalloutFor(e);
+  onEvent(e: SimEvent, travelSec: number, windowMult: number, fielder?: string): void {
+    const model = playCalloutFor(e, travelSec, windowMult);
     if (!model) return;
     this.label.textContent = model.label;
-    this.detail.textContent = model.detail ?? '';
-    this.detail.classList.toggle('is-empty', model.detail === null);
+    const detail = e.t === 'story' && e.beat === 'wrongBase' && fielder
+      ? `${fielder.toUpperCase()} MIXED IT UP`
+      : model.detail;
+    this.detail.textContent = detail ?? '';
+    this.detail.classList.toggle('is-empty', detail === null);
     this.root.className = `play-callout is-${model.kind} is-open`;
     // A second call before the first clears restarts the pop.
     this.anim?.cancel();

@@ -60,7 +60,7 @@ export function playerCard(
     .setOrigin(0, 0.5);
   card.add(name);
   const tag = scene.add
-    .text(textX, -H / 2 + 52, char.tagline, {
+    .text(textX, -H / 2 + 52, char.quirk === 'never_swings' ? 'She waits for four balls to walk to first.' : char.tagline, {
       fontFamily: FONT,
       fontSize: '15px',
       color: '#3a4654',
@@ -85,6 +85,7 @@ export function playerCard(
   }
   // No chip → shift the block up so ordinary kids don't get a hole in the card.
   drawStatDots(scene, card, char.stats, {
+    waitsForWalk: char.quirk === 'never_swings',
     x: textX,
     y: label ? 6 : -14,
     radius: DRAFT.DOT_R,
@@ -135,7 +136,9 @@ export function statTag(scene: Phaser.Scene): {
     for (let size = 19; size >= 13 && label.width > W - 14; size--) label.setFontSize(size);
     const best = STAT_BARS.reduce((a, b) => char.stats[b.key] > char.stats[a.key] ? b : a);
     const score = char.stats[best.key];
-    skill.setText(`${best.label}   ${score}/10`);
+    const waits = char.quirk === 'never_swings';
+    skill.setText(waits ? 'Waits for a walk' : `${best.label}   ${score}/10`);
+    meter.setVisible(!waits);
     meter.clear();
     const step = (W - 28) / 10;
     for (let i = 0; i < 10; i++) {

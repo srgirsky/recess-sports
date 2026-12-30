@@ -482,43 +482,43 @@ describe('★ the flow is a generator, and draining it changes nothing', () => {
    * off (`harness.test.ts`); the stories are held to the game's shape in
    * `quirks.test.ts`.
    */
+  // Replayed all 33 games after correcting steal races and third-out
+  // scoring. A steal break on a foul or a fair hit used to commit a second
+  // play. Removing those attempts also changes later traffic and batting order.
   const GOLDEN: Record<string, string> = {
-    'park:a': '7-2 i6 pa55 h23 k15 r9 s15',
-    'park:b': '4-2 i6 pa50 h22 k10 r6 s8',
+    'park:a': '7-0 i6 pa57 h26 k14 r7 s7',
+    'park:b': '4-2 i6 pa51 h23 k11 r6 s7',
     'park:c': '3-1 i6 pa53 h22 k18 r4 s6',
-    'sandlot:a': '3-4 i6 pa51 h18 k16 r7 s11',
-    'sandlot:b': '10-1 i6 pa56 h26 k13 r11 s7',
-    'sandlot:c': '5-2 i6 pa58 h28 k18 r7 s8',
-    'blacktop:a': '5-3 i6 pa52 h17 k13 r8 s5',
+    'sandlot:a': '1-4 i6 pa51 h24 k16 r5 s3',
+    'sandlot:b': '8-1 i6 pa55 h25 k13 r9 s2',
+    'sandlot:c': '3-2 i6 pa55 h23 k17 r5 s6',
+    'blacktop:a': '4-3 i6 pa52 h17 k13 r7 s3',
     'blacktop:b': '3-4 i6 pa45 h15 k10 r7 s5',
-    'blacktop:c': '3-2 i7 pa63 h25 k19 r5 s8',
-    // Added with the venues: there is no pre-generator result for content that
-    // did not exist then, so these are their birth fingerprints and ratchet
-    // from here exactly as the first three do.
-    'tin_can:a': '8-4 i6 pa58 h26 k16 r12 s14',
-    'tin_can:b': '3-2 i6 pa50 h20 k10 r5 s9',
-    'tin_can:c': '2-1 i7 pa61 h26 k20 r3 s7',
-    'cement:a': '5-3 i6 pa54 h24 k11 r8 s6',
+    'blacktop:c': '3-2 i7 pa63 h26 k19 r5 s7',
+    'tin_can:a': '3-3 i7 pa62 h26 k19 r6 s5',
+    'tin_can:b': '3-2 i6 pa48 h16 k10 r5 s5',
+    'tin_can:c': '2-1 i7 pa61 h27 k20 r3 s6',
+    'cement:a': '5-3 i6 pa54 h25 k11 r8 s5',
     'cement:b': '3-5 i6 pa55 h22 k12 r8 s8',
     'cement:c': '4-5 i6 pa57 h27 k15 r9 s8',
-    'steele:a': '7-3 i6 pa56 h27 k12 r10 s12',
-    'steele:b': '4-0 i6 pa49 h21 k11 r4 s4',
+    'steele:a': '1-2 i6 pa49 h26 k13 r3 s4',
+    'steele:b': '4-0 i6 pa49 h21 k11 r4 s3',
     'steele:c': '2-1 i6 pa52 h20 k19 r3 s6',
-    'playground:a': '7-3 i6 pa60 h30 k14 r10 s10',
-    'playground:b': '4-6 i6 pa54 h29 k14 r10 s8',
+    'playground:a': '6-2 i6 pa60 h30 k14 r8 s7',
+    'playground:b': '2-6 i6 pa52 h22 k13 r8 s6',
     'playground:c': '4-1 i6 pa51 h20 k21 r5 s7',
-    'eckman:a': '2-1 i6 pa51 h17 k15 r3 s10',
-    'eckman:b': '12-1 i6 pa59 h27 k13 r13 s8',
-    'eckman:c': '6-1 i6 pa58 h26 k19 r7 s8',
-    'dirt_yards:a': '5-2 i6 pa53 h20 k16 r7 s11',
-    'dirt_yards:b': '4-3 i6 pa56 h27 k12 r7 s10',
-    'dirt_yards:c': '5-2 i6 pa58 h28 k18 r7 s8',
-    'big_city:a': '8-2 i6 pa60 h31 k14 r10 s10',
-    'big_city:b': '4-5 i6 pa52 h25 k12 r9 s5',
+    'eckman:a': '3-0 i6 pa55 h25 k14 r3 s6',
+    'eckman:b': '8-1 i6 pa55 h24 k13 r9 s2',
+    'eckman:c': '3-1 i6 pa55 h23 k18 r4 s5',
+    'dirt_yards:a': '3-0 i6 pa55 h25 k14 r3 s6',
+    'dirt_yards:b': '4-3 i6 pa57 h28 k13 r7 s8',
+    'dirt_yards:c': '3-2 i6 pa58 h29 k18 r5 s7',
+    'big_city:a': '7-2 i6 pa60 h31 k14 r9 s9',
+    'big_city:b': '4-5 i6 pa53 h26 k13 r9 s3',
     'big_city:c': '2-1 i6 pa54 h24 k19 r3 s9',
-    'dome:a': '5-3 i6 pa51 h14 k16 r8 s4',
-    'dome:b': '5-6 i6 pa55 h24 k14 r11 s6',
-    'dome:c': '2-4 i6 pa54 h26 k15 r6 s8',
+    'dome:a': '5-3 i6 pa51 h17 k15 r8 s3',
+    'dome:b': '5-6 i6 pa55 h24 k14 r11 s4',
+    'dome:c': '2-4 i6 pa53 h26 k16 r6 s8',
   };
 
   it('★ still produces what it produced before the generator refactor', () => {
@@ -558,7 +558,8 @@ describe('★ the flow is a generator, and draining it changes nothing', () => {
   // (2026-11-03) — a roster change, not a sim change; see GOLDEN.
   // 2025622013 -> 1761971867 with the release solve (2026-11-13); see GOLDEN.
   // 1761971867 -> 168496956 when the stories went on for everyone (2026-11-14).
-  const CHECKSUM_30 = 168496956;
+  // 168496956 -> 872394308 for the live-ball and third-out rules above.
+  const CHECKSUM_30 = 872394308;
   // Keep the original thirty-game ratchet on the venues it was born with.
   // New venues get explicit birth fingerprints above; adding content must not
   // silently rewrite the baseline that catches drift in the existing game.
@@ -1005,19 +1006,38 @@ describe('★ stamina: a tiring arm misses the zone more as the game goes on', (
 
 describe('★ the stolen base is a play: seen, heard, and a person’s to make', () => {
   type StealEvent = Extract<SimEvent, { t: 'steal' }>;
+  interface BreakFrame {
+    half: 'top' | 'bottom';
+    steal: LiveFrame['steal'];
+    outs: number;
+    eligible?: boolean;
+  }
   /** Pump a live game with a policy per frame; keep every steal event and every pitch frame's steal field. */
   function pumpWith(
     seed: string,
     over: Partial<GameSpec>,
     policy: (f: LiveFrame) => PlayInputs | undefined
-  ): { events: StealEvent[]; pitches: Array<{ half: 'top' | 'bottom'; steal: LiveFrame['steal'] }>; result: GameResult } {
+  ): { events: StealEvent[]; pitches: BreakFrame[]; result: GameResult } {
     const events: StealEvent[] = [];
-    const pitches: Array<{ half: 'top' | 'bottom'; steal: LiveFrame['steal'] }> = [];
+    const pitches: BreakFrame[] = [];
     const it = simulateGameLive(
       spec({
         ...over,
         onEvent: (e) => {
-          if (e.t === 'steal') events.push(e);
+          const pitch = pitches[pitches.length - 1];
+          if (e.t === 'pitch') {
+            // Judge the break independently from the race event. Contact owns
+            // its runners. Fouls, free passes and out three end the attempt.
+            pitch.eligible = e.kind === 'ball'
+              ? e.balls < 3
+              : (e.kind === 'calledStrike' || e.kind === 'swingingStrike') && !(e.strikes === 2 && pitch.outs === 2);
+          }
+          if (e.t === 'story' && e.beat === 'hitByPitch') pitch.eligible = false;
+          if (e.t === 'steal') {
+            expect(pitch.eligible).toBe(true);
+            expect(pitch.steal?.runnerId).toBe(e.runnerId);
+            events.push(e);
+          }
         },
       }),
       makeRng(seed)
@@ -1026,7 +1046,7 @@ describe('★ the stolen base is a play: seen, heard, and a person’s to make',
     let guard = 0;
     while (!r.done && guard++ < 2_000_000) {
       const f = r.value;
-      if (f.phase === 'pitch') pitches.push({ half: f.half, steal: f.steal ? { ...f.steal } : null });
+      if (f.phase === 'pitch') pitches.push({ half: f.half, outs: f.outs, steal: f.steal ? { ...f.steal } : null });
       else expect(f.steal, 'the field is a pitch-frame field').toBeNull();
       const inputs = policy(f);
       r = inputs ? it.next(inputs) : it.next();
@@ -1049,7 +1069,8 @@ describe('★ the stolen base is a play: seen, heard, and a person’s to make',
 
   it('★ the pitch frame names the runner going, before the race is run', () => {
     const { events, pitches } = pumpWith('a', {}, () => undefined);
-    const going = pitches.filter((p) => p.steal !== null);
+    const going = pitches.filter((p) => p.steal !== null && p.eligible);
+    expect(pitches.some(p => p.steal && !p.eligible), 'the fixture includes cancelled breaks').toBe(true);
     expect(going.length).toBe(events.length);
     going.forEach((p, i) => {
       expect(p.steal!.runnerId).toBe(events[i].runnerId);
@@ -1073,11 +1094,11 @@ describe('★ the stolen base is a play: seen, heard, and a person’s to make',
     const ordered = pumpWith('h', { humanSide: 'away', stories: false }, (f) => (f.phase === 'windup' ? { steal: true } : undefined));
     const human = ordered.events.filter((e) => e.human);
     expect(human.length, 'ordered steals happen').toBeGreaterThan(0);
-    expect(ordered.pitches.filter((p) => p.half === 'top' && p.steal).length).toBe(human.length);
+    expect(ordered.pitches.filter((p) => p.half === 'top' && p.steal && p.eligible).length).toBe(human.length);
     // ★ AND AN ORDER WHILE THE PERSON FIELDS IS NOT THEIRS: the bottom half
     // carries CPU runners only, and every one of them went on his own judgement.
     expect(ordered.events.filter((e) => !e.human).length).toBe(
-      ordered.pitches.filter((p) => p.half === 'bottom' && p.steal).length
+      ordered.pitches.filter((p) => p.half === 'bottom' && p.steal && p.eligible).length
     );
   }, PLAYS_GAMES);
 
@@ -1091,7 +1112,7 @@ describe('★ the stolen base is a play: seen, heard, and a person’s to make',
       const read = pumpWith(seed, { humanSide: 'home' }, (f) =>
         f.phase === 'pitch' && f.steal ? { throwDown: { atSec: f.pitch!.travelSec } } : undefined
       );
-      const k = own.pitches.filter((p) => p.steal).findIndex((p) => p.half === 'top');
+      const k = own.pitches.filter((p) => p.steal && p.eligible).findIndex((p) => p.half === 'top');
       if (k < 0) continue;
       expect(read.events[k].runnerId).toBe(own.events[k].runnerId);
       expect(read.events[k].marginSec).toBeLessThan(own.events[k].marginSec);
@@ -1126,7 +1147,9 @@ describe('★ a ball in play is side-guarded: a person fields it or runs it, nev
     policy: (f: LiveFrame) => PlayInputs | undefined
   ): { events: SimEvent[]; result: GameResult } {
     const events: SimEvent[] = [];
-    const it = simulateGameLive(spec({ ...over, onEvent: (e) => events.push({ ...e }) }), makeRng(seed));
+    // Deliberately delegate batting so the replay includes live balls
+    // on both sides. Otherwise every human pitch with no input is taken.
+    const it = simulateGameLive(spec({ humanBatting: 'none', ...over, onEvent: (e) => events.push({ ...e }) }), makeRng(seed));
     let r = it.next();
     let guard = 0;
     while (!r.done && guard++ < 2_000_000) {
@@ -1143,7 +1166,7 @@ describe('★ a ball in play is side-guarded: a person fields it or runs it, nev
       ? { pointer: { x: 0, z: 85 }, dive: true, throwTo: { base: 2 } }
       : undefined;
   // The two RUNNING verbs: send the lead runner still on the bases, or hold him.
-  const runOn = (half: 'top' | 'bottom', verb: 'sendRunner' | 'holdRunner') => (f: LiveFrame): PlayInputs | undefined => {
+  const runOn = (half: 'top' | 'bottom', verb: 'sendRunner' | 'holdRunner' | 'queueRunner') => (f: LiveFrame): PlayInputs | undefined => {
     if (f.phase !== 'live' || f.half !== half || !f.play) return undefined;
     const lead = f.play.runners.find((r) => r.done === null);
     return lead ? { [verb]: lead.charId } : undefined;
@@ -1169,6 +1192,7 @@ describe('★ a ball in play is side-guarded: a person fields it or runs it, nev
     const plain = pumpLive('a', { humanSide: 'away' }, () => undefined);
     same(pumpLive('a', { humanSide: 'away' }, runOn('bottom', 'sendRunner')), plain);
     same(pumpLive('a', { humanSide: 'away' }, runOn('bottom', 'holdRunner')), plain);
+    same(pumpLive('a', { humanSide: 'away' }, runOn('bottom', 'queueRunner')), plain);
   }, PLAYS_GAMES);
 
   it('★ and the guard is not a mute: the same verbs from the right side, or with no side named, still change the game', () => {
@@ -1327,4 +1351,92 @@ describe('★ the pickoff: a throw over is a play — capped, side-guarded, and 
     }
     expect(checked, 'at least one half ended on a throw over').toBeGreaterThan(0);
   }, PLAYS_GAMES * 8);
+});
+
+describe('playtest replays at the plate', () => {
+  it.each([undefined, 'both', 'none'] as const)('only the CPU may swing without a press (%s)', (humanBatting) => {
+    const swings = { top: 0, bottom: 0 };
+    const seen = { top: 0, bottom: 0 };
+    let half: LiveFrame['half'] = 'top';
+    const it = simulateGameLive(spec({
+      humanSide: humanBatting === 'both' ? undefined : 'away',
+      humanBatting,
+      regulationInnings: 2,
+      onEvent: e => {
+        if (e.t !== 'pitch') return;
+        seen[half]++;
+        if (e.swung) swings[half]++;
+      },
+    }), makeRng('blind-0'));
+    let r = it.next();
+    while (!r.done) {
+      half = r.value.half;
+      r = it.next({});
+    }
+    expect(seen.top).toBeGreaterThan(0);
+    expect(seen.bottom).toBeGreaterThan(0);
+    if (humanBatting === 'none') expect(swings.top).toBeGreaterThan(0);
+    else expect(swings.top).toBe(0);
+    if (humanBatting === 'both') expect(swings.bottom).toBe(0);
+    else expect(swings.bottom).toBeGreaterThan(0);
+  }, PLAYS_GAMES);
+
+  it('restores foul runners, starts fair plays on the original bags and stops on a caught stealing for out three', () => {
+    // Pitching practice provides a mixed set of swings/takes. The live
+    // runner commands challenge every pitch, including the last strike.
+    let fairs = 0, fouls = 0, resumed = 0;
+    let due: { inning: number; batter: string } | undefined;
+    const events: SimEvent[] = [];
+    const it = simulateGameLive(spec({
+      humanSide: 'away', humanBatting: 'none', regulationInnings: 2,
+      onEvent: e => events.push(e),
+    }), makeRng('blind-7'));
+    let r = it.next();
+    while (!r.done) {
+      const f = r.value;
+      if (f.half === 'top' && f.phase === 'windup') {
+        expect(f.outs).toBeLessThan(3);
+        if (due) {
+          expect(f.inning).toBe(due.inning + 1);
+          expect(f.batterId).toBe(due.batter);
+          expect([f.balls, f.strikes]).toEqual([0, 0]);
+          due = undefined;
+          resumed++;
+        }
+      }
+      if (f.half !== 'top' || f.phase !== 'pitch' || !f.steal) {
+        r = it.next(f.half === 'top' && f.phase === 'windup' ? { steal: true } : {});
+        continue;
+      }
+      const before = { ids: [...f.baseIds], outs: f.outs, batter: f.batterId, inning: f.inning };
+      events.length = 0;
+      r = it.next({});
+      while (!r.done && r.value.phase === 'live') {
+        const play = r.value.play!;
+        for (const [i, id] of before.ids.entries()) {
+          if (id) expect(play.runners.find(x => x.charId === id)?.startBase).toBe(i + 1);
+        }
+        r = it.next({});
+      }
+      if (r.done) throw new Error('the half must still report its result');
+      const contact = events.find(e => e.t === 'contact');
+      const steal = events.find(e => e.t === 'steal');
+      if (contact) {
+        expect(steal).toBeUndefined();
+        if (contact.foul) {
+          fouls++;
+          expect(r.value.baseIds).toEqual(before.ids);
+          expect(r.value.outs).toBe(before.outs);
+        } else fairs++;
+      }
+      if (steal && !steal.safe && before.outs === 2) {
+        expect(r.value.phase).toBe('between');
+        expect(r.value.outs).toBe(3);
+        due = before;
+      }
+    }
+    expect(fouls).toBeGreaterThan(0);
+    expect(fairs).toBeGreaterThan(0);
+    expect(resumed).toBeGreaterThan(0);
+  }, PLAYS_GAMES);
 });

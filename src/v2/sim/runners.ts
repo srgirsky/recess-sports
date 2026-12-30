@@ -36,6 +36,10 @@ export type Base = 0 | 1 | 2 | 3 | 4;
 
 export interface RunnerState {
   hold?: boolean;
+  /** A player requested the next leg before the runner touched this bag. */
+  queued?: boolean;
+  /** Reversal requested during the current leg's turnaround cooldown. */
+  turnPending?: boolean;
   charId: string;
   /** Where they stood when the play began. A foul sends everyone back to it. */
   startBase: Base;
@@ -122,7 +126,7 @@ export type RunnerStep = 'idle' | 'running' | 'arrived';
  * up on the bag, and a kid standing on a bag is standing still. There is no
  * coasting state, because there is nowhere for a settled runner to coast to.
  */
-export function stepRunner(r: RunnerState, dtSec: number, nowSec: number): RunnerStep {
+export function stepRunner(r: RunnerState, dtSec: number, nowSec: number, homeIsLive = true): RunnerStep {
   if (r.done !== null) return 'idle';
   if (isSettled(r)) {
     r.speedFts = 0;
@@ -134,6 +138,10 @@ export function stepRunner(r: RunnerState, dtSec: number, nowSec: number): Runne
   r.speedFts = next > top ? top : next;
   r.alongFt += r.speedFts * dtSec;
   if (r.alongFt < r.legFt) return 'running';
+  if (r.to === 4 && !homeIsLive) {
+    r.alongFt = r.legFt;
+    return 'running';
+  }
 
   // Touched it. `from` becomes the bag; `to` collapses onto it, so the runner is
   // settled until a policy sends them again.

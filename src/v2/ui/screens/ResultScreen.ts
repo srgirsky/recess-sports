@@ -80,7 +80,7 @@ export class ResultScreen implements Screen {
     for (const [icon, label, id] of [
       ['⭐', 'MVP', m.mvpId],
       ['💥', 'HOMERS', m.homerId],
-      ['🔥', 'K’s', m.strikeoutId],
+      ['🔥', 'K THROWN', m.strikeoutId],
     ] as Array<[string, string, string | null]>) {
       if (!id) continue;
       const c = this.lookup(id);

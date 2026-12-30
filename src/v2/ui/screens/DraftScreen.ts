@@ -35,6 +35,7 @@ import { portrait } from '../portrait';
 import { getCharacter } from '../../../data/characters';
 import type { Rng } from '../../sim/rng';
 import type { Character } from '../../../data/types';
+import { neverSwings } from '../../sim/quirks';
 import { quirkLabel } from '../../../data/quirkLabels';
 
 /** Read once: the stories are on unless a review URL says `?stories=0` (`GameView.newGame`). */
@@ -143,9 +144,22 @@ export class DraftScreen implements Screen {
     const workbench = el('div', 'draft-workbench');
     // The place comes first: the board is a horizontal bench below the live
     // schoolyard, not a wall a child must cross before reaching the character.
-    workbench.append(this.spotlight, this.board);
+    const browse = el('div', 'draft-browse');
+    const page = (direction: number) => {
+      const vertical = getComputedStyle(this.board).gridAutoFlow === 'row';
+      const size = vertical ? this.board.clientHeight : this.board.clientWidth;
+      // Leave a little overlap so the last partially visible kid is easy to find.
+      const distance = direction * size * 0.82;
+      this.board.scrollBy(vertical ? { top: distance } : { left: distance });
+    };
+    const prev = button('', () => page(-1), 'draft-browse__prev');
+    const next = button('', () => page(1), 'draft-browse__next');
+    prev.setAttribute('aria-label', 'Previous players');
+    next.setAttribute('aria-label', 'More players');
+    browse.append(prev, this.board, next);
+    workbench.append(this.spotlight, browse);
 
-    this.go = button('⚾  PLAY BALL', () => this.finish(), 'btn--hero');
+    this.go = button('TEAM SETUP →', () => this.finish(), 'btn--hero');
     this.go.classList.add('is-hidden');
 
     this.root.append(head, this.slots, workbench, this.go);
@@ -334,7 +348,7 @@ export class DraftScreen implements Screen {
             ? 'your friend is picking… 🔍'
             : 'they’re picking…'
           : this.spotlightMode === 'pick'
-            ? `pick your favorite — ${9 - this.state.playerTeam.length} to go`
+            ? `your turn — ${9 - this.state.playerTeam.length} to go`
             : `tap a kid — ${9 - this.state.playerTeam.length} to go`;
 
     // Online: no auto-fill (every pick on the wire is a person's) and no PLAY
@@ -407,6 +421,12 @@ export class DraftScreen implements Screen {
     const ratings = el('div', 'draft-preview__ratings');
     for (const [key, icon, label] of SPOTLIGHT_STATS) {
       const row = el('div', 'draft-rating');
+      if (key === 'contact' && STORY_ON && neverSwings(c)) {
+        row.classList.add('draft-rating--wait');
+        row.appendChild(el('span', 'draft-rating__wait', '🚶 WAITS FOR A WALK'));
+        ratings.appendChild(row);
+        continue;
+      }
       row.setAttribute('aria-label', `${label} ${c.stats[key]} out of 10`);
       row.append(el('span', 'draft-rating__icon', icon), el('span', 'draft-rating__label', label));
       const dots = el('span', 'draft-rating__dots');

@@ -14,6 +14,16 @@ describe('the coach says the hint out loud', () => {
         }
   });
 
+  it('returns to batting after a take-only hitter without promising a timing ring', () => {
+    const coach = new Coach({}, () => {});
+    expect(coach.onHint('🚶 WINNIE WAITS · 4 BALLS → 1ST', 0)).toBe(COACH_LINES.walk);
+    const bat = controlHint('both', 'top', 'pitch');
+    expect(bat).not.toMatch(/ring/i);
+    expect(coach.onHint(bat, 3)).toBe(COACH_LINES.bat);
+    expect(COACH_LINES.bat).not.toMatch(/ring/i);
+    expect(coach.onHint('↕ MOVE THE BAT TO THE BALL', 8)).toBe(COACH_LINES.aim);
+  });
+
   it('speaks each verb only on a change, and only a few times per browser', () => {
     let saved = {};
     const c = new Coach({}, (x) => (saved = x));

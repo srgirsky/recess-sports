@@ -9,7 +9,7 @@
 import Phaser from 'phaser';
 import { COLORS, HUD } from '../../config';
 import { hitFromBox } from '../../ui/layout';
-import { panel, FONT } from '../../ui/theme';
+import { panel, pill, FONT } from '../../ui/theme';
 
 export interface CardDef {
   id: string;
@@ -19,7 +19,7 @@ export interface CardDef {
   label: string;
   /** Small bottom-right badge, e.g. a juice cost ('⚡60'). */
   sub?: string;
-  /** Locked = dimmed + 🔒, not tappable (e.g. can't afford the juice). */
+  /** Locked cards can explain their cost but cannot be selected. */
   locked?: boolean;
   /** Extra 8px gap above this card (groups base pitches vs specials). */
   gapBefore?: boolean;
@@ -28,7 +28,7 @@ export interface CardDef {
 export interface CardStack {
   destroy(): void;
   setSelected(id: string): void;
-  /** Hide (keeping the choice) while the pitch flies — BB2001's stack does. */
+  /** Hide after a swing while keeping the choice for the next pitch. */
   setVisible(v: boolean): void;
 }
 
@@ -37,6 +37,9 @@ export function makeCardStack(
   opts: {
     cards: CardDef[];
     selectedId?: string;
+    /** Initial cards stay in sight. More reveals the advanced group. */
+    moreFrom?: number;
+    onLocked?: (id: string) => void;
     onSelect: (id: string) => void;
     pin: <T extends Phaser.GameObjects.GameObject>(o: T) => T;
   }
@@ -46,6 +49,7 @@ export function makeCardStack(
   let selected = opts.selectedId;
   const restyles: Array<() => void> = [];
 
+  const cards: Phaser.GameObjects.Container[] = [];
   let y = TOP_Y;
   for (const def of opts.cards) {
     if (def.gapBefore) y += 8;
@@ -68,7 +72,14 @@ export function makeCardStack(
       );
     }
     if (def.locked) {
-      card.setAlpha(0.5);
+      card.setAlpha(0.72);
+      // Locked is still a real target, so a tap explains the cost instead
+      // of reaching the field behind the card.
+      hitFromBox(card, { padY: -2 });
+      card.on('pointerdown', (_p: unknown, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+        e.stopPropagation();
+        opts.onLocked?.(def.id);
+      });
       card.add(scene.add.text(W / 2 - 26, -H / 2 + 12, '🔒', { fontSize: '13px' }).setOrigin(0.5));
     } else {
       // Repaint the panel graphics gold/cream on selection change.
@@ -110,10 +121,36 @@ export function makeCardStack(
         }
       );
     }
+    cards.push(card);
     root.add(card);
     y += GAP;
   }
 
+  const moreFrom = opts.moreFrom;
+  if (moreFrom !== undefined && moreFrom < cards.length) {
+    let expanded = false;
+    const more = pill(scene, X, TOP_Y - GAP, 'MORE ▾', {
+      minW: 112, maxW: 112, fontSize: 18, fill: COLORS.cream,
+    });
+    root.add(more.container);
+    const arrange = () => {
+      let index = 0;
+      for (const [i, card] of cards.entries()) {
+        const visible = expanded || i < moreFrom || opts.cards[i].id === selected;
+        card.setVisible(visible);
+        if (visible) card.setY(TOP_Y + index++ * GAP + (i >= moreFrom ? 8 : 0));
+      }
+    };
+    hitFromBox(more.container);
+    more.container.on('pointerdown', (_p: unknown, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+      e.stopPropagation();
+      expanded = !expanded;
+      more.setText(expanded ? 'LESS ▴' : 'MORE ▾');
+      arrange();
+    });
+    restyles.push(arrange);
+    arrange();
+  }
   opts.pin(root);
   return {
     destroy: () => root.destroy(),

@@ -31,6 +31,7 @@ export interface ReplayFrame {
     from: number;
     to: number;
     progress: number;
+    queued?: boolean;
     done: 'safe' | 'out' | 'scored' | null;
   }>;
 }
@@ -73,6 +74,7 @@ export function snapshotLive(s: LivePlayState): ReplayFrame {
       from: r.from,
       to: r.to,
       progress: r.progress,
+      queued: r.queued,
       done: r.done,
     })),
   };
@@ -111,6 +113,7 @@ export function lerpFrames(a: ReplayFrame, b: ReplayFrame, t01: number): ReplayF
         to: br.to,
         progress: ar ? num(ar.progress, br.progress) : br.progress,
         done: br.done,
+        queued: br.queued,
       };
     }),
   };
@@ -142,5 +145,6 @@ export function applyFrame(s: LivePlayState, f: ReplayFrame): void {
     r.to = snap.to as typeof r.to;
     r.progress = snap.progress;
     r.done = snap.done;
+    r.queued = snap.queued;
   });
 }

@@ -29,14 +29,16 @@ import { DEFAULT_INNINGS, GameView } from './game/GameView';
 import type { VenueId } from './sim/field';
 import { parseSkill, type Skill } from './sim/assist';
 import { loadCoachCounts, loadSkill, saveCoachCounts, saveSkill } from './ui/skillStore';
+import { openingOrder } from '../systems/lineup';
+import { neverSwings } from './sim/quirks';
 import { Coach } from './ui/coachModel';
 import { Router } from './ui/Router';
 import { TitleScreen } from './ui/screens/TitleScreen';
 import { PauseScreen } from './ui/screens/PauseScreen';
 import { DraftScreen } from './ui/screens/DraftScreen';
-import { LobbyScreen } from './ui/screens/LobbyScreen';
+import type { LobbyScreen } from './ui/screens/LobbyScreen';
 import { NoticeScreen } from './ui/screens/NoticeScreen';
-import { OnlineMatch, type OnlineHooks } from './net/OnlineMatch';
+import type { OnlineMatch, OnlineHooks } from './net/OnlineMatch';
 import { VENUE_GEOMETRY } from './sim/field';
 import { TeamScreen } from './ui/screens/TeamScreen';
 import {
@@ -58,7 +60,6 @@ import { makeRng } from './sim/rng';
 import { getGamesPlayed, readPickRates, recordGamePlayed } from '../systems/picklog';
 import { getAlbum, recordAlbumGame, recordTrophy } from '../systems/album';
 import type { GameResult } from './sim/game';
-import { ClubhouseScreen } from './ui/screens/ClubhouseScreen';
 import { clubhouseModel } from './ui/clubhouseModel';
 import { StrategyScreen } from './ui/screens/StrategyScreen';
 import {
@@ -72,7 +73,6 @@ import {
 } from '../systems/season';
 import type { leagueMatchup } from '../systems/leagueProgress';
 import { statEventsFromLines } from './ui/seasonModel';
-import { CustomPlayerScreen } from './ui/screens/CustomPlayerScreen';
 import {
   customPlayerCharacter,
   loadCustomPlayer,
@@ -202,7 +202,8 @@ export class App {
           this.log?.end('quit');
           this.game.setPaused(false);
           this.showTitle();
-        }
+        },
+        (line) => this.sound.sayCoach(line)
       )
     );
   }
@@ -313,8 +314,29 @@ export class App {
     void this.playBall();
   }
 
+  /** Only opening a side room pays for its code. A late response cannot
+   * reopen a menu that has since been replaced by another screen. */
+  private async loadRoom<T>(icon: string, title: string, load: () => Promise<T>): Promise<T | null> {
+    const pending = new NoticeScreen(icon, title);
+    this.router.show(pending);
+    try {
+      const room = await load();
+      return this.router.showing === pending ? room : null;
+    } catch {
+      if (this.router.showing === pending) {
+        this.router.show(new NoticeScreen(icon, 'TRY AGAIN', 'CHECK YOUR CONNECTION', {
+          label: 'HOME', onTap: () => this.showTitle(),
+        }));
+      }
+      return null;
+    }
+  }
+
   /** Personal records and stickers, read from the same stores v1 maintains. */
-  private showClubhouse(): void {
+  private async showClubhouse(): Promise<void> {
+    const room = await this.loadRoom('🏠', 'CLUBHOUSE', () => import('./ui/screens/ClubhouseScreen'));
+    if (!room) return;
+    const { ClubhouseScreen } = room;
     this.game.setScreenCue('PITCH_HERO');
     const rosterOrder = ROSTER.map((c) => c.id);
     this.router.show(
@@ -329,7 +351,10 @@ export class App {
     );
   }
 
-  private showCustomPlayer(): void {
+  private async showCustomPlayer(): Promise<void> {
+    const room = await this.loadRoom('🧢', 'MAKE A PLAYER', () => import('./ui/screens/CustomPlayerScreen'));
+    if (!room) return;
+    const { CustomPlayerScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new CustomPlayerScreen(
@@ -378,7 +403,10 @@ export class App {
     // The person is AWAY in every mode that seats them (`humanSideOf`), so
     // their own kid goes on that team — never the one they pitch against.
     if (this.customPlayer && mode !== 'watch') away[0] = this.customPlayer.id;
-    this.rosters = { away, home };
+    this.rosters = {
+      away: mode === 'watch' ? away : this.defaultOrder(away),
+      home: mode === 'versus' ? this.defaultOrder(home) : home,
+    };
     await this.playBall();
   }
 
@@ -400,8 +428,8 @@ export class App {
         makeRng(`draft-${this.seedBase()}-${this.gameNo}`),
         (c) => this.sound.sayDraft(c),
         (playerTeam, aiTeam) => {
-          this.rosters = { away: playerTeam, home: aiTeam };
-          // The batting order is a choice, not a gate: the drafted order bats
+          this.rosters = { away: this.defaultOrder(playerTeam), home: aiTeam };
+          // The batting order is a choice. The suggested order bats
           // unless the player opens BATTING ORDER on the team screen
           // (maintainer decision, 2026-09-29).
           this.showTeam();
@@ -413,6 +441,12 @@ export class App {
         () => this.showTitle()
       )
     );
+  }
+
+  /** Only the first automatic order moves a take-only batter out of leadoff. */
+  private defaultOrder(ids: string[]): string[] {
+    if (new URLSearchParams(location.search).get('stories') === '0') return ids;
+    return openingOrder(ids, (id) => neverSwings(this.lookup(id)));
   }
 
   /** One real strategy decision: the human batting order handed to the sim. */
@@ -483,7 +517,8 @@ export class App {
           saveSkill(k);
           this.game.setSkill(k);
         },
-        () => this.showStrategy()
+        () => this.showStrategy(),
+        (line) => this.sound.sayCoach(line)
       )
     );
   }
@@ -612,12 +647,17 @@ export class App {
   // --- Online ---------------------------------------------------------------
 
   /** MAKE A GAME / JOIN A GAME. Leaving it leaves the room. */
-  private showLobby(): void {
+  private async showLobby(): Promise<void> {
     this.leaveOnline();
+    const room = await this.loadRoom('⚾', 'PLAY A FRIEND', () => Promise.all([
+      import('./ui/screens/LobbyScreen'), import('./net/OnlineMatch'),
+    ]));
+    if (!room) return;
+    const [{ LobbyScreen }, { OnlineMatch }] = room;
     this.game.setScreenCue('PLAY');
     const lobby = new LobbyScreen(
-      () => void this.openMatch().host(),
-      (code) => void this.openMatch().join(code),
+      () => void this.openMatch(OnlineMatch).host(),
+      (code) => void this.openMatch(OnlineMatch).join(code),
       () => {
         this.leaveOnline();
         this.showModes();
@@ -628,7 +668,7 @@ export class App {
   }
 
   /** A fresh room object, carrying this device's colours and table rules. */
-  private openMatch(): OnlineMatch {
+  private openMatch(Match: typeof OnlineMatch): OnlineMatch {
     this.match?.leave();
     const hooks: OnlineHooks = {
       onLobby: (state) => {
@@ -660,7 +700,7 @@ export class App {
         }
       },
     };
-    const match = new OnlineMatch(
+    const match = new Match(
       this.identity,
       { innings: this.innings, venueId: this.venue, night: this.night },
       hooks,
@@ -722,7 +762,7 @@ export class App {
     const match = this.match;
     if (!match || this.onlineLive) return;
     if (match.role === 'host') {
-      const rosters = { away: mine, home: theirs };
+      const rosters = { away: this.defaultOrder(mine), home: this.defaultOrder(theirs) };
       match.sendStart({ rosters });
       void this.playOnline(rosters);
     } else {
@@ -810,7 +850,7 @@ export class App {
       result?.setAgain('👋  FRIEND WENT HOME', false);
       return;
     }
-    if (inLobby) return this.showLobby();
+    if (inLobby) return void this.showLobby();
     this.game.setPaused(false);
     this.router.show(
       new NoticeScreen('👋', title, 'YOUR FRIEND WENT HOME', {

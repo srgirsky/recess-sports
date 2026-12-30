@@ -71,14 +71,14 @@ export function controlHint(
     const field = `P${playerOf(half, 'field')}`;
     if (phase === 'windup') return `👆 ${field}: AIM AT THE BOX · TAP TO PITCH`;
     if (phase === 'pitch' && stealing) return `🚨 ${field}: ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
-    if (phase === 'pitch') return `🏏 ${bat}: TAP AS THE BALL REACHES THE PLATE`;
+    if (phase === 'pitch') return `🏏 ${bat}: AIM ↕ · TAP AS BALL ARRIVES`;
     if (phase === 'live') return `🧤 ${field}: DRAG TO RUN · TAP A BASE TO THROW`;
     return '';
   }
   if (phase === 'windup' && controls.pitch) return '👆 AIM AT THE BOX · TAP TO PITCH';
-  if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL';
+  if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL · AIM ↕';
   if (phase === 'pitch' && controls.field && stealing) return `🚨 ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
-  if (phase === 'pitch' && controls.bat) return '🏏 TAP AS THE BALL REACHES THE PLATE';
+  if (phase === 'pitch' && controls.bat) return '🏏 AIM ↕ · TAP AS BALL ARRIVES';
   if (phase === 'live' && controls.field) return '🧤 DRAG TO RUN · TAP A BASE TO THROW';
   if (phase === 'live' && controls.run) return '👟 TAP PATH TO RUN · OLD BASE TO HOLD';
   return '';

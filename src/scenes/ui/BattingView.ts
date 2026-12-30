@@ -395,6 +395,9 @@ export class BattingView {
     const HORIZON = PLATE_VIEW.HORIZON_Y;
     const g = this.scene.add.graphics();
 
+    // Canvas skips gradient commands. Always cover the wide field first.
+    g.fillStyle(COLORS.sky, 1);
+    g.fillRect(0, 0, W, H);
     // Sky: lighter at the horizon, like drawField's.
     g.fillGradientStyle(COLORS.sky, COLORS.sky, lightenInt(COLORS.sky, 0.35), lightenInt(COLORS.sky, 0.35), 1);
     g.fillRect(0, 0, W, HORIZON);

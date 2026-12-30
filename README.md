@@ -134,6 +134,31 @@ Phaser, so they're unit-tested headlessly:
 npm test
 ```
 
+## Verifying gameplay changes
+
+Choose relevant cases from the [gameplay checklist](docs/playtests/GAMEPLAY.md).
+Use Node 22.18+ and install the test browser once with `npx playwright install chromium`.
+
+1. Capture the failing play before editing. Record the game, settings, input,
+   what the player saw and what actually happened. Keep a seed or a clip.
+2. Turn that play and a nearby legal alternative into persistent checks. For
+   example, a third-out catch erases a crossing, a dropped ball can score.
+3. Run `npm run verify:gameplay` on the final changes. It builds, runs the tests,
+   probes mouse and touch, plays both games and checks both layouts. For
+   changes to the seeded Classic path also compare `scripts/goldlog.browser.js`.
+4. Review the screenshots and traces. Retest the original gesture at normal
+   speed on the affected screen sizes. For discoverability or feel, have a
+   fresh player try without hints. Record any untested devices or modes.
+5. Fix failures and repeat the checks on the same revision. Attach the evidence
+   and remaining uncertainties to the pull request.
+
+`npm run audit:games` runs just the two browser games, from title to results,
+with a fresh profile per game. It uses stepped clocks, Canvas for Classic
+and proxy players for 3D. It checks selected pitches against delivery,
+runner commands and cancellation, scores and restart behavior. Inspect
+`.art-review/game-replays/` locally or the `game-replays` CI artifact.
+The separate batting and draft audits cover the delivered character models.
+
 ## Playtesting with kids
 
 Four features — defensive shifts, pitcher stamina, juice/power-ups and special

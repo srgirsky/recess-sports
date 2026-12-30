@@ -1,0 +1,47 @@
+# Gameplay replay checklist
+
+Use the [verification loop](../../README.md#verifying-gameplay-changes) for changes
+to either game. These cases come from the December playtests. Keep the difference
+between observing an input and confirming its effect. Record any gap in a PR,
+including behavior seen only with a clock driver or a simulated device.
+
+## Repeatable cases
+
+| # | Game | What to replay and what to check |
+|---|---|---|
+| 1 | Both | Send a runner from third on a high fly with two outs. There must be no score event or run after a catch or force. Check a drop and a legal run too. |
+| 2 | 3D | Take every pitch on Normal. Human swings must stay at zero while called strikes, walks and CPU swings still occur. |
+| 3 | 3D | Attempt a steal during a foul, fair hit and third out. Restore the bases on a foul, move each runner once on contact and end the half on out three. |
+| 4 | Both | Put Winnie first by hand. Explain the walk before the first pitch. The next regular batter gets the swing cue back. Check the suggested lineup separately. |
+| 5 | Both | Tap toward second before reaching first. Verify the visible confirmation, rounding the bag, canceling at first, a blocked path and a catch. |
+| 6 | 3D | Tap third during a ground-ball transfer. Compare the target, the throw and the receipt. Include the first tick, the last transfer tick and release. |
+| 7 | 3D | Steer, then release or cancel a drag. Verify pointer control clears and the play finishes. |
+| 8 | 3D | Try quick and held presses as pitcher and batter. Each press counts once. |
+| 9 | 3D | Miss above or below the ball with good timing. Look for aim advice and check that audio refers only to visible controls. |
+| 10 | 3D | At 880×480 and 740×320, leave the draft for Team Setup. Find skill, innings and Help before opening More. |
+| 11 | Classic | Watch the first pitching and fielding prompts. Choose a pitch, tap the target, release the pitch, then hold a base and release a throw. |
+| 12 | Both | Select a non-default pitch and wait out the clock. Compare the choice with the ball actually delivered. |
+| 13 | Both | Compare a shallow outfield pickup, deep relay, routine infield play and inning-ending catch. A viable extra-base decision gets time. |
+| 14 | 3D | Read the T-Ball description and play it. Verify centered fastball targets, aim and timing help, and CPU steal behavior. |
+| 15 | Classic | Compare great contact caught in the field with a home run. Separate praise for timing from the play result. |
+| 16 | 3D | Pitch at the center and edges. Compare the final marker with the ball’s actual crossing through the call. |
+| 17 | Both | Find optional controls during a game. Check the pause guide, locked choices and whether help can be closed without an accidental action. |
+| 18 | 3D | Watch a foul, a tie and a home lead after the last top half. Check the runner prompt and the next-batter preview against the actual next action. |
+| 19 | Both | Compare a normal throw with Roya’s misdirection. Try a rundown, reversing once, then cover a bag without throwing at your feet. |
+| 20 | Classic | Charge at first and drag to second. Check the moving target, safe release, warning and overcharge, then confirm the actual throw. |
+| 21 | Both | Finish with more pitching strikeouts than at-bats. Check each results label identifies pitching credit. |
+| 22 | Classic | View the Orchard from home plate with WebGL enabled and disabled. Look for one sky and a single set of landmarks. |
+| 23 | 3D | After consecutive fouls, compare a fixed swing height with a corrected one. Check the aim tip resets for the next batter. |
+| 24 | Both | Browse to a far player, make a pick and let the opponent choose. Check whose turn it is and that the remaining draft can be filled. |
+| 25 | Both | Use Rematch or Play Again. Check the lineup, inning and reset score. In Classic compare Settings with Game Setup. |
+
+## Fresh-player pass
+
+Give a tester only the goal of playing one game in each version. Keep this
+checklist out of sight. Record where they hesitate, what they expect a tap to
+do, which cues they notice and whether they recover without help. Compare
+findings with the checklist after the session. Track new issues with their
+own reproduction steps. A browser run cannot establish comprehension.
+
+Use the [playtest protocol](PROTOCOL.md) for testing with children and for
+deciding whether a held feature can ship.

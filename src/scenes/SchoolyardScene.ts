@@ -1537,7 +1537,17 @@ export class SchoolyardScene extends Phaser.Scene {
     this.phase = 'done';
     this.autoBtn?.destroy();
     this.autoBtn = undefined;
-    this.turnPill.setText('PLAY BALL!', COLORS.gold);
+    this.clearHover();
+    // Clear the curb as the two nines celebrate, so a completed draft
+    // cannot be mistaken for another round of picks.
+    for (const id of this.state.pool) {
+      const kid = this.kids.get(id);
+      if (!kid) continue;
+      kid.root.disableInteractive();
+      kid.idle?.stop();
+      this.tweens.add({ targets: kid.root, alpha: 0, duration: 320 });
+    }
+    this.turnPill.setText(getMode() === 'main' ? 'NEXT · LINEUP' : 'PLAY BALL!', COLORS.gold);
     audio.cheer();
     confetti(this, 70);
     // Both clusters cheer, in a wave.

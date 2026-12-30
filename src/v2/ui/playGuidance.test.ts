@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { PlayState } from '../sim/play';
+import { finalHalf, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
+
+describe('only suggest a possible next action', () => {
+  const last = { inning: 2, half: 'top' as const, homeScore: 2, awayScore: 1, outs: 3 };
+  it('skips an unnecessary bottom half and never promises another lineup after the last out', () => {
+    expect(finalHalf(last, 2)).toBe(true);
+    expect(finalHalf({ ...last, outs: 2 }, 2)).toBe(false);
+    expect(finalHalf({ ...last, half: 'bottom', awayScore: 3 }, 2)).toBe(true);
+    expect(finalHalf({ ...last, awayScore: 2 }, 2)).toBe(false);
+    expect(finalHalf({ ...last, half: 'bottom', awayScore: 2 }, 2)).toBe(false);
+    expect(finalHalf(last, 3)).toBe(false);
+  });
+
+  it('does not flash a run cue as a foul descends or suggest running on a dead ball', () => {
+    const play = { landedAtSec: null, trace: { landing: { x: 2, z: 8 } } } as PlayState;
+    expect(showRunningTargets(play)).toBe(true);
+    play.trace.landing!.x = 9;
+    expect(showRunningTargets(play)).toBe(false);
+    play.landedAtSec = 1;
+    play.foul = true;
+    expect(showRunningTargets(play)).toBe(false);
+    play.foul = false;
+    play.homeRun = true;
+    expect(showRunningTargets(play)).toBe(false);
+    play.homeRun = false;
+    expect(showRunningTargets(play)).toBe(true);
+    play.phase = 'done';
+    expect(showRunningTargets(play)).toBe(false);
+  });
+
+  it('distinguishes the requested destination from the bag that cancels it', () => {
+    expect(queuedRunHint(1)).toContain('GO TO 2ND · TAP 1ST TO STOP');
+    expect(queuedRunHint(3)).toContain('GO TO HOME · TAP 3RD TO STOP');
+    expect(throwHint(4)).toContain('THROW TO HOME');
+  });
+});

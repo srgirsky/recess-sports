@@ -170,7 +170,7 @@ export function playerOfTheGame(box: Record<string, BoxLine>, team: string[]): s
 
 /**
  * Up to `max` short brag chips for the Player of the Game card, biggest first:
- * "2 HOMERS", "4 RBI", "3 K". Always at least the hit line if they batted.
+ * "2 HOMERS", "4 RBI", "3 K THROWN". Always at least the hit line if they batted.
  */
 export function highlights(l: BoxLine, max = 3): string[] {
   const out: string[] = [];
@@ -181,7 +181,7 @@ export function highlights(l: BoxLine, max = 3): string[] {
   add(l.triples, 'TRIPLE', 'TRIPLES');
   add(l.doubles, 'DOUBLE', 'DOUBLES');
   if (l.rbi > 0) out.push(`${l.rbi} RBI`);
-  if (l.k > 0) out.push(`${l.k} K`);
+  if (l.k > 0) out.push(`${l.k} K THROWN`);
   add(l.sb, 'STOLEN BASE', 'STEALS');
   add(l.catches, 'BIG CATCH', 'CATCHES');
   if (l.r > 0) out.push(plural(l.r, 'RUN', 'RUNS'));

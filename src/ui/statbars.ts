@@ -58,6 +58,7 @@ export function drawStatBars(
 export interface StatDotOpts {
   x: number; // left edge of the icon column (container-local)
   y: number; // TOP of the first row
+  waitsForWalk?: boolean;
   radius?: number; // dot radius (default 6)
   pitch?: number; // horizontal spacing between dots (default 22)
   row?: number; // vertical spacing between rows (default 26)
@@ -87,6 +88,15 @@ export function drawStatDots(
       .setOrigin(0, 0.5);
     container.add(icon);
     added.push(icon);
+    // A contact or power rating would imply this child can swing.
+    if (opts.waitsForWalk && (stat.key === 'contact' || stat.key === 'power')) {
+      const note = scene.add.text(dot0, cy, stat.key === 'contact' ? 'Waits for a walk' : 'No swings', {
+        fontFamily: FONT, fontSize: '15px', color: '#285579',
+      }).setOrigin(0, 0.5);
+      container.add(note);
+      added.push(note);
+      return;
+    }
     const val = stats[stat.key];
     for (let d = 0; d < 10; d++) {
       const dot = scene.add.circle(dot0 + d * pitch, cy, r, d < val ? stat.color : 0xd8cdb5);

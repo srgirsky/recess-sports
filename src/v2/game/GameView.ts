@@ -35,6 +35,7 @@
 import {
   BoxGeometry,
   CircleGeometry,
+  ConeGeometry,
   DoubleSide,
   EdgesGeometry,
   Fog,
@@ -117,8 +118,9 @@ import {
 } from '../render/replayCues';
 import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from '../sim/game';
 import { parseFeatures, type Features } from '../sim/features';
-import { ballSeenFrac, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
+import { ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
+import { finalHalf, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
@@ -136,7 +138,7 @@ import { CUSTOM_PLAYER_ID, ROSTER, getCharacter } from '../../data/characters';
 import type { Character } from '../../data/types';
 import { clampBarrelFt, zoneBandFt, zoneHalfWidthFt } from '../sim/athletes';
 import { BALL_RADIUS_FT } from '../sim/ball';
-import { BAT, DEFENSE, RUN } from '../sim/params';
+import { BAT, DEFENSE, JUICE, RUN } from '../sim/params';
 import { CHARACTER_SCALE, kidHeightFt, kidRootScale } from '../render/ProxyCharacter';
 import { UNIFORM_COLORS } from '../../art/palette';
 import { jerseyHex } from '../render/materials/registry';
@@ -158,10 +160,11 @@ import { InningBreak } from '../ui/InningBreak';
 import { Matchup } from '../ui/Matchup';
 import { MatchupTally } from '../ui/matchupModel';
 import { PlayCallouts } from '../ui/PlayCallouts';
+import { CALLOUT_TOTAL_MS } from '../ui/playCalloutModel';
 import { scoreboardModel, type ScoreboardTeams } from '../ui/scoreboardModel';
 import { controlHint, controlsAt, humanSideOf, type PlayerControlMode } from './controlMode';
-import { NET_GRACE_SEC, type Cue, type OnlineSeat } from '../net/OnlineSeat';
-import { otherSide, roleOf } from '../net/inputWire';
+import type { Cue, OnlineSeat } from '../net/OnlineSeat';
+import { NET_GRACE_SEC, otherSide, roleOf } from '../net/inputWire';
 import { configureCharacterPortraits } from '../render/characterPortrait';
 import { BALL_DRAW_RADIUS_FT } from '../render/readabilityCues';
 
@@ -179,10 +182,9 @@ const SWING_TAIL_SEC = 0.35;
 /**
  * How long the pitcher may take before the ball is thrown for him, seconds.
  *
- * ★ NOTHING MAY HANG WAITING FOR A PERSON. v1's `FLOW.PITCH_CLOCK_MS` exists for
- * the same reason and its note is the rule: "dither on the pitch menu and the
- * game throws a fastball for you; nothing on the batting side waits for input,
- * so no mode can hang".
+ * Like Classic's FLOW.PITCH_CLOCK_MS, this keeps the windup from hanging.
+ * At expiry the selected pitch goes to the marked spot, even if the player
+ * took the whole clock to read the options.
  */
 const PITCH_CLOCK_SEC = 8;
 
@@ -236,7 +238,7 @@ const BETWEEN_SEC = 2.55;
 const HALF_BREAK_SEC = 4.5;
 /** The sim's own tick. Never the render delta — see the header. */
 const SIM_HZ = 60;
-/** Below this a pointer press is a TAP (a verb), above it a drag (steering). */
+/** A quick tap away from a base while fielding dives. Plate presses commit immediately. */
 const TAP_MAX_MS = 220;
 /** A runner tagged out stealing sulks this long past where he would have arrived before he leaves the field. */
 const STEAL_OUT_LINGER_SEC = 1.6;
@@ -493,8 +495,17 @@ export class GameView {
   private zoneBox: LineSegments | null = null;
   private aimBar: Mesh | null = null;
   private spotMarker: Mesh | null = null;
+  private readonly crossingTrail = new Group();
+  private readonly aimArrows = new Group();
+  private pitchTravelSec = 0;
+  private swingWindowMult = 1;
+  private pitchCrossing: { x: number; y: number } | null = null;
+  private crossingSec = 0;
+  private foulStreak = 0;
+  private regulation = DEFAULT_INNINGS;
+  private lockedPitch: SpecialPitchKind | null = null;
   private readonly ndc = new Vector2();
-  private press: { id: number; at: number; phase: LiveFrame['phase'] } | null = null;
+  private press: { id: number; at: number; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
   /** Frozen by the pause screen. The renderer keeps painting; time stops. */
   private paused = false;
   private pauseBtn: HTMLButtonElement | null = null;
@@ -676,9 +687,12 @@ export class GameView {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointercancel', (e) => {
-      if (this.press?.id === e.pointerId) this.press = null;
-    });
+    const cancel = (e: PointerEvent) => {
+      if (this.press?.id === e.pointerId) this.releasePress();
+    };
+    canvas.addEventListener('pointercancel', cancel);
+    canvas.addEventListener('lostpointercapture', cancel);
+    window.addEventListener('blur', () => this.releasePress());
     window.addEventListener('keydown', this.onKeyDown);
   }
 
@@ -782,9 +796,19 @@ export class GameView {
     return controls.run ? 'run' : controls.field ? 'field' : null;
   }
 
+  private releasePress(): void {
+    this.press = null;
+    delete this.inputs.pointer;
+  }
+
+  private get waitsForWalk(): boolean {
+    const id = this.frame?.batterId;
+    return !!id && this.storiesOn && this.humanBats && neverSwings(this.character(id));
+  }
+
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (!e.isPrimary || e.button !== 0 || this.paused) return;
-    this.press = null;
+    this.releasePress();
     // Any tap skips a replay — the canvas already receives every non-HUD tap
     // by construction, so no new target exists to size or audit.
     if (this.replay) {
@@ -792,24 +816,39 @@ export class GameView {
       return;
     }
     if (!this.frame) return;
-    this.press = { id: e.pointerId, at: performance.now(), phase: this.frame.phase };
+    // Mouse, touch and pen use the same clock as Space. Resolve the aim and
+    // commit on contact. A long press can never turn into a second field tap.
     if (this.batting) {
+      if (this.inputs.swing || this.waitsForWalk) return;
       const h = this.toPlateHeight(e);
       if (h !== null) this.aimHeightFt = h;
+      this.act();
       return;
     }
     if (this.onTheMound) {
       const at = this.toPlate(e);
-      if (at) this.spot = at;
+      if (at && !this.deliveryStarted) this.spot = at;
+      this.act();
       return;
     }
+    if (this.frame.phase === 'pitch' && this.frame.steal) return this.act();
+    if (!this.liveControl) return;
+    // A bag tapped during the transfer has to reach the very next tick.
+    // A press on the grass is still free to turn into a drag.
+    if (this.liveControl === 'field' && this.frame.play?.heldBy != null) {
+      const at = this.toField(e);
+      if (at && nearestBase(at) !== null) return this.act(e);
+    }
+    this.press = { id: e.pointerId, at: performance.now(), phase: this.frame.phase,
+      x: e.clientX, y: e.clientY, dragged: false };
+    if (e.isTrusted && !this.canvas.hasPointerCapture(e.pointerId)) this.canvas.setPointerCapture(e.pointerId);
     // ★ STEERING IS A FIELDING VERB. A person running the bases taps too (a
     // base, to send a runner), and that press must not become a destination:
     // the sim drops it (`game.ts` `liveVerbs`), so setting it here would only
     // count an input nothing can read.
     if (this.liveControl !== 'field') return;
     const at = this.toField(e);
-    if (at) {
+    if (at && nearestBase(at) === null) {
       this.inputs.pointer = at;
       this.tapped('pointer');
     }
@@ -821,18 +860,21 @@ export class GameView {
     // watching the ball for its whole flight and has nothing to press until he
     // decides to swing, so requiring a drag would make the aim unreachable
     // exactly when it matters.
-    if (this.batting) {
+    if (this.batting || (this.humanBats && !this.onTheMound && this.frame?.phase === 'windup')) {
       const h = this.toPlateHeight(e);
-      if (h !== null) this.aimHeightFt = h;
+      if (h !== null && !this.inputs.swing) this.aimHeightFt = h;
       return;
     }
     if (this.onTheMound) {
       const at = this.toPlate(e);
-      if (at) this.spot = at;
+      if (at && !this.deliveryStarted) this.spot = at;
       return;
     }
     if (this.liveControl !== 'field') return;
-    if (e.buttons === 0 || this.press?.id !== e.pointerId) return;
+    if (this.press?.id !== e.pointerId || this.press.phase !== 'live') return;
+    if (e.buttons === 0) return this.releasePress();
+    if (!this.press.dragged && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) < 6) return;
+    this.press.dragged = true;
     const at = this.toField(e);
     if (at) {
       this.inputs.pointer = at;
@@ -852,9 +894,12 @@ export class GameView {
     // become a swing, a pitch, or a dive in the play that follows it.
     const press = this.press;
     if (!press || press.id !== e.pointerId) return;
-    this.press = null;
-    if (this.paused || this.replay || press.phase !== this.frame?.phase) return;
-    if (performance.now() - press.at >= TAP_MAX_MS) return;
+    this.releasePress();
+    if (this.paused || this.replay || press.dragged || press.phase !== this.frame?.phase) return;
+    if (this.liveControl === 'field' && performance.now() - press.at >= TAP_MAX_MS) {
+      const at = this.toField(e);
+      if (!at || nearestBase(at) === null) return;
+    }
     this.act(e);
   };
 
@@ -865,7 +910,7 @@ export class GameView {
       // rather than firing immediately: the pitch resolves when the frame ends,
       // so `atSec` is what preserves WHEN he went. Swinging twice at one pitch
       // keeps the first — a bat cannot be un-swung.
-      if (!this.inputs.swing) {
+      if (!this.inputs.swing && !this.waitsForWalk) {
         this.inputs.swing = { atSec: this.pitchElapsed, aimHeightFt: this.aimHeightFt };
         if (this.buntArmed) this.inputs.swing.bunt = true;
         this.tapped('swing');
@@ -885,13 +930,8 @@ export class GameView {
       // how hard it leaves the hand is the kid's arm and how far it misses the
       // spot is his `pitching` stat, so a meter would be a second source for
       // something the roster already decides.
-      this.inputs.pitch = {
-        kind: this.pitchKind,
-        aimLateralFt: this.spot.x,
-        aimHeightFt: this.spot.y,
-      };
       this.tapped('pitch');
-      this.beginPitchDelivery();
+      this.deliverChoice();
       return;
     }
     // A runner is going and the person fields: the tap IS the throw down.
@@ -930,9 +970,10 @@ export class GameView {
     const point = (v: Vec2) => ({ x: v.x, y: v.z });
     const order = runnerOrder(play.runners, point(at), n => point(basePos(n)), BAG_TAP_FT);
     if (!order) return;
+    this.inputs.queueRunner = 'queueRunner' in order ? order.queueRunner : undefined;
     this.inputs.sendRunner = 'sendRunner' in order ? order.sendRunner : undefined;
     this.inputs.holdRunner = 'holdRunner' in order ? order.holdRunner : undefined;
-    this.tapped('sendRunner' in order ? 'sendRunner' : 'holdRunner');
+    this.tapped('holdRunner' in order ? 'holdRunner' : 'sendRunner');
   }
 
   /** Number keys pick the pitch (5-7 the specials); Q/W/E propose a spend. Both labelled in the HUD. */
@@ -955,7 +996,10 @@ export class GameView {
     if (this.replay) return;
     if (this.onTheMound && !this.deliveryStarted) {
       const kind = KINDS[Number(e.key) - 1];
-      if (kind && !this.baseCards.get(kind)?.hidden) this.pitchKind = kind;
+      if (kind && !this.baseCards.get(kind)?.hidden) {
+        this.lockedPitch = null;
+        this.pitchKind = kind;
+      }
       const special = SPECIAL_KINDS.find((k) => specialKey(k) === Number(e.key));
       if (special) this.pickSpecial(special);
     }
@@ -1158,7 +1202,7 @@ export class GameView {
   /** Square around, or back to a full swing. Only while the person bats. */
   private toggleBunt(): void {
     const f = this.frame;
-    if (!f || !controlsAt(this.controlMode, f.half).bat) return;
+    if (!f || this.waitsForWalk || !controlsAt(this.controlMode, f.half).bat) return;
     if (f.phase !== 'windup' && f.phase !== 'between' && f.phase !== 'pitch') return;
     if (f.phase === 'pitch' && this.inputs.swing) return;
     this.buntArmed = !this.buntArmed;
@@ -1185,7 +1229,11 @@ export class GameView {
 
   /** Pick a special for the next pitch, if the meter can cover it. */
   private pickSpecial(kind: SpecialPitchKind): void {
-    if (!this.affordableSpecials().includes(kind)) return;
+    if (!this.affordableSpecials().includes(kind)) {
+      this.lockedPitch = kind;
+      return;
+    }
+    this.lockedPitch = null;
     this.pitchKind = kind;
   }
 
@@ -1544,6 +1592,18 @@ export class GameView {
     this.aimBar.position.set(HOME.x, this.aimHeightFt, HOME.z);
     this.aimBar.renderOrder = 39;
     this.scene.add(this.aimBar);
+    // After two fouls the bat itself teaches the up/down aim. Only the
+    // arrowheads move, so the bar always shows the player's real input.
+    for (const sign of [-1, 1]) {
+      const tip = new Mesh(new ConeGeometry(0.2, 0.32, 8),
+        new MeshBasicMaterial({ color: 0xffd23f, ...overlay }));
+      tip.rotation.z = sign === 1 ? 0 : Math.PI;
+      tip.position.set(-hw * 1.45, sign * 0.34, 0);
+      tip.renderOrder = 42;
+      this.aimArrows.add(tip);
+    }
+    this.aimArrows.visible = false;
+    this.aimBar.add(this.aimArrows);
 
     // The pitcher's spot. A point, not a bar — he aims in two axes, and unlike
     // the batter his lateral intent IS read (`aimLateralFt` reaches the release).
@@ -1555,6 +1615,19 @@ export class GameView {
     this.spot = { x: 0, y: (lo + hi) / 2 };
     this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
     this.scene.add(this.spotMarker);
+
+    // The pink square remains the intent. The white circle and the dots
+    // leading to it are the actual crossing, revealed only after the call.
+    for (let i = 1; i <= 4; i++) {
+      const mark = new Mesh(
+        i === 4 ? new RingGeometry(0.12, 0.2, 32) : new SphereGeometry(0.055, 8, 6),
+        new MeshBasicMaterial({ color: 0xffffff, ...overlay, side: DoubleSide })
+      );
+      mark.renderOrder = 43;
+      this.crossingTrail.add(mark);
+    }
+    this.crossingTrail.visible = false;
+    this.scene.add(this.crossingTrail);
 
     // The timing ring. Its CLOSED size frames the zone, so "swing when it
     // closes" and "the ball is here" are one picture; `timingRing` scales it
@@ -1610,8 +1683,11 @@ export class GameView {
   private paintPlateCues(): void {
     // The zone is shown to whoever is being asked to aim at it — the batter
     // while the ball is in the air, the pitcher while he is choosing.
+    const review = this.crossingSec > 0 && this.frame?.phase !== 'live' && !this.pickoffRun
+      && !this.stealRun && !this.screenCue;
+    this.crossingTrail.visible = review;
     if (this.zoneBox) {
-      this.zoneBox.visible = this.batting || this.onTheMound;
+      this.zoneBox.visible = this.batting || this.onTheMound || review;
       // Winnie's zone is smaller and the umpire calls it that way, so the box
       // is too: the same scale, about the same centre (`quirks.ts` `zoneScale`,
       // `atbat.ts` `isStrike`). Exactly 1 for everyone else and with the flag off.
@@ -1620,11 +1696,14 @@ export class GameView {
       if (this.zoneBox.scale.x !== k) this.zoneBox.scale.set(k, k, 1);
     }
     if (this.aimBar) {
-      this.aimBar.visible = this.batting;
+      this.aimBar.visible = !this.waitsForWalk && (this.batting ||
+        (this.humanBats && !this.onTheMound && (review || this.frame?.phase === 'windup')));
       this.aimBar.position.y = this.aimHeightFt;
+      this.aimArrows.visible = this.foulStreak >= 2 && !this.inputs.swing;
+      if (this.aimArrows.visible) this.aimArrows.scale.y = 1 + 0.25 * Math.sin(this.calloutMs / 160);
     }
     if (this.spotMarker) {
-      this.spotMarker.visible = this.onTheMound;
+      this.spotMarker.visible = this.onTheMound || (review && !this.humanBats);
       this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
     }
     // Base targets: while the person fields a live ball (any bag is a throw)
@@ -1637,16 +1716,18 @@ export class GameView {
     const play = this.frame?.play;
     const easy = this.skill === 'tball' || this.skill === 'rookie';
     const plan = control === 'field' && easy && play ? plannedThrow(play) : null;
-    const planned = plan?.target.kind === 'base' ? plan.target.base : null;
+    const planned = play?.queuedThrow ?? (plan?.target.kind === 'base' ? plan.target.base : null);
     this.baseTargets.forEach((ring, i) => {
-      ring.visible = control !== null;
+      ring.visible = control !== null && !!play && showRunningTargets(play);
       const mat = ring.material as MeshBasicMaterial;
-      mat.opacity = planned === i + 1 ? 0.85 : pulse;
-      mat.color.setHex(planned === i + 1 ? 0x5dff7a : 0xffd23f);
+      const selected = control === 'run' ? play?.runners.some(r => r.queued && !r.done && r.to === i)
+        : planned === i + 1;
+      mat.opacity = selected ? 0.85 : pulse;
+      mat.color.setHex(selected ? 0x5dff7a : 0xffd23f);
     });
     if (this.timingRingMesh) {
       const pitch = this.frame?.pitch;
-      const show = this.timingRingOn && this.batting && !!pitch && !this.inputs.swing && !this.blind;
+      const show = this.timingRingOn && this.batting && !this.waitsForWalk && !!pitch && !this.inputs.swing && !this.blind;
       this.timingRingMesh.visible = show;
       if (show && pitch) {
         const ring = timingRing(this.pitchElapsed, pitch.travelSec);
@@ -1730,7 +1811,11 @@ export class GameView {
           'Every id a roster can name must be built in start() — see the note there.'
       );
     }
+    this.regulation = innings;
     this.inningBreak.setTeams(this.teamNames, innings);
+    this.crossingSec = this.pitchTravelSec = this.foulStreak = 0;
+    this.pitchCrossing = null;
+    this.lockedPitch = null;
     this.matchupTally.reset();
     this.placeSpectators(geo, [...away.ids, ...home.ids]);
     void planDefence(away.ids, (id) => this.character(id));
@@ -1771,6 +1856,9 @@ export class GameView {
         // Online is two people too, on two devices: `net/inputWire.ts` is the
         // side guard the sim then is not.
         humanSide: net ? undefined : humanSideOf(this.controlMode),
+        humanBatting: net || this.controlMode === 'versus' ? 'both'
+          : controlsAt(this.controlMode, 'top').bat ? 'away'
+          : controlsAt(this.controlMode, 'bottom').bat ? 'home' : 'none',
         // T-BALL..ALL-STAR. Inert without a person, like the juice port above.
         skill: this.skill,
       },
@@ -1835,7 +1923,19 @@ export class GameView {
       return;
     }
     this.matchupTally.onEvent(e);
-    this.callouts.onEvent(e);
+    const fielder = e.t === 'story' && e.beat === 'wrongBase' ? this.character(e.kidId).name.split(' ')[0] : undefined;
+    if (e.t === 'pitch') {
+      // Contact can be called much later, when the live play is over.
+      this.swingWindowMult = this.inputs.swing?.bunt ? BAT.BUNT_WINDOW_MULT
+        : this.armedSpends.has('powerSwing') ? JUICE.POWER_WINDOW_MULT : 1;
+    }
+    this.callouts.onEvent(e, this.pitchTravelSec, this.swingWindowMult, fielder);
+    if (e.t === 'pitch') {
+      if (e.kind !== 'inPlay') this.revealCrossing();
+      if (e.kind === 'foulTip') this.foulStreak++;
+    }
+    if (e.t === 'contact' && e.foul) this.foulStreak++;
+    if (e.t === 'pa') this.foulStreak = 0;
     if (e.t === 'pa') this.reactToPlateAppearance(e);
     if (e.t === 'steal') this.onStealResolved(e);
     // ★ THE SKY AGREES WITH A NIGHT HOMER. Render-side chrome reacting
@@ -2026,7 +2126,7 @@ export class GameView {
   /** Freeze or resume the whole view. See the tick's pause branch. */
   setPaused(paused: boolean): void {
     this.paused = paused;
-    this.press = null;
+    this.releasePress();
     // On the App path a pause screen covers the HUD, so the glyph swap is
     // invisible there; on the bare play surface the button IS the resume.
     if (this.pauseBtn) {
@@ -2107,6 +2207,7 @@ export class GameView {
     // Online host: the guest's verbs join ours, each cut down to the role its
     // kid holds this half (`net/inputWire.ts`).
     const r = this.game.next(net?.role === 'host' ? net.join(this.frame?.half, this.inputs) : this.inputs);
+    if (this.press && (r.done || this.press.phase !== 'live' || r.value.phase !== 'live')) this.releasePress();
     // ★ THE ONE-SHOTS ARE CONSUMED, the pointer is not — WITHIN ONE PLAY. A
     // dive or a throw is an instant; steering is a state that persists until
     // the player moves it. But a pointer that outlived the play pinned the
@@ -2161,8 +2262,13 @@ export class GameView {
     if (this.frame.phase === 'live' && this.frame.play) {
       foldHighlights(this.highlights, this.frame.play, cameraInputFor(this.frame));
     }
-    if (this.frame.phase === 'pitch') this.pitchElapsed = 0;
-    if (this.frame.phase === 'pitch') this.cpuSwingStarted = false;
+    if (this.frame.phase === 'pitch') {
+      this.pitchElapsed = 0;
+      this.pitchTravelSec = this.frame.pitch!.travelSec;
+      this.pitchCrossing = { ...this.frame.pitch!.crossing };
+      this.cpuSwingStarted = false;
+      this.crossingSec = 0;
+    }
     if (this.frame.phase === 'pitch' || this.frame.phase === 'windup') net?.windowOpened();
     if (net?.role === 'guest' && net.game?.needsKey) net.askForKey();
     // The runner breaks at release and keeps running past the pitch frame;
@@ -2191,6 +2297,7 @@ export class GameView {
       // falls back to the fastball on every fresh windup rather than
       // re-spending the meter until it is empty.
       if (isSpecialPitch(this.pitchKind)) this.pitchKind = 'fastball';
+      this.lockedPitch = null;
       this.windupElapsed = 0;
       this.deliveryElapsed = 0;
       this.deliveryStarted = false;
@@ -2200,7 +2307,8 @@ export class GameView {
       if (!this.onTheMound && !net) this.beginPitchDelivery();
     }
     if (this.frame.phase === 'between') {
-      this.wait = this.frame.outs >= 3 ? HALF_BREAK_SEC : BETWEEN_SEC;
+      this.wait = this.frame.outs >= 3 && !finalHalf(this.frame, this.regulation)
+        ? HALF_BREAK_SEC : BETWEEN_SEC;
       // A catch or a throw-in holds on screen before the between beat; a foul
       // or a homer cuts straight to its own staging. The reactions the `pa`
       // event just started play where the kids stand in the held picture.
@@ -2224,6 +2332,31 @@ export class GameView {
   private painted(): LiveFrame {
     const frame = this.frame!;
     return this.hold ? { ...frame, phase: 'live', play: this.hold.play } : frame;
+  }
+
+  /** Snapshot the miss while the old batter and aim still belong to this pitch. */
+  private revealCrossing(): void {
+    const at = this.pitchCrossing;
+    if (!at || !this.frame) return;
+    const controls = controlsAt(this.controlMode, this.frame.half);
+    if (!controls.pitch && !controls.bat) return;
+    const from = controls.pitch ? this.spot : { x: at.x, y: this.aimHeightFt };
+    const marks = this.crossingTrail.children;
+    marks.forEach((dot, i) => {
+      const t = (i + 1) / marks.length;
+      dot.position.set(from.x + t * (at.x - from.x), from.y + t * (at.y - from.y), HOME.z);
+    });
+    this.crossingSec = CALLOUT_TOTAL_MS / 1000;
+  }
+
+  /** The clock and the button commit exactly the same aim and pitch kind. */
+  private deliverChoice(): void {
+    this.inputs.pitch = {
+      kind: this.pitchKind,
+      aimLateralFt: this.spot.x,
+      aimHeightFt: this.spot.y,
+    };
+    this.beginPitchDelivery();
   }
 
   /** Start the complete windup -> stride -> release chain once. */
@@ -2775,6 +2908,7 @@ export class GameView {
     }
     // Belt to `tick`'s braces: no sim step is ever taken under a replay.
     if (this.replay) return;
+    if (this.crossingSec > 0) this.crossingSec -= step;
     if (this.stealRun) this.advanceStealRun(step);
     if (this.hold) {
       // The finished play stays on screen; the between beat has not started.
@@ -2830,8 +2964,13 @@ export class GameView {
         const grace = net?.role === 'host' && remoteMound ? NET_GRACE_SEC : 0;
         const timedOut = this.windupElapsed >= PITCH_CLOCK_SEC + grace;
         if (waiting && !timedOut) return;
-        if (waiting) guest?.windowDone('windup');
-        this.beginPitchDelivery();
+        if (waiting && this.onTheMound) {
+          // Commit the last visible selection through the normal delivery
+          // path. In particular the guest must send this plan before 'wd'.
+          this.deliverChoice();
+          guest?.flush(this.inputs, performance.now());
+          guest?.windowDone('windup');
+        } else this.beginPitchDelivery();
       }
       this.deliveryElapsed += step;
       if (this.deliveryElapsed >= PITCH_DELIVERY_RELEASE_SEC) this.advance();
@@ -2839,7 +2978,12 @@ export class GameView {
     }
     if (this.frame.phase === 'pitch') {
       this.pitchElapsed += step;
-      const closed = this.pitchElapsed >= this.frame.pitch!.travelSec + SWING_TAIL_SEC;
+      // Once the local batter has committed there is no late input left.
+      // Keep the full window for takes, steals and online play.
+      const committed = !net && !this.frame.steal && this.batting && !!this.inputs.swing;
+      const closed = committed
+        ? this.pitchElapsed >= this.frame.pitch!.travelSec
+        : this.pitchElapsed >= this.frame.pitch!.travelSec + SWING_TAIL_SEC;
       if (!closed) return;
       // Our window has closed. The guest says so (its swing, if any, already
       // went); the host, if the other kid had a verb on this pitch — the bat,
@@ -3128,6 +3272,7 @@ export class GameView {
     KINDS.forEach((kind, i) => {
       const card = pitchCard(kind, i + 1);
       bind(card, () => {
+        this.lockedPitch = null;
         this.pitchKind = kind;
       });
       this.baseCards.set(kind, card);
@@ -3236,13 +3381,39 @@ export class GameView {
   private paintHud(frame: LiveFrame): void {
     const controls = controlsAt(this.controlMode, frame.half);
     if (this.controlHintEl) {
-      const hint = controlHint(
+      let hint = controlHint(
         this.controlMode,
         frame.half,
         frame.phase === 'windup' && this.deliveryStarted && controls.pitch ? 'between' : frame.phase,
         frame.phase === 'pitch' && frame.steal !== null ? this.character(frame.steal.runnerId).name : false,
         this.inputs.throwDown !== undefined
       );
+      if (this.pickoffRun) {
+        hint = '';
+      } else if (this.onTheMound && !this.deliveryStarted) {
+        const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
+        if (this.lockedPitch) {
+          const cost = JUICE.COSTS[this.lockedPitch];
+          const action = this.lockedPitch === 'crazy' ? 'SIDE SPIN' : this.lockedPitch === 'fireball' ? 'EXTRA FAST' : 'FLOATS';
+          hint = frame.juice ? `🔒 ${action} · NEED ${cost} JUICE · HAVE ${frame.juice[this.humanSide]}` : '🔒 NEED JUICE MODE';
+        }
+        hint += ` · ⏱ ${left}`;
+      } else if (frame.phase === 'live' && frame.play) {
+        const runner = frame.play.runners.find(r => r.queued && !r.done);
+        if (!showRunningTargets(frame.play)) hint = '';
+        else if (controls.run && runner) hint = queuedRunHint(runner.to);
+        else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
+      } else if (frame.phase === 'windup' || frame.phase === 'pitch') {
+        if (this.waitsForWalk && !(controls.field && frame.steal)) {
+          hint = '🚶 WINNIE WAITS · 4 BALLS → 1ST';
+        } else if (this.inputs.swing) {
+          hint = '';
+        } else if (controls.bat && this.foulStreak >= 2 && !controls.pitch) {
+          hint = '↕ MOVE THE BAT TO THE BALL';
+        } else if (this.batting && this.timingRingOn && !this.blind && !controls.field) {
+          hint = '🏏 TAP AS THE RING CLOSES';
+        }
+      }
       if (this.controlHintEl.textContent !== hint) this.controlHintEl.textContent = hint;
       this.controlHintEl.hidden = !hint;
       if (hint !== this.lastHint) {
@@ -3288,7 +3459,7 @@ export class GameView {
     }
     if (this.buntEl) {
       const beat = frame.phase === 'windup' || frame.phase === 'between' || (frame.phase === 'pitch' && !this.inputs.swing);
-      this.buntEl.hidden = !(controls.bat && beat && frame.outs < 3);
+      this.buntEl.hidden = !(controls.bat && !this.waitsForWalk && beat && frame.outs < 3);
       this.buntEl.classList.toggle('is-picked', this.buntArmed);
     }
     if (this.stealEl) {
@@ -3326,7 +3497,7 @@ export class GameView {
     }
     // ★ THE PICKER IS SHOWN, NOT HIDDEN BEHIND A KEYBINDING NOBODY KNOWS.
     if (!this.pickerEl) return;
-    this.pickerEl.classList.toggle('is-open', this.onTheMound && !this.deliveryStarted);
+    this.pickerEl.classList.toggle('is-open', this.onTheMound && !this.deliveryStarted && !this.pickoffRun);
     // The specials: on the picker only with the flag on; each card broke or
     // not by the sim's own `canSpend`. A picked special the meter can no
     // longer cover falls back to the fastball, so what the card says is what
@@ -3348,6 +3519,7 @@ export class GameView {
       const broke = !affordable.includes(kind);
       card.classList.toggle('is-broke', broke);
       card.setAttribute('aria-disabled', String(broke));
+      card.setAttribute('aria-label', `${PITCH_CARDS[kind].label} · ${JUICE.COSTS[kind]} juice${broke ? ' · locked' : ''}`);
     }
     if (isSpecialPitch(this.pitchKind) && !affordable.includes(this.pitchKind)) this.pitchKind = 'fastball';
     // ★ THE STORY, ON THE PICKER (`GameSpec.stories`, `sim/quirks.ts`). The

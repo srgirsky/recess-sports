@@ -135,6 +135,7 @@ const ALL_MSGS: NetMsg[] = [
   { t: 'liveEvents', events: [{ t: 'catch', fielder: 'clover' }, { t: 'out', base: 2, runner: 'zippy' }] },
   {
     t: 'liveInput',
+    queue: 'turbo',
     pointer: { x: 500, y: 400 },
     pointerActive: true,
     dive: true,

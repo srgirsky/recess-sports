@@ -23,6 +23,9 @@ import { SPEND_KINDS, spendSide, type SpendKind } from '../sim/juice';
 import { SPECIAL_PITCH_KINDS, type PitchKind } from '../sim/pitch';
 import { SHIFTS, type Shift } from '../sim/shifts';
 
+/** How long the host waits past its own clock for the guest's answer, seconds. */
+export const NET_GRACE_SEC = 1.5;
+
 export type Side = 'away' | 'home';
 export type Role = 'bat' | 'field';
 
@@ -41,6 +44,7 @@ export function verbsFor(inputs: PlayInputs, role: Role): PlayInputs {
   if (role === 'bat') {
     if (inputs.swing) out.swing = inputs.swing;
     if (inputs.steal) out.steal = inputs.steal;
+    if (inputs.queueRunner) out.queueRunner = inputs.queueRunner;
     if (inputs.sendRunner) out.sendRunner = inputs.sendRunner;
     if (inputs.holdRunner) out.holdRunner = inputs.holdRunner;
   } else {
@@ -98,6 +102,7 @@ export function sanitizeInputs(raw: unknown): PlayInputs {
   if (throwTo && (throwTo.base === 1 || throwTo.base === 2 || throwTo.base === 3 || throwTo.base === 4)) {
     out.throwTo = { base: throwTo.base };
   }
+  if (id(r.queueRunner)) out.queueRunner = r.queueRunner;
   if (id(r.sendRunner)) out.sendRunner = r.sendRunner;
   if (id(r.holdRunner)) out.holdRunner = r.holdRunner;
   const swing = obj(r.swing);

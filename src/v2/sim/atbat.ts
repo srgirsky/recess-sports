@@ -392,14 +392,14 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
 /**
  * Judge it, and swing or don't.
  *
- * With no `human` this is the CPU batter exactly as before. With one, the two
- * error terms it would have rolled are supplied by a person instead.
+ * Undefined delegates to the CPU. Null is a deliberate human take. A swing
+ * supplies both errors the CPU would otherwise roll.
  */
 export function resolvePitch(
   inFlight: PitchInFlight,
   spec: PitchSpec,
   rng: Rng,
-  human?: HumanSwing,
+  human?: HumanSwing | null,
   boost?: SwingBoost
 ): PitchResult {
   const { kind: pitchKind, release: released, crossing, travelSec, plateSpeedFts } = inFlight;
@@ -415,7 +415,7 @@ export function resolvePitch(
     return { kind, crossing, pitch: pitchKind, travelSec: travelSec, release: released };
   };
   // Winnie does not swing, whoever is holding the controller.
-  if (story && neverSwings(spec.batter)) return taken();
+  if (human === null || (story && neverSwings(spec.batter))) return taken();
 
   // ★ ONE OFFER, TWO WAYS OF ARRIVING AT IT. The CPU rolls its two error terms
   // and a person supplies them; from there the swing is resolved by exactly the

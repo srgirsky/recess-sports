@@ -7,13 +7,14 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
-import { COLORS, GAME_WIDTH, PLATE_ZONE, PLATE_VIEW, PITCHES, type PitchKind } from '../../config';
+import { COLORS, FLOW, GAME_WIDTH, PLATE_ZONE, PLATE_VIEW, PITCHES, type PitchKind } from '../../config';
 import type { PlateLoc } from '../../systems/pitchkind';
 import { availablePitches } from '../../systems/pitchkind';
 import { nextAlignment, type Alignment } from '../../systems/alignment';
 import { plateToScreen } from '../../art/plateView';
 import { FONT, OUTLINE, pill } from '../../ui/theme';
 import { hitFromBox } from '../../ui/layout';
+import { pitchPrompt } from './classicCues';
 import { makeCardStack, type CardDef } from './EdgeCards';
 import * as audio from '../../systems/audio';
 
@@ -40,6 +41,8 @@ export function zoneOutline(scene: Phaser.Scene, alpha = 0.75, zoneScale = 1): P
 }
 
 export interface PitchSelect {
+  readonly selected: PitchKind;
+  countdown(seconds: number): void;
   destroy(): void;
 }
 
@@ -72,7 +75,7 @@ const cardParts = (kind: PitchKind, text = PITCHES[kind].label): { icon: string;
 };
 
 /**
- * Show the right-edge pitch card stack + tappable 3x3 zone grid. Fastball
+ * Show the right-edge pitch card stack + tappable 3x3 zone grid. The first pitch on the menu
  * starts selected; a grid tap confirms and fires onDone once. Caller destroys
  * any leftovers.
  */
@@ -104,12 +107,14 @@ export function showPitchSelect(
   }
 ): PitchSelect {
   const objs: Phaser.GameObjects.GameObject[] = [];
-  let selected: PitchKind = 'fastball';
+  const kinds = opts.kinds ?? availablePitches(false);
+  let selected: PitchKind = kinds[0];
+  let lockedCost: number | undefined;
   let done = false;
 
   // --- Prompt ---------------------------------------------------------------
   const prompt = scene.add
-    .text(GAME_WIDTH / 2, 148, 'PICK A PITCH, TAP THE ZONE!', {
+    .text(GAME_WIDTH / 2, 148, pitchPrompt(FLOW.PITCH_CLOCK_MS / 1000), {
       fontFamily: FONT,
       fontSize: '24px',
       color: '#ffffff',
@@ -119,6 +124,13 @@ export function showPitchSelect(
     })
     .setOrigin(0.5)
     .setDepth(90);
+  const countdown = (seconds: number) => {
+    const text = pitchPrompt(seconds, lockedCost);
+    if (text !== prompt.text) {
+      prompt.setText(text);
+      prompt.setScale(Math.min(1, 530 / prompt.width));
+    }
+  };
   opts.pin(prompt);
   objs.push(prompt);
 
@@ -194,7 +206,7 @@ export function showPitchSelect(
   }
 
   // --- Pitch cards (right edge, base group + specials group) ---------------
-  const cards: CardDef[] = (opts.kinds ?? availablePitches(false)).map((kind) => ({
+  const cards: CardDef[] = kinds.map((kind) => ({
     id: kind,
     ...cardParts(kind, opts.labelFor?.(kind)),
   }));
@@ -210,8 +222,14 @@ export function showPitchSelect(
   const stack = makeCardStack(scene, {
     cards,
     selectedId: selected,
+    moreFrom: kinds.length,
+    onLocked: id => {
+      lockedCost = opts.specials.find(sp => sp.kind === id)?.cost;
+      if (lockedCost) audio.say(`You need ${lockedCost} juice. Try a free pitch!`, undefined, 'flush');
+    },
     onSelect: (id) => {
       selected = id as PitchKind;
+      lockedCost = undefined;
       audio.pop();
     },
     pin: opts.pin,
@@ -254,6 +272,8 @@ export function showPitchSelect(
   }
 
   return {
+    get selected() { return selected; },
+    countdown,
     destroy() {
       stack.destroy();
       for (const o of objs) o.destroy();

@@ -1,0 +1,358 @@
+// Browser regression loop. A game reaching Result alone used to hide lost
+// commands. Use real pointer/keyboard events, observe the selected action,
+// check what was delivered, and keep a replay trail for failures. Only the
+// clock is stepped. No private game action is invoked by the driver.
+import assert from 'node:assert/strict';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+const dir = '.art-review/game-replays';
+const server = await createServer({ server: { host: '127.0.0.1', port: 5391, hmr: false, watch: null } });
+await mkdir(dir, { recursive: true });
+try {
+  await server.listen();
+  // Keep resource use predictable on laptops and software WebGL runners.
+  for (const [game, drive, width, height] of [['classic', classic, 960, 640], ['v2', three, 880, 480]]) {
+    // Leave no stale evidence from a previous run, even on an early exit.
+    for (const label of ['failure', 'setup', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'result']) {
+      await rm(`${dir}/${game}-${label}.jpg`, { force: true });
+    }
+    const browser = await chromium.launch({ args: ['--mute-audio', game === 'classic' ? '--disable-webgl' : '--enable-unsafe-swiftshader'] });
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const errors = [], trace = [{ game, width, height, seed: game === 'classic' ? 42 : 'yard-playtest' }];
+    page.on('pageerror', e => errors.push(e.message));
+    const shot = label => page.screenshot({ path: `${dir}/${game}-${label}.jpg`, quality: 88 });
+    try {
+      await page.addInitScript(() => localStorage.setItem('recess_muted', '1'));
+      const result = await drive(page, server.resolvedUrls.local[0], shot, trace);
+      assert.deepEqual(errors, []);
+      assert.ok(result.bats && result.pitches && result.inning >= 2, 'Both roles and the second inning must be reached');
+      trace.push(result);
+      console.log(game, result);
+    } catch (err) {
+      await shot('failure').catch(() => { });
+      console.error(game, trace.slice(-3), errors);
+      throw err;
+    } finally {
+      await writeFile(`${dir}/${game}.json`, JSON.stringify({ trace, errors }, null, 2));
+      await browser.close();
+    }
+  }
+} finally {
+  await server.close();
+}
+
+async function classic(page, url, shot, trace) {
+  await page.goto(url + 'classic/');
+  await page.waitForFunction(() => window.__game?.scene.isActive('Schoolyard'), null, { timeout: 60000 });
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.loop.sleep();
+    g.loop.smoothStep = false;
+    let now = Date.now(), clock = Math.max(performance.now(), g.loop.lastTime);
+    Date.now = () => now;
+    const draw = g.scene.render;
+    window.pump = ms => {
+      while (ms > 0) {
+        const step = Math.min(40, ms);
+        now += step;
+        clock += step;
+        ms -= step;
+        g.scene.render = ms ? () => { } : draw;
+        g.loop.step(clock);
+      }
+    };
+    window.game = g.scene.getScene('Game');
+    window.current = () => g.scene.getScenes(true).at(-1).scene.key;
+    // Seed the draft and game together so a failure can be replayed locally.
+    let seed = 42;
+    Math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+    pump(1250);
+  });
+  const pump = ms => page.evaluate(ms => pump(ms), ms);
+  const click = async (x, y, ms) => { await page.mouse.click(x, y); await pump(ms); };
+  const expectScene = async name => assert.equal(await page.evaluate(() => current()), name);
+  await click(480, 535, 700);
+  await expectScene('GameSetup');
+  await shot('setup');
+  await click(715, 573, 9200);
+  await expectScene('Schoolyard');
+  await click(800, 92, 13500);
+  await expectScene('Lineup');
+  await shot('lineup');
+  await click(455, 585, 800);
+  await expectScene('Game');
+  const team = await page.evaluate(() => game.playerTeam);
+  assert.equal(team.length, 9);
+  trace.push({ team });
+  let bats = 0, pitches = 0, plays = 0, inning = 0, queued = false, inPlay = false;
+  for (let i = 0; i < 2200; i++) {
+    const state = await page.evaluate(() => {
+      const s = game, p = s.livePlay;
+      return {
+        scene: current(), phase: s.phase, inning: s.inning, half: s.half, score: [s.playerScore, s.aiScore],
+        canQueue: s.phase === 'running' && !s.replaying && p?.runners.length === 1 &&
+          p.runners[0].from === 0 && p.runners[0].to === 1 && p.runners[0].progress < .6,
+        menu: Boolean(s.pitchSelect), steal: Boolean(s.stealTap), play: p && p.ball.phase,
+        left: s.pitchTravelMs - (s.time.now - s.pitchStart),
+        aim: s.pitchPlan && [480 + 1.8 * s.pitchPlan.actual.x, 390 + 1.8 * s.pitchPlan.actual.y],
+        meter: s.time.now - s.meterStart
+      };
+    });
+    if (state.scene === 'Result') {
+      await pump(1000);
+      await shot('result');
+      const scores = await page.evaluate(() => {
+        const data = __game.scene.getScene('Result').sys.settings.data;
+        return [data.playerScore, data.aiScore];
+      });
+      assert.deepEqual(scores, state.score, 'Classic result changed the score');
+      assert.ok(queued, 'Classic needs one early extra-base opportunity');
+      await click(190, 582, 800);
+      await expectScene('Game');
+      assert.deepEqual(await page.evaluate(() => game.playerTeam), team);
+      assert.deepEqual(await page.evaluate(() => [game.playerScore, game.aiScore]), [0, 0]);
+      return { bats, pitches, plays, inning, score: state.score, queued, rematch: true };
+    }
+    inning = state.inning;
+    if (state.play && !inPlay) {
+      plays++;
+      if (plays === 1) await shot('live');
+    }
+    inPlay = !!state.play;
+    if (state.canQueue && !queued) {
+      // Coordinates from the blind playtest. The visible path should pick
+      // the runner before touching first and immediately show the choice.
+      await click(572, 222, 100);
+      const cue = await page.evaluate(() => game.liveView.pathCue?.label.text);
+      assert.match(cue, /2ND.*1ST/);
+      await shot('queued');
+      await click(664, 276, 100);
+      assert.ok(await page.evaluate(() => {
+        const r = game.livePlay?.runners[0];
+        return r?.hold && !r.queued && r.to === 1;
+      }), 'Cancel should stop at first, never send the batter back to home');
+      queued = true;
+      trace.push({ inning, cue, cancelled: true });
+      continue;
+    }
+    if (state.steal) { await click(480, 450, 350); continue; }
+    if (state.menu) {
+      await pump(450);
+      await click(855, 268, 120);
+      const chosen = await page.evaluate(() => game.pitchSelect.selected);
+      if (!pitches) {
+        await shot('pitch');
+        // Let the menu expire. A different default used to be substituted.
+        await page.evaluate(() => { for (let k = 0; game.pitchSelect && k < 115; k++) pump(100); });
+        await pump(100);
+      } else await click(480, 390, 160);
+      assert.equal(await page.evaluate(() => game.selectedPitch?.kind), chosen, 'Classic pitch selection changed');
+      trace.push({ inning, pitch: chosen, timeout: !pitches });
+      pitches++;
+    } else if (state.phase === 'aiming') {
+      await pump(Math.max(0, 1150 - state.meter));
+      const selected = await page.evaluate(() => game.selectedPitch?.kind);
+      await page.keyboard.press('Space');
+      await pump(300);
+      assert.ok(selected, 'Must have a pitch before release');
+      assert.equal(await page.evaluate(() => game.netMoundPlan?.kind), selected, 'Classic launch must match the selection');
+    } else if (state.phase === 'pitching') {
+      const [x, y] = state.aim;
+      await page.mouse.move(x, y);
+      await pump(Math.max(1, state.left - 70));
+      if (!bats) await shot('batter');
+      await click(x, y, 480);
+      trace.push({ inning, aim: [x, y] });
+      bats++;
+    } else if (state.phase === 'fielding' && state.play === 'held') {
+      await page.mouse.move(666, 282);
+      await page.mouse.down();
+      await pump(430);
+      await page.mouse.up();
+      await pump(300);
+    } else {
+      await pump(250);
+    }
+  }
+  throw Error('Classic never reached the result');
+}
+
+async function three(page, url, shot, trace) {
+  await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
+  await page.goto(url + 'v2/?seed=yard-playtest&proxy=1', { waitUntil: 'domcontentloaded' });
+  await page.addStyleTag({ content: '*{transition:none!important;animation:none!important;scroll-behavior:auto!important}' });
+  const ready = selector => page.waitForFunction(s => document.querySelector(s)?.getBoundingClientRect().width,
+    selector, { polling: 100, timeout: 60000 });
+  const click = async selector => {
+    await ready(selector);
+    const xy = await page.evaluate(s => {
+      const el = document.querySelector(s);
+      const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!el.contains(document.elementFromPoint(x, y))) throw Error('Covered control ' + s);
+      return [x, y];
+    }, selector);
+    await page.mouse.click(...xy);
+  };
+  await click('.screen--title .btn--hero:enabled');
+  await click('.draft-head__fill');
+  await click('.screen--draft .btn--hero');
+  await ready('.screen--team .btn--hero');
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => __spike.game.devPaint(1));
+  await shot('setup');
+  const normal = await page.locator('.screen--team [data-skill="normal"]').boundingBox();
+  assert.ok(normal && normal.y >= 0 && normal.y + normal.height <= 480, 'Difficulty must be visible before scrolling');
+  await click('.screen--team .btn--hero');
+  await page.waitForFunction(() => !document.querySelector('.screen') && __spike.game.frame, null, { polling: 100 });
+  await page.evaluate(() => {
+    window.game = __spike.game;
+    window.verbs = [];
+    game.onInput(verb => verbs.push(verb));
+    window.seek = stop => {
+      for (let i = 0; i < 30000; i++) {
+        if (document.querySelector('.screen--result')) return;
+        if (stop(game.frame)) return;
+        game.devStepFixedClock(1);
+      }
+      throw Error('3D stuck at ' + game.frame.phase);
+    };
+  });
+  await page.evaluate(async () => {
+    const { FIRST, SECOND } = await import('/src/v2/sim/field.ts');
+    window.pathTaps = () => {
+      const project = (x, z) => {
+        const v = game.camera.position.clone().set(-x, 0, z).project(game.camera);
+        return [innerWidth * (1 + v.x) / 2, innerHeight * (1 - v.y) / 2];
+      };
+      return [project((FIRST.x + SECOND.x) / 2, (FIRST.z + SECOND.z) / 2), project(FIRST.x, FIRST.z)];
+    };
+  });
+  let bats = 0, pitches = 0, plays = 0, inning = 0, dragged = false, queued = false, reviewed = 0;
+  for (let i = 0; i < 300; i++) {
+    const state = await page.evaluate(() => {
+      seek(f => game.batting || (game.onTheMound && !game.deliveryStarted) || f.phase === 'live');
+      if (document.querySelector('.screen--result')) return { end: true };
+      const f = game.frame;
+      return {
+        inning: f.inning, half: f.half, score: [f.awayScore, f.homeScore],
+        mode: game.liveControl ?? (game.batting ? 'bat' : 'pitch')
+      };
+    });
+    if (state.end) {
+      await shot('result');
+      const rows = await page.locator('.result-board__row:not(.result-board__row--head)').evaluateAll(rows =>
+        rows.map(row => [...row.children].slice(1).map(cell => cell.textContent === '–' ? 0 : Number(cell.textContent))));
+      assert.equal(rows.length, 2);
+      for (const row of rows) assert.equal(row.slice(0, -1).reduce((a, b) => a + b, 0), row.at(-1), 'Innings must sum to the final score');
+      assert.ok(dragged && queued, 'Need a fielding drag and an extra-base opportunity');
+      assert.ok(reviewed > 0, 'No pitched ball was reviewed at the plate');
+      await click('.screen--result .btn--hero');
+      await page.waitForFunction(() => !document.querySelector('.screen') && game.frame?.inning === 1,
+        null, { polling: 100 });
+      assert.deepEqual(await page.evaluate(() => [game.frame.half, game.frame.awayScore, game.frame.homeScore]),
+        ['top', 0, 0], '3D Play Again must restart from a clean first inning');
+      return { bats, pitches, plays, inning, dragged, queued, reviewed, score: rows.map(row => row.at(-1)), rematch: true };
+    }
+    trace.push(state);
+    inning = state.inning;
+    if (state.mode === 'bat') {
+      const waits = await page.evaluate(() => {
+        seek(f => f.phase !== 'pitch' || game.pitchElapsed >= f.pitch.travelSec - 0.05);
+        game.devPaint(1);
+        verbs.length = 0;
+        return game.waitsForWalk;
+      });
+      if (!bats) { assert.ok(!waits, 'Auto lineup opened with a walk-only batter'); await shot('batter'); }
+      await page.mouse.click(454, [251, 265, 272, 258, 278][bats % 5], { delay: bats ? 0 : 330 });
+      assert.equal(await page.evaluate(() => verbs.filter(v => v === 'swing').length), waits ? 0 : 1, 'One swing per press');
+      await page.evaluate(() => seek(f => f.phase !== 'pitch'));
+      bats++;
+    } else if (state.mode === 'pitch') {
+      await page.evaluate(() => { game.devPaint(1); verbs.length = 0; });
+      const cards = '.pitch-picker.is-open .pitch-card:not([hidden]):not(.pitch-card--special):not(.pitch-card--pickoff)';
+      const kinds = await page.locator(cards).evaluateAll(c => c.map(el => el.dataset.kind));
+      assert.ok(kinds.length >= 2);
+      const choice = kinds[(pitches + 2) % kinds.length];
+      await click(cards + '[data-kind="' + choice + '"]');
+      await page.evaluate(() => game.devPaint(1));
+      assert.equal(await page.locator('.pitch-card.is-picked').first().getAttribute('data-kind'), choice);
+      if (!pitches) {
+        await shot('pitch');
+        await page.evaluate(() => seek(() => game.deliveryStarted));
+      } else {
+        await page.mouse.click(456, 268, { delay: pitches === 1 ? 330 : 0 });
+        assert.equal(await page.evaluate(() => verbs.filter(v => v === 'pitch').length), 1);
+      }
+      assert.equal(await page.evaluate(() => game.inputs.pitch?.kind), choice, '3D pitch changed on delivery');
+      state.choice = choice;
+      const delivered = await page.evaluate(() => {
+        seek(f => f.phase !== 'windup');
+        const { kind, crossing } = game.frame.pitch;
+        seek(f => f.phase !== 'pitch');
+        // A taken ball or strike leaves a visible review at the plate.
+        // Balls put in play and steals cut to the field instead.
+        if (game.frame?.phase !== 'live' && game.crossingSec > 0 && !game.stealRun && !game.screenCue) {
+          game.devPaint(1);
+          const mark = game.crossingTrail.children.at(-1).position;
+          return { kind, visible: game.crossingTrail.visible, dx: mark.x - crossing.x, dy: mark.y - crossing.y };
+        }
+        return { kind };
+      });
+      assert.equal(delivered.kind, choice, '3D launch must match the selection');
+      if ('visible' in delivered) {
+        assert.ok(delivered.visible, 'Actual crossing marker is hidden during the call');
+        assert.ok(Math.hypot(delivered.dx, delivered.dy) < 1e-6, 'Call marked at the wrong location');
+        state.review = delivered;
+        if (!reviewed++) await shot('crossing');
+      }
+      pitches++;
+    } else {
+      await page.evaluate(() => {
+        seek(f => f.phase !== 'live' || f.play.elapsedSec >= 1.2);
+        if (game.frame.phase === 'live') game.devPaint(1);
+      });
+      if (!plays++) await shot('live');
+      if (state.mode === 'run' && !queued) {
+        const taps = await page.evaluate(async () => {
+          const play = game.frame.play;
+          if (!play || play.homeRun || play.foul || play.runners.length !== 1 ||
+            play.runners[0].from !== 0 || play.runners[0].to !== 1 || play.runners[0].done) return;
+          return pathTaps();
+        });
+        if (taps && taps.every(([x, y]) => x > 0 && x < 880 && y > 0 && y < 480)) {
+          await page.mouse.click(...taps[0]);
+          const selected = await page.evaluate(() => {
+            game.devPaint(2);
+            return !!game.frame.play?.runners[0].queued;
+          });
+          assert.ok(selected, '3D ignored the next path');
+          assert.match(await page.locator('body').innerText(), /GO TO 2ND.*TAP 1ST TO STOP/i);
+          await shot('queued');
+          // Reproject after the camera has tracked the runner.
+          const first = await page.evaluate(() => pathTaps()[1]);
+          trace.push({ taps, first });
+          await page.mouse.click(...first);
+          assert.ok(await page.evaluate(() => {
+            game.devPaint(2);
+            const r = game.frame.play?.runners[0];
+            return r && !r.queued && r.to === 1 && verbs.includes('holdRunner');
+          }), '3D failed to cancel an advance');
+          queued = true;
+        }
+      }
+      if (state.mode === 'field' && !dragged && await page.evaluate(() => game.liveControl === 'field')) {
+        await page.mouse.move(440, 148);
+        await page.mouse.down();
+        await page.mouse.move(460, 166, { steps: 3 });
+        assert.ok(await page.evaluate(() => !!game.inputs.pointer), 'Drag never reached the fielder');
+        await page.mouse.up();
+        assert.ok(await page.evaluate(() => !game.inputs.pointer), 'Steering persisted after release');
+        dragged = true;
+      }
+      await page.evaluate(() => seek(f => f.phase !== 'live'));
+    }
+  }
+  throw Error('3D never reached the result');
+}

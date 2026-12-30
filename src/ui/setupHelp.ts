@@ -1,13 +1,13 @@
 import './setupHelp.css';
 
 /** Native modal keeps the choices behind the guide inert. Caller owns removal. */
-export function setupHelp(tips: readonly (readonly [string, string])[], read?: (tip: string) => void): HTMLDialogElement {
+export function setupHelp(tips: readonly (readonly [string, string])[], read?: (tip: string) => void, titleText = 'Game setup'): HTMLDialogElement {
   const dialog = document.createElement('dialog');
   dialog.className = 'setup-guide';
   dialog.setAttribute('aria-labelledby', 'setup-guide-title');
   const title = document.createElement('h2');
   title.id = 'setup-guide-title';
-  title.textContent = 'Game setup';
+  title.textContent = titleText;
   const list = document.createElement('div');
   list.className = 'setup-guide-list';
   list.tabIndex = 0;

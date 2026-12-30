@@ -1049,6 +1049,12 @@ Tee keep the single tap to advance the team. On the Classic keyboard,
 Space sends the lead runner. Shift+Space sends all waiting runners who
 have not been told to hold, before a catch.
 
+While running to first, tap the next path or second to round first. Tap
+first to cancel the extra base. The same rule applies heading to second or
+third. A blocked bag or a catch clears that order. Both games withhold
+provisional runs and scoring calls until a catch or third-out force can
+no longer erase them. A runner beating a tag on another runner can still score.
+
 Classic runners wait on a fly with fewer than two outs in the individual
 control modes. They take forced advances and can take a free base on a deep
 loose ball. The 3D game still estimates races to the next bag. In both games

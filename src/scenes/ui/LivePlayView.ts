@@ -16,6 +16,7 @@ import Phaser from 'phaser';
 import {
   GAME_WIDTH,
   COLORS,
+  ERRORS,
   ANIM,
   FX,
   LIVE,
@@ -38,6 +39,8 @@ import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
+import { pathPrompt } from './classicCues';
+import { row } from '../../ui/layout';
 import { FONT, pill } from '../../ui/theme';
 import { getCharacter } from '../../data/characters';
 import * as audio from '../../systems/audio';
@@ -61,7 +64,7 @@ export interface LivePlayViewDeps {
   /** The shared mound sprite — owned by the scene's pitch ceremony. */
   pitcherSprite: () => Phaser.GameObjects.Image | undefined;
   /** Scene-owned throw-charge input state; the view only DRAWS from it. */
-  charge: () => { active: boolean; start: number };
+  charge: () => { active: boolean; start: number; errors: boolean };
   /** pinUI — route a HUD object (the GO banner) onto the UI camera. */
   pin: (o: Phaser.GameObjects.Container) => void;
   /** Venue look, for the carom burst color. */
@@ -105,6 +108,7 @@ export class LivePlayView {
   private baseRings: Phaser.GameObjects.Arc[] = [];
   private chargeMeter?: Phaser.GameObjects.Graphics;
   private runPaths?: Phaser.GameObjects.Graphics;
+  private pathCue?: ReturnType<typeof pill>;
   private goBanner?: Phaser.GameObjects.Container;
   /** The view's copy of the defensive assignment (sim order, index 0 = P). */
   private assignment: Array<{ position: PositionId; charId: string }> = [];
@@ -434,10 +438,12 @@ export class LivePlayView {
       this.showBaseRings();
       this.runPaths = this.scene.add.graphics().setDepth(23);
       // Just above the bottom scoreboard strip (HUD.STRIP.TOP).
-      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP PATH TO GO  ·  TAP OLD BASE TO HOLD', {
+      this.pathCue = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, pathPrompt(undefined), {
         fill: COLORS.gold,
         fontSize: 19,
+        maxW: 490,
       });
+      const { container } = this.pathCue;
       container.setDepth(95);
       this.deps.pin(container);
       this.scene.tweens.add({ targets: container, scale: 1.06, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
@@ -497,6 +503,18 @@ export class LivePlayView {
     // hidden under a runner. Redraw from the sim so a hold stops the cue.
     if (this.runPaths) {
       const g = this.runPaths.clear();
+      const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
+      const prompt = pathPrompt(queued[0]?.to);
+      if (this.pathCue && this.pathCue.label.text !== prompt) {
+        this.pathCue.setText(prompt, queued.length ? 0x8aff91 : COLORS.gold);
+        row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
+      }
+      for (const r of queued) {
+        const a = project(basePos(r.to)), b = project(basePos(r.to + 1));
+        g.lineStyle(8, COLORS.ink, 0.85).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(5, 0x8aff91, 1).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(6, 0x8aff91, 1).strokeCircle(b.x, b.y, 23);
+      }
       for (const r of s.runners) {
         if (r.done !== null || r.returning || r.tagging) continue;
         const from = Math.min(r.from, r.to);
@@ -642,13 +660,21 @@ export class LivePlayView {
       const p = Phaser.Math.Clamp((this.scene.time.now - charge.start) / LIVE.THROW_METER_MS, 0, 1);
       const g = this.chargeMeter;
       g.clear();
-      g.setPosition(holder.pos.x, holder.pos.y - 58);
-      g.fillStyle(COLORS.ink, 0.5);
-      g.fillRoundedRect(-30, -7, 60, 14, 7);
-      if (p > 0.08) {
-        g.fillStyle(p >= 1 ? COLORS.gold : COLORS.white, 1);
-        g.fillRoundedRect(-27, -4, 54 * p, 8, 4);
+      g.setPosition(Phaser.Math.Clamp(holder.pos.x, 60, GAME_WIDTH - 60), Math.max(24, holder.pos.y - 76));
+      g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(-55, -10, 110, 20, 8);
+      // The marker travels over a fixed green band. When Oopsies are
+      // disabled, the full-power end is safe too.
+      const end = charge.errors ? LIVE.THROW_WARNING : 1;
+      g.fillStyle(0x8aff91, 1).fillRect(100 * LIVE.THROW_GREEN - 50, -6, 100 * (end - LIVE.THROW_GREEN), 12);
+      if (charge.errors) {
+        g.fillStyle(COLORS.gold, 1).fillRect(100 * end - 50, -6, 100 * (1 - end), 12);
+        g.fillStyle(COLORS.red, 1).fillRect(100 * ERRORS.OVERCHARGE_START - 50, -6, 100 * (1 - ERRORS.OVERCHARGE_START), 12);
       }
+      const over = charge.errors && p >= ERRORS.OVERCHARGE_START;
+      g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(-55, -10, 110, 20, 8);
+      const cursor = 100 * p - 50;
+      g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -14, 10, 28, 4);
+      g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -12, 6, 24, 3);
     }
   }
 
@@ -691,11 +717,28 @@ export class LivePlayView {
     this.baseRings = [];
   }
 
-  /** Charge started: build the meter and paint the target ring red. */
+  /** Charge started. Re-aim on drag without rebuilding the meter. */
   beginCharge(chargeBase: 1 | 2 | 3 | 4): void {
     this.chargeMeter?.destroy();
     this.chargeMeter = this.scene.add.graphics().setDepth(60);
-    this.baseRings.forEach((r, i) => r.setStrokeStyle(5, i + 1 === chargeBase ? COLORS.red : COLORS.gold, 0.9));
+    this.aimCharge(chargeBase);
+  }
+
+  aimCharge(chargeBase: 1 | 2 | 3 | 4): void {
+    this.baseRings.forEach((r, i) => r.setStrokeStyle(
+      i + 1 === chargeBase ? 9 : 5, i + 1 === chargeBase ? 0x8aff91 : COLORS.gold, 0.95
+    ));
+  }
+
+  /** A quick tap can start and release between paints. Echo the original
+   *  target even if the fielder sends it to another bag a tick later. */
+  markThrowAim(base: 1 | 2 | 3 | 4): void {
+    const p = project(basePos(base));
+    const pulse = this.scene.add.circle(p.x, p.y, 19).setStrokeStyle(6, 0x8aff91).setDepth(45);
+    this.scene.tweens.add({
+      targets: pulse, scale: 1.9, alpha: 0, duration: 420, ease: 'Quad.in',
+      onComplete: () => pulse.destroy(),
+    });
   }
 
   /** Throw released: the meter goes; rings stay until the sim's throw event. */
@@ -761,6 +804,7 @@ export class LivePlayView {
     this.runPaths = undefined;
     this.goBanner?.destroy();
     this.goBanner = undefined;
+    this.pathCue = undefined;
     this.liveBall?.destroy();
     this.liveBall = undefined;
     this.liveBallShadow?.destroy();

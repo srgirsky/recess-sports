@@ -74,7 +74,7 @@ body {
   border-radius: 999px;
   background: var(--cream);
   color: var(--ink);
-  font-size: 0.65rem;
+  font-size: clamp(0.74rem, 2.3svh, 0.88rem);
   font-weight: 700;
   text-align: center;
 }
@@ -511,8 +511,7 @@ body.screen-open .play-callout {
   display: none;
 }
 /* A special card the meter cannot cover: still on the picker so a kid learns
-   it exists, greyed and inert (`aria-disabled`); the tap is ignored by the
-   view and the sim would downgrade it regardless. */
+   it exists. Tapping explains the missing juice without changing the selection. */
 .pitch-card--special {
   background: var(--gold);
 }
@@ -546,7 +545,7 @@ body.screen-open .play-callout {
   line-height: 1.1;
 }
 .pitch-card__name {
-  font-size: clamp(0.45rem, 1.8svh, 0.58rem);
+  font-size: clamp(0.68rem, 1.8svh, 0.78rem);
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -565,6 +564,16 @@ body.screen-open .play-callout {
   .pitch-card__key {
     display: none;
   }
+}
+/* In a real match the mute also needs a row. Reserve space for it and the
+   whole score strip by folding the picker on short screens, even when hidden. */
+@media (max-height: 390px) {
+  .pitch-picker {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, auto);
+  }
+  .pitch-picker.has-pickoff, .pitch-picker.has-specials { grid-template-rows: repeat(3, auto); }
+  .pitch-card__key { display: none; }
 }
 .pitch-card.is-picked {
   background: var(--gold);
@@ -642,7 +651,7 @@ body.screen-open .play-callout {
   line-height: 1.1;
 }
 .spend-chip__name {
-  font-size: clamp(0.45rem, 1.8svh, 0.58rem);
+  font-size: clamp(0.68rem, 1.8svh, 0.78rem);
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -1255,12 +1264,7 @@ body.replay #hud > *:not(.replay-bar):not(.replay-badge):not(.btn--mute) {
   gap: var(--s4);
   inline-size: min(58rem, 92vw);
 }
-/* The pause holds two cards, not three — a 3-track grid leaves an empty
- * column and the pair reads shoved left of the PAUSED headline. */
-.screen--pause .mode-cards {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  inline-size: min(40rem, 92vw);
-}
+.screen--pause .mode-cards { inline-size: min(52rem, 92vw); }
 .mode-card {
   display: grid;
   justify-items: center;
@@ -2487,6 +2491,10 @@ body.screen-open #hud > *:not(.btn--mute):not(.btn--log) {
 .draft-preview__stamp.is-cpu {
   color: var(--red);
 }
+@media (min-width: 721px) and (min-height: 461px) and (max-height: 535px) {
+  .screen--draft { gap: var(--s1); padding-block: var(--s1); }
+  .draft-workbench { gap: var(--s2); }
+}
 @media (min-width: 721px) and (min-height: 461px) and (min-aspect-ratio: 5/3) {
   .draft-board .kid__art { block-size: 4.5rem; aspect-ratio: auto; }
   .draft-board .kid__bars { display: none; }
@@ -2807,7 +2815,7 @@ body:has(.screen--draft) .btn--log {
     var(--shadow);
 }
 
-/* ---- Game length: the choice is in MINUTES, not innings ---- */
+/* ---- Game length: innings and approximate minutes ---- */
 .team-row--length {
   gap: var(--s2);
 }
@@ -3015,3 +3023,51 @@ body:has(.screen--draft) .btn--log {
   .lobby-grid { grid-template-columns: repeat(4, minmax(var(--tap-min), 1fr)); }
   .lobby-cards { grid-template-columns: 1fr; }
 }
+
+/* The skill and length choices lead. Help and a shortcut to the rest of
+   setup always stay below the scrolling rows, even on a sideways phone. */
+.screen--team .screen-scroll { padding-block: var(--s2); box-sizing: border-box; }
+.screen--team .team-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+}
+@media (max-height: 460px) {
+  .screen--team { padding-block: var(--s1); gap: var(--s1); }
+  .screen--team .team-name { font-size: 1rem; }
+  .screen--team .team-row { padding-block: var(--s1); }
+}
+@media (max-width: 570px) {
+  .team-actions .btn { padding-inline: var(--s2); letter-spacing: 0; }
+  .screen--team .team-actions { gap: var(--s2); }
+  .team-actions .btn--hero { font-size: 1.1rem; }
+  .screen--team .length, .screen--team .skillchip { padding-inline: var(--s2); min-inline-size: var(--tap-min); }
+  .screen--team .team-row--skill, .screen--team .team-row--length { gap: var(--s2); }
+}
+
+.draft-browse {
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s1);
+  align-items: center;
+}
+.draft-browse > .btn { padding: 0; font-size: 1.4rem; }
+.draft-browse__prev::before { content: '←'; }
+.draft-browse__next::before { content: '→'; }
+@media (max-height: 460px) and (min-width: 640px) {
+  .draft-browse {
+    block-size: 100%;
+    box-sizing: border-box;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding-block-end: var(--s2);
+  }
+  .draft-browse .draft-board { grid-row: 1; grid-column: 1 / -1; }
+  .draft-browse__prev::before { content: '↑'; }
+  .draft-browse__next::before { content: '↓'; }
+}
+.draft-rating__wait { grid-column: 1 / -1; color: var(--grass-dark); font-size: 0.74rem; }
+.edge-chips .spend-chip__name { font-size: 0.7rem; }

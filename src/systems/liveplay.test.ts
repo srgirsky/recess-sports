@@ -1789,3 +1789,116 @@ describe('offensive runner decisions', () => {
     expect(s.runners[0].to).toBe(2);
   });
 });
+
+describe('orders while approaching a bag', () => {
+  const params = resolveLiveParams('main');
+  const setup = (outs = 0, base?: 1 | 2 | 3) => startLivePlay({
+    mode: 'offense', launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 6000, rollSpeed: 0, homer: false },
+    batter: { charId: 'bat', speed: 5 },
+    baseRunners: base ? [{ base, charId: 'lead', speed: 9 }] : [], defense: DEFENSE, outs, params,
+  });
+  const tick = (s: LivePlayState, input: LiveInputs = {}) => stepLivePlay(s, input, 50, params, () => 0.95);
+  it('rounds first once without another tap, even on a last-frame order', () => {
+    for (const fraction of [0, .999]) {
+      const s = setup();
+      const r = s.runners[0];
+      r.progress = fraction;
+      tick(s, { queueRunner: 'bat' });
+      if (!fraction) expect(r.queued).toBe(true);
+      for (let i = 0; i < 110 && r.from === 0; i++) tick(s);
+      expect([r.from, r.to, r.queued]).toEqual([1, 2, false]);
+    }
+  });
+  it('cancels a turn, and a blocked destination does not open a delayed order', () => {
+    for (const blocked of [false, true]) {
+      const s = setup(0, blocked ? 2 : undefined);
+      const r = s.runners.find(o => o.isBatter)!;
+      tick(s, { queueRunner: 'bat' });
+      if (!blocked) tick(s, { holdRunner: 'bat' });
+      for (let i = 0; i < 110 && r.from === 0; ++i) tick(s);
+      expect(r.queued).toBeFalsy();
+      expect([r.from, r.to]).toEqual([1, 1]);
+    }
+  });
+  it('waits for the catch before announcing any runs, but still scores on a drop', () => {
+    for (const caught of [true, false]) {
+      const s = setup(2, 3);
+      let firstGrab = true;
+      const { events } = runPlay(s, params, p => p.elapsed === 0 ? { sendRunner: 'lead' } : {}, () => {
+        const drop = firstGrab && !caught;
+        firstGrab = false;
+        return drop ? 0.01 : 0.95;
+      });
+      expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+      expect(s.flyCaught).toBe(caught);
+      expect(events.filter(e => e.t === 'score')).toHaveLength(caught ? 0 : 1);
+      expect(s.runs).toBe(caught ? 0 : 1);
+    }
+  });
+  it('does not credit a runner who crosses before a third-out force at first', () => {
+    const s = setup(2, 3);
+    const [lead, bat] = s.runners;
+    s.ball.phase = 'rolling';
+    s.ball.pos = { ...SECOND };
+    lead.to = 4;
+    lead.legMs = 1;
+    tick(s);
+    expect(lead.done).toBe('scored');
+    expect(s.events.some(e => e.t === 'score')).toBe(false);
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { ...FIRST };
+    s.ball.pos = { ...FIRST };
+    tick(s);
+    expect(bat.done).toBe('out');
+    expect(s.phase).toBe('done');
+    expect(s.runs).toBe(0);
+  });
+  it('keeps the force at second after a faster batter reaches first', () => {
+    const s = setup(2, 1);
+    const [lead, bat] = s.runners;
+    bat.from = bat.to = 1;
+    lead.to = 2;
+    lead.legMs = 3000;
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { ...SECOND };
+    s.ball.pos = { ...SECOND };
+    tick(s);
+    expect(lead.done).toBe('out');
+    expect(s.phase).toBe('done');
+  });
+
+  it('takes the force without throwing at the carrier’s own feet', () => {
+    for (const manual of [true, false]) {
+      const s = setup(2);
+      s.mode = 'defense';
+      s.elapsed = params.autoThrowMs + 100;
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.fielders[s.active].pos = { ...FIRST };
+      s.ball.pos = { ...FIRST };
+      tick(s, manual ? { throwTo: { base: 1, power: 1 } } : {});
+      expect(s.events.some(e => e.t === 'throw')).toBe(false);
+      expect(s.runners[0].done).toBe('out');
+    }
+  });
+
+  it('gives a shallow outfielder pickup a decision window without slowing routine infield plays', () => {
+    for (const pos of ['CF', 'SS']) {
+      const s = setup(0, 1);
+      s.runners[1].done = 'out';
+      s.active = s.fielders.findIndex(f => f.position === pos);
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.fielders[s.active].pos = { x: 480, y: 350 };
+      s.ball.pos = { ...s.fielders[s.active].pos };
+      for (let i = 0; i < 8; i++) tick(s);
+      expect(s.phase).toBe(pos === 'CF' ? 'live' : 'done');
+      if (pos === 'CF') {
+        tick(s, { sendRunner: 'lead' });
+        expect(s.runners[0].to).toBe(2);
+      }
+    }
+  });
+});

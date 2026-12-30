@@ -76,8 +76,9 @@ export class TeamScreen implements Screen {
     private readonly onReady: (t: TeamIdentity) => void,
     startSkill: Skill = 'normal',
     private readonly onSkill: (s: Skill) => void = () => {},
-    /** Opens the batting order; the drafted order bats if it is never tapped. */
-    private readonly onOrder?: () => void
+    /** Opens the batting order; the suggested order bats if it is never tapped. */
+    private readonly onOrder?: () => void,
+    private readonly read?: (line: string) => void
   ) {
     this.skill = startSkill;
     this.choice = { ...start };
@@ -90,7 +91,7 @@ export class TeamScreen implements Screen {
     this.root = el('div', 'screen screen--team');
 
     const head = el('div', 'draft-head');
-    head.appendChild(el('h1', 'draft-head__title', 'NAME YOUR TEAM'));
+    head.appendChild(el('h1', 'draft-head__title', 'GAME SETUP'));
     this.nameEl = el('p', 'team-name');
     head.appendChild(this.nameEl);
 
@@ -113,7 +114,7 @@ export class TeamScreen implements Screen {
       logos.appendChild(b);
     });
 
-    // ★ HOW LONG, IN MINUTES RATHER THAN INNINGS. "Three innings" means nothing
+    // Show both the rule and the estimate. "Three innings" means nothing
     // to a six-year-old or to the adult deciding whether there is time before
     // dinner; "9 min" means something to both. The numbers are measured, not
     // guessed — see GAME_LENGTHS.
@@ -121,10 +122,10 @@ export class TeamScreen implements Screen {
     for (const choice of GAME_LENGTHS) {
       const b = button('', () => this.setInnings(choice.innings), 'length');
       b.dataset.innings = String(choice.innings);
-      b.setAttribute('aria-label', `${choice.label}, about ${choice.minutes} minutes`);
+      b.setAttribute('aria-label', `${choice.label}, ${choice.innings} innings, about ${choice.minutes} minutes`);
       b.append(
-        el('span', 'length__label', choice.label),
-        el('span', 'length__mins', `${choice.minutes} min`)
+        el('span', 'length__label', `${choice.innings} INNINGS`),
+        el('span', 'length__mins', `${choice.label} · ${choice.minutes} min`)
       );
       lengths.appendChild(b);
     }
@@ -171,18 +172,28 @@ export class TeamScreen implements Screen {
     // stay on glass, so PLAY BALL is always visible (round-2 re-audit).
     const scroll = el('div', 'screen-scroll');
     const guide = setupHelp([
-      ['Team name', 'Pick a jersey color and a logo to name your team.'],
-      ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
-      ['T-Ball', 'Slow pitches down the middle, lots of swing help and no steals by the other team.'],
+      ['T-Ball', 'Fastballs aimed at the middle. Get extra help aiming and timing swings. The other team won’t steal.'],
       ['Rookie', 'Face different pitches with some swing help. The other team still skips steals.'],
       ['Normal', 'Aim and time your own swing. Watch for runners stealing a base!'],
       ['All-Star', 'Face tougher hitters and pitches aimed at the edges of the strike zone.'],
       ['Game length', 'Each inning gives both teams a turn to bat. Minutes are an estimate.'],
-      ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to bat in draft order.'] as const] : []),
-    ]);
+      ['Team name', 'Pick a jersey color and a logo to name your team.'],
+      ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
+      ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to use the suggested order.'] as const] : []),
+    ], this.read);
     this.root.append(guide);
-    times.append(button('?  HELP', () => guide.showModal(), 'timechip'));
-    scroll.append(colours, logos, venues, skills, lengths, times);
+    const actions = el('div', 'team-actions');
+    const help = button('? HELP', () => guide.showModal(), 'btn--small btn--quiet');
+    const atEnd = () => scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
+    const more = button('MORE ↓', () => {
+      scroll.scrollTop = atEnd() ? 0 : scroll.scrollTop + scroll.clientHeight * 0.8;
+    }, 'btn--small btn--quiet');
+    more.setAttribute('aria-label', 'Show more settings or return to skill and innings');
+    scroll.addEventListener('scroll', () => {
+      more.textContent = atEnd() ? 'TOP ↑' : 'MORE ↓';
+    });
+    actions.append(help, button('⚾ PLAY BALL', () => this.onReady(this.choice), 'btn--hero'), more);
+    scroll.append(skills, lengths, colours, logos, times);
     if (this.onOrder) {
       const order = el('div', 'team-row team-row--order');
       const b = button('', () => this.onOrder?.(), 'timechip btn--order');
@@ -190,7 +201,8 @@ export class TeamScreen implements Screen {
       order.appendChild(b);
       scroll.appendChild(order);
     }
-    this.root.append(head, scroll, button('⚾  PLAY BALL', () => this.onReady(this.choice), 'btn--hero'));
+    scroll.appendChild(venues);
+    this.root.append(head, scroll, actions);
     this.paint();
     return this.root;
   }

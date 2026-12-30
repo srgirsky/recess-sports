@@ -17,6 +17,7 @@
 import type { Character } from '../../data/types';
 import type { LiveFrame } from '../sim/game';
 import { lineScoreHTML } from './lineScoreTable';
+import { finalHalf } from './playGuidance';
 import { portrait } from './portrait';
 
 /** BB2026's board names the next three hitters, faces first. */
@@ -73,7 +74,8 @@ export class InningBreak {
 
   /** Feed every painted frame; the board decides when it is a break. */
   update(frame: LiveFrame): void {
-    const breaking = frame.phase === 'between' && (frame.outs >= 3 || this.forceEvery);
+    const breaking = frame.phase === 'between' && (frame.outs >= 3 || this.forceEvery)
+      && !finalHalf(frame, this.regulation);
     if (!breaking) {
       this.root.classList.remove('is-open');
       document.body.classList.remove('inning-break');

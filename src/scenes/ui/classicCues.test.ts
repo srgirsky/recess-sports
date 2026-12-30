@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { ERRORS, LIVE } from '../../config';
+import { ROSTER, getCharacter } from '../../data/characters';
+import { openingOrder } from '../../systems/lineup';
+import { getFeatures } from '../../systems/mode';
+import { neverSwings } from '../../systems/quirks';
+import { batPrompt, pathPrompt, pitchPrompt, throwPrompt } from './classicCues';
+import { classicTips, traitTip } from './classicTips';
+
+const main = getFeatures('main');
+const kid = getFeatures('kid');
+const winnie = ROSTER.find(neverSwings)!;
+const regular = ROSTER.find(c => !c.quirk)!;
+
+describe('Classic action prompts', () => {
+  it('keeps a player’s own lineup intact when suggesting an automatic order', () => {
+    const ids = [winnie.id, ...ROSTER.filter(c => c !== winnie).slice(0, 8).map(c => c.id)];
+    const auto = openingOrder(ids, id => neverSwings(getCharacter(id)));
+    expect(auto.slice(0, 3)).not.toContain(winnie.id);
+    expect(new Set(auto)).toEqual(new Set(ids));
+    expect(ids[0]).toBe(winnie.id);
+  });
+
+  it('teaches waiting before cues for a regular swing and returns those cues for the next batter', () => {
+    for (const features of [kid, main]) {
+      const team = [regular, winnie];
+      const wait = classicTips('bat', features, team, winnie);
+      expect(wait[0]).toEqual(traitTip(winnie));
+      expect(wait[0][1]).toMatch(/four balls.*first/);
+      expect(wait.slice(1).map(([title]) => title).join(' ')).not.toMatch(/Swing|Power|Bunt/i);
+      expect(classicTips('bat', features, team, regular)[0][0]).toMatch(/Swing/);
+      expect(batPrompt(true, features.battingCursor, true)).toMatch(/4 BALLS.*1ST/);
+    }
+    expect(batPrompt(false, false, true)).toContain('LET IT GO');
+    expect(batPrompt(false, true, false)).toContain('AIM');
+    expect(batPrompt(false, false, false)).not.toContain('AIM');
+  });
+
+  it('explains every signature player and skips disabled controls', () => {
+    for (const player of ROSTER.filter(c => c.quirk || c.ability !== 'none')) {
+      expect(traitTip(player)?.[1].length).toBeGreaterThan(10);
+    }
+    expect(classicTips('bat', kid, []).flat().join(' ')).not.toMatch(/dot|juice|steal|bunt/i);
+    expect(classicTips('pitch', kid, []).flat().join(' ')).not.toMatch(/square|juice/i);
+    expect(classicTips('pitch', main, [])[0][1]).toMatch(/square.*again/);
+    expect(classicTips('field', main, [])[0][1]).toMatch(/hold a base.*green/);
+    expect(classicTips('run', main, [])[0][1]).toMatch(/first to cancel/);
+  });
+
+  it('keeps time visible during a lock explanation and never shows zero early', () => {
+    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE.*6s/);
+    expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*1s/);
+    expect(pitchPrompt(0)).toMatch(/1s/);
+  });
+
+  it('names the next leg and the bag that cancels the queued advance', () => {
+    expect(pathPrompt(1)).toMatch(/2ND.*TAP 1ST TO STOP/);
+    expect(pathPrompt(2)).toMatch(/3RD.*TAP 2ND TO STOP/);
+    expect(pathPrompt(3)).toMatch(/HOME.*TAP 3RD TO STOP/);
+    expect(pathPrompt(undefined)).not.toMatch(/GOING TO/);
+  });
+
+  it('warns before the wild-throw penalty, only if errors can happen', () => {
+    expect(LIVE.THROW_GREEN).toBeLessThan(LIVE.THROW_WARNING);
+    expect(LIVE.THROW_WARNING).toBeLessThan(ERRORS.OVERCHARGE_START);
+    expect(throwPrompt(LIVE.THROW_GREEN, true)).toContain('GREEN');
+    expect(throwPrompt(LIVE.THROW_WARNING, true)).toContain('RELEASE NOW');
+    expect(throwPrompt(ERRORS.OVERCHARGE_START, true)).toContain('TOO MUCH');
+    expect(throwPrompt(1, false)).toContain('GREEN');
+  });
+});

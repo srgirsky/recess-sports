@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { BAT, JUICE } from '../sim/params';
 import type { SimEvent } from '../sim/game';
 import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor } from './playCalloutModel';
 
@@ -96,5 +97,24 @@ describe('the verdict stays up long enough to read', () => {
     expect(callouts).not.toMatch(/setTimeout|performance\.now|Date\.now/);
     const view = readFileSync(join(here, '..', 'game', 'GameView.ts'), 'utf8');
     expect(view.match(/this\.callouts\.tick\(now\)/g)?.length).toBe(2);
+  });
+});
+
+describe('swing guidance uses the timing window of the actual pitch', () => {
+  it.each([-0.001, 0, 0.001, 0.05])('distinguishes an aim miss from a timing miss at %s seconds', error => {
+    const e = { t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec: error };
+    expect(playCalloutFor(event(e), 1)?.detail).toBe('CHECK AIM');
+    expect(playCalloutFor(event({ ...e, kind: 'foulTip' }), 1)?.detail).toBe('ON TIME');
+  });
+  it('uses the wider bunt window and the narrower power swing window', () => {
+    const miss = (timingErrorSec: number) => event({ t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec });
+    expect(playCalloutFor(miss(0.3), 1, BAT.BUNT_WINDOW_MULT)?.detail).toBe('CHECK AIM');
+    expect(playCalloutFor(miss(0.21), 1, JUICE.POWER_WINDOW_MULT)?.detail).toBe('LATE');
+  });
+  it('still gives early and late feedback outside the window', () => {
+    for (const timingErrorSec of [-0.3, 0.3]) {
+      const e = event({ t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec });
+      expect(playCalloutFor(e, 1)?.detail).toBe(timingErrorSec < 0 ? 'EARLY' : 'LATE');
+    }
   });
 });

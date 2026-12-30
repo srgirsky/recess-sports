@@ -1014,6 +1014,7 @@ describe('the auto lineup puts a kid where their story says', () => {
       const team = [...ids].sort(() => rnd() - 0.5).slice(0, 9);
       const base = autoAssign(team);
       const plan = storyLineup(base);
+      expect(plan.order.slice(0, 3)).not.toContain('cricket');
       expect(validateLineup(plan, team)).toBe(true);
       expect(plan.pitcherId).toBe(base.pitcherId);
       expect(plan.positions[plan.pitcherId]).toBe('P');
