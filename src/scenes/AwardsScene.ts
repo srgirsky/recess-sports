@@ -1,12 +1,14 @@
 // ---------------------------------------------------------------------------
 // End-of-week awards ceremony: a podium of the season's stat leaders (from
 // the ACCUMULATED week stats — not the exhibition MVP), spoken intros, cheer
-// poses, confetti, trophies into the sticker album. DONE closes the season.
+// poses, confetti, trophies into the sticker album. Keep the team for another week or retire.
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
-import { getSeason, clearSeason, wonPennant, wonChampionship } from '../systems/season';
+import { getSeason, saveSeason, clearSeason, wonPennant, wonChampionship } from '../systems/season';
+import { nextWeek, leagueProgress } from '../systems/leagueProgress';
+import { row } from '../ui/layout';
 import { computeAwards } from '../systems/awards';
 import { statLine } from '../systems/stats';
 import { recordTrophy } from '../systems/album';
@@ -93,23 +95,36 @@ export class AwardsScene extends Phaser.Scene {
           color: '#3a4654',
         })
         .setOrigin(0.5);
-      recordTrophy(d.id);
+
       this.time.delayedCall(900 + i * 1400, () => {
         audio.say(`${char.name}!`, kidVoice(char), 'queue');
       });
     });
 
-    makeButton(this, {
-      x: GAME_WIDTH / 2,
-      y: GAME_HEIGHT - 70,
-      label: 'DONE',
-      icon: '✅',
-      width: 260,
-      height: 82,
-      onClick: () => {
+    const league = leagueProgress(season);
+    heading(this, GAME_WIDTH / 2, 129, league.status, 28, '#fff4de', { maxW: 860, minFontSize: 18 });
+    // Credit only on exit. Re-opening the podium must never double trophies.
+    let finished = false;
+    const finish = (advance: boolean) => {
+      if (finished) return;
+      finished = true;
+      for (const winner of winners) recordTrophy(winner.id);
+      if (advance) {
+        saveSeason(nextWeek(season, Math.random));
+        this.scene.start('Season');
+      } else {
         clearSeason();
         this.scene.start('Schoolyard', { straightToDraft: false });
-      },
+      }
+    };
+    const retire = makeButton(this, {
+      x: 0, y: 0, label: 'END SEASON', width: 245, height: 60,
+      color: COLORS.cream, onClick: () => finish(false),
     });
+    const advance = makeButton(this, {
+      x: 0, y: 0, label: 'NEXT WEEK', icon: '⚾', width: 325, height: 78,
+      onClick: () => finish(true),
+    });
+    row([retire, advance], { centerX: GAME_WIDTH / 2, y: GAME_HEIGHT - 70, gap: 34 });
   }
 }

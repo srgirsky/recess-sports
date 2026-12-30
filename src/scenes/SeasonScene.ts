@@ -10,10 +10,11 @@
 
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
-import { getSeason, isWeekOver, wins, teamForDay, FRIDAY, WEEKDAYS, type SeasonState } from '../systems/season';
+import { getSeason, isWeekOver, wins, FRIDAY, WEEKDAYS, type SeasonState } from '../systems/season';
 import { sitsOnFriday } from '../systems/quirks';
-import { ROSTER, getCharacter } from '../data/characters';
-import { standings, finalOpponent, finalPending, YOU, type StandingsRow } from '../systems/league';
+import { getCharacter } from '../data/characters';
+import { leagueMatchup, leagueProgress } from '../systems/leagueProgress';
+import { finalOpponent, finalPending, YOU, type StandingsRow } from '../systems/league';
 import { TEAM_LOGOS, teamName } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { clearTeamVariant } from '../art/textureFactory';
@@ -47,16 +48,17 @@ export class SeasonScene extends Phaser.Scene {
     bg.lineStyle(10, 0x8a6a48, 1);
     bg.strokeRect(5, 5, GAME_WIDTH - 10, GAME_HEIGHT - 10);
 
+    const league = leagueProgress(season);
     // maxW: the team name is unbounded. "THE PURPLE ALL-STARS" is the longest
     // of the 56 colour x logo combinations and already reaches 883 of 960.
-    ribbon(this, GAME_WIDTH / 2, 54, `🏆 RECESS WEEK — ${teamName(season.identity)}`, {
+    ribbon(this, GAME_WIDTH / 2, 54, `🏆 ${teamName(season.identity)}`, {
       maxW: 880,
       minFontSize: 26,
     });
     const w = wins(season);
     const l = season.results.filter((r) => r === 'L').length;
     const t = season.results.filter((r) => r === 'T').length;
-    heading(this, GAME_WIDTH / 2, 116, `${w} W  ·  ${l} L${t ? `  ·  ${t} T` : ''}`, 30, '#fff4de');
+    heading(this, GAME_WIDTH / 2, 111, `${league.label}   |   ${w} W  ·  ${l} L${t ? `  ·  ${t} T` : ''}`, 23, '#fff4de', { maxW: 870, minFontSize: 16 });
 
     // The five weekdays.
     WEEKDAYS.forEach((day, i) => {
@@ -83,7 +85,7 @@ export class SeasonScene extends Phaser.Scene {
       if (away) {
         slot.add(
           this.add
-            .text(0, 112, `🕯️ no ${away.name.split(' ')[0]}`, { fontFamily: FONT, fontSize: '16px', color: '#ffce3a', fontStyle: 'bold' })
+            .text(0, 91, `🕯️ no ${away.name.split(' ')[0]}`, { fontFamily: FONT, fontSize: '16px', color: '#ffce3a', fontStyle: 'bold' })
             .setOrigin(0.5)
         );
       }
@@ -107,7 +109,7 @@ export class SeasonScene extends Phaser.Scene {
       enterFrom(this, slot, { dy: 26, delay: i * 90 });
     });
 
-    this.drawTable(season);
+    this.drawTable(season, league);
 
     // The week's stat board, once there is a stat to show.
     if (season.results.length > 0) {
@@ -131,7 +133,7 @@ export class SeasonScene extends Phaser.Scene {
         icon: '🏆',
         width: 360,
         height: 92,
-        onClick: () => this.playFinal(),
+        onClick: () => this.nextGame(season),
       });
       audio.say('You made the championship! Saturday, winner takes all!', commentatorProfile('A'), 'queue');
     } else if (isWeekOver(season)) {
@@ -173,8 +175,7 @@ export class SeasonScene extends Phaser.Scene {
    * player's row in gold. The header says what the table is FOR this week —
    * the top-two cut, Saturday's matchup, or how Saturday went.
    */
-  private drawTable(season: SeasonState): void {
-    const rows = standings(season);
+  private drawTable(season: SeasonState, { table: rows, status }: ReturnType<typeof leagueProgress>): void {
     const opp = finalOpponent(season);
     const name = (team: number) => teamName(team === YOU ? season.identity : season.rivals[team]);
     const f = season.final;
@@ -188,7 +189,7 @@ export class SeasonScene extends Phaser.Scene {
         ? `🏆 SATURDAY: YOU vs ${name(opp)}`
         : isWeekOver(season)
           ? 'SO CLOSE! TOP 2 PLAY THE FINAL'
-          : '📋 THE LEAGUE — TOP 2 PLAY SATURDAY';
+          : `TOP 2 PLAY SATURDAY  ·  ${status}`;
     heading(this, GAME_WIDTH / 2, 372, header, 22, '#ffce3a', { maxW: 880, minFontSize: 15 });
 
     const colX = [GAME_WIDTH / 2 - 222, GAME_WIDTH / 2 + 222];
@@ -220,34 +221,15 @@ export class SeasonScene extends Phaser.Scene {
     if (n.width > lane) n.setScale(lane / n.width);
   }
 
-  private playFinal(): void {
-    const season = getSeason();
-    const opp = season ? finalOpponent(season) : null;
-    if (!season || opp === null) return;
-    audio.pop();
-    this.scene.start('Lineup', {
-      playerTeam: season.playerTeam,
-      aiTeam: season.rivalTeams[opp],
-      seasonGame: true,
-      seasonFinal: true,
-    });
-  }
-
   private nextGame(season: SeasonState): void {
+    const game = leagueMatchup(season);
+    if (!game) return;
     audio.pop();
-    // Whoever does not play on this day is not there; a kid from the block
-    // fills in for each of them, on both sides.
-    // Weakest arm first: the best arm available is simply not there, and
-    // whoever turns up in his place is not another one.
-    const bench = [...ROSTER].sort((a, b) => a.stats.pitching - b.stats.pitching).map((c) => c.id);
-    const sits = (id: string) => sitsOnFriday(getCharacter(id));
-    const rival = season.rivalTeams[season.gameIndex];
-    const mine = teamForDay(season.playerTeam, rival, season.gameIndex, bench, sits);
-    const theirs = teamForDay(rival, mine.team, season.gameIndex, bench, sits);
     this.scene.start('Lineup', {
-      playerTeam: mine.team,
-      aiTeam: theirs.team,
+      playerTeam: game.away,
+      aiTeam: game.home,
       seasonGame: true,
+      seasonFinal: game.final,
     });
   }
 }

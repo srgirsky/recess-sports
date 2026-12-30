@@ -1558,6 +1558,7 @@ button.clubhouse-sticker {
   padding-block: var(--s4);
 }
 .season-board {
+  box-sizing: border-box;
   display: grid;
   justify-items: center;
   gap: var(--s4);
@@ -1568,6 +1569,28 @@ button.clubhouse-sticker {
   background: #2c4b3c;
   box-shadow: var(--shadow-soft);
 }
+.league-status, .season-head {
+  text-align: center;
+}
+.league-status {
+  color: var(--gold);
+  font-size: 0.8rem;
+}
+.league-table {
+  margin: 0;
+  inline-size: min(100%, 29rem);
+  box-sizing: border-box;
+  padding-inline-start: 1.8rem;
+  font-size: 0.84rem;
+  color: var(--cream);
+  font-weight: 600;
+}
+.league-table li {
+  padding: var(--s1);
+  border-bottom: 1px solid rgb(255 244 222 / 0.25);
+}
+.league-table strong { float: right; }
+.league-table .is-mine { color: var(--gold); }
 .season-head {
   display: grid;
   justify-items: center;
