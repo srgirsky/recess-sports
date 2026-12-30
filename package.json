@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "audit:layout": "node scripts/layout-audit.mjs",
+    "audit:controls": "node scripts/audit-controls.mjs",
     "audit:v2-layout": "node --disable-warning=ExperimentalWarning --import ./scripts/v2/ts-resolve.mjs scripts/v2/ui-audit.mjs",
     "smoke:presentation": "node scripts/v2/presentation-smoke.mjs",
     "sync:decoders": "node scripts/v2/sync-decoders.mjs",

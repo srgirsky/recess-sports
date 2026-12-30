@@ -2583,7 +2583,7 @@ export class GameScene extends Phaser.Scene {
     });
     container.setDepth(94);
     this.pinUI(container);
-    container.setInteractive(new Phaser.Geom.Rectangle(-90, -18, 180, 36), Phaser.Geom.Rectangle.Contains);
+    hitFromBox(container);
     container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
       e.stopPropagation();
       this.showReliefPicker();
@@ -2738,7 +2738,7 @@ export class GameScene extends Phaser.Scene {
       if (d.armed) {
         this.tweens.add({ targets: container, scale: 1.06, duration: 340, yoyo: true, repeat: -1 });
       } else {
-        container.setInteractive(new Phaser.Geom.Rectangle(-80, -17, 160, 34), Phaser.Geom.Rectangle.Contains);
+        hitFromBox(container);
         container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
           e.stopPropagation();
           if (!canSpend(this.deviceSeat().juice, d.kind)) return;
@@ -2772,8 +2772,9 @@ export class GameScene extends Phaser.Scene {
     container.setDepth(94);
     this.pinUI(container);
     if (!this.armedPower) {
-      container.setInteractive(new Phaser.Geom.Rectangle(-90, -18, 180, 36), Phaser.Geom.Rectangle.Contains);
-      container.on('pointerdown', () => {
+      hitFromBox(container);
+      container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+        e.stopPropagation();
         if (this.armedPower || !canSpend(this.deviceSeat().juice, 'powerSwing')) return;
         this.deviceSeat().juice = spend(this.deviceSeat().juice, 'powerSwing');
         this.armedPower = true;
@@ -2812,8 +2813,9 @@ export class GameScene extends Phaser.Scene {
       );
       container.setDepth(93).setAlpha(0.92);
       this.pinUI(container);
-      container.setInteractive(new Phaser.Geom.Rectangle(-70, -17, 140, 34), Phaser.Geom.Rectangle.Contains);
-      container.on('pointerdown', () => {
+      hitFromBox(container);
+      container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+        e.stopPropagation();
         this.armedSteal = fromBase;
         audio.pop();
         // Highlight the armed chip; dim any other.
