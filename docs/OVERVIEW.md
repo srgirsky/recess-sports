@@ -1434,6 +1434,8 @@ below the fold.
 
 ### PR 21 — the draft: v2 can finally cast a vote
 
+Classic hover shows the kid’s name, strongest rating out of ten and a matching bar. Ties use card order. Tap to compare all five named ratings. The 3D preview keeps skill names visible on compact screens. Both scouting views leave the decorative emoji off the name.
+
 The root brief's first paragraph says the game is a **voting machine** — every
 draft pick is tallied, and pick rates reveal which kids become toys and shows.
 v2 played beautifully and had shipped the demo without the product: there was no

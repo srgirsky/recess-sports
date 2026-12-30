@@ -393,7 +393,7 @@ export class DraftScreen implements Screen {
     // with the bench labels (2026-09-29 review).
     identity.appendChild(ribbon);
     identity.append(
-      el('h2', 'draft-preview__name', `${c.emoji ?? '⭐'} ${c.name}`),
+      el('h2', 'draft-preview__name', c.name),
       el('p', 'draft-preview__tagline', c.tagline)
     );
     // The kid's story, named (`GameSpec.stories`): the same words the classic

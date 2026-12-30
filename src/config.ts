@@ -538,8 +538,8 @@ export const DRAFT = {
   CARD_H: 250,
   CARD_Y: 502, // card center y
   DOT_R: 6, // skill-rating dot radius
-  DOT_PITCH: 22, // spacing between dots in a row
-  DOT_ROW: 26, // vertical pitch between rating rows
+  DOT_PITCH: 20, // spacing between dots in a row
+  DOT_ROW: 23, // vertical pitch between rating rows
 };
 
 /** How long a runner takes to jog ONE base (ms). Post-hit pacing derives from this. */
