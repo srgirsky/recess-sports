@@ -2114,20 +2114,13 @@ test.
 
 ### 2026 parity pass — Recess Week crosses the front door
 
-The v2 title now starts or resumes the same `recess_season` week that classic
-owns: one draft, five weekday rivals, persistent W/L/T, accumulated kid stats,
-a three-win pennant and Friday awards. A new week passes through the ordinary
-draft, batting-order and team setup once. Each scheduled game then returns to
-the chalkboard, lets the player adjust that game's order, and runs through the
-same live v2 sim rather than a season-specific game implementation.
-
-The sim already returns folded `KidStats`, while the shared season reducer owns
-`StatEvent[]`. `seasonModel.statEventsFromLines` is the explicit tested adapter:
-folding its output reproduces the result lines exactly, so v2 does not create a
-second stats merge. Completing a game saves the shared state and album progress;
-finishing Friday computes the existing shared awards, records each trophy, and
-clears the week. A week begun in one renderer can therefore be resumed in the
-other without a migration or duplicate storage key.
+The v2 title starts or resumes the same `recess_season` save as Classic.
+The 3D app loads the league board on demand so the standings and championship
+cost nothing on the pickup path. The sim returns folded `KidStats`, while the
+shared season reducer accepts `StatEvent[]`. The tested adapter
+`seasonModel.statEventsFromLines` reconstructs those events so the same
+reducer handles a game in either version. See **Recess Week & the sticker album**
+for the current season rules.
 
 ### 2026 parity pass — the pickup bench becomes a place
 
@@ -2426,7 +2419,24 @@ No image files. `art/CharacterArt.ts` hand-draws each kid as a **hybrid toy-bran
 
 ### Recess Week & the sticker album
 
-The session structure that makes kids come back: **🏆 RECESS WEEK** (`systems/season.ts`) is a 5-game season — draft ONCE on Monday, keep the team all week, face a preset rival each day (the Purple Tigers, the Orange Flames…), and watch the chalkboard standings fill with big chalk W/L marks (`SeasonScene`). Per-kid stats accumulate across the week (`systems/stats.ts` — the scene emits plain stat events at its settle seams), and Friday ends in an **awards ceremony** (`AwardsScene`): Week MVP, Homer King, and K Machine on podium cards with their real stat lines, computed from the accumulated record (`systems/awards.ts`), plus the pennant if you took 3 of 5. Every game also feeds the **📔 sticker album** (`systems/album.ts` / `AlbumScene`): drafted kids earn their sticker, wins foil it, trophies stack — a second, richer voting-machine signal on top of pick rates. Seasons resume mid-week automatically (versioned localStorage).
+**🏆 SEASON** opens the same league in Classic and 3D. Draft nine once.
+Each week has five weekday games, a six-team standings table and a Saturday
+final for the top two. Three weekday wins earn a pennant. The final counts
+toward individual awards and stays separate from the weekday standings.
+
+**Playground → City → All-Star.** Winning or tying the final moves your team
+up a league. Last place moves down one. The ladder stops at either end.
+City and All-Star rivals choose their nine from progressively larger pools
+using the standings' strength ratings. The player's difficulty setting stays put.
+
+**Next Week** keeps your team, saves your league and title count, and starts
+a new schedule with fresh stats. **End Season** retires the team so the next
+visit starts a new draft. Both buttons award the week's individual trophies.
+The sticker album keeps those trophies, draft stickers and win foils.
+The existing `recess_season` key holds the optional career record.
+Saves without it start at Playground week one with all games and stats intact.
+`systems/leagueProgress.ts` supplies both games with the same progression,
+matchup and Friday substitutes.
 
 - **📼 Instant replay (CLASSIC)**: highlight-worthy live plays — a catch off a dive, a double play, a ball off the wall — re-run themselves in letterboxed slow motion before the game moves on (tap to skip). Implemented as position-snapshot playback through the ordinary live-play renderer (`systems/replay.ts`), never re-simulation.
 
@@ -3554,12 +3564,9 @@ If you finish in the top two after Friday, Saturday's CHAMPIONSHIP is against
 the other top-two team. The Awards ribbon then crowns champions, co-champions
 or the pennant.
 
-The design constraint was that `recess_season` is shared with v2, which knows
-nothing of leagues and can advance the same week. So nothing about the league is
-stored. Rival-vs-rival games are derived from the saved rosters through a hashed
-seed: the same week always produces the same table, including a week v2 played.
-Only the final's result is saved, in an optional field outside the five weekday
-`results` that v2 reads.
+Both games derive rival results from the saved rosters through a hashed
+seed. The same week always produces the same table. The championship result
+lives in an optional field outside the five weekday `results`.
 
 The league table exposed two older bugs. With five rival presets, a player whose
 colour matched one faced the same team twice in a week. A sixth preset (the Teal

@@ -147,6 +147,14 @@ describe('the shared league ladder', () => {
       for (const rival of s.rivalTeams) expect(new Set([...s.playerTeam, ...rival]).size).toBe(18);
     }
   });
+  it('sends Friday substitutes back to the bench for the Saturday final', () => {
+    const s = week(['W', 'W', 'W', 'W']);
+    const friday = leagueMatchup(s)!;
+    const absent = ROSTER.find((kid) => kid.quirk === 'the_loop')!.id;
+    expect([...friday.away, ...friday.home]).not.toContain(absent);
+    expect(new Set([...friday.away, ...friday.home]).size).toBe(18);
+    expect(leagueMatchup(recordSeasonGame(s, 'W', []))?.away).toEqual(s.playerTeam);
+  });
   it('only a title promotes and only last place drops, with a floor', () => {
     const city = nextWeek(title(week([])), seededRng(3));
     expect(leagueProgress(title(city, 'L')).next.tier).toBe(1);

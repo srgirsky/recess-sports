@@ -661,7 +661,7 @@ export class SchoolyardScene extends Phaser.Scene {
 
     // 🏆 RECESS WEEK: the 5-game season (resumes mid-week automatically) and
     // 📔 the sticker album.
-    const week = pill(this, GAME_WIDTH / 2, TITLE.ENTRY_Y, '🏆 WEEK', { fill: COLORS.gold, fontSize: 20, minW: 130 });
+    const week = pill(this, GAME_WIDTH / 2, TITLE.ENTRY_Y, '🏆 SEASON', { fill: COLORS.gold, fontSize: 17, minW: 130, maxW: 130 });
     week.container.setDepth(5);
     hitFromBox(week.container);
     week.container.on('pointerdown', () => {

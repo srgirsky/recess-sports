@@ -64,13 +64,13 @@ import { StrategyScreen } from './ui/screens/StrategyScreen';
 import {
   clearSeason,
   getSeason,
-  isWeekOver,
+  recordFinal,
   newSeason,
   recordSeasonGame,
   saveSeason,
   type SeasonState,
 } from '../systems/season';
-import { SeasonScreen } from './ui/screens/SeasonScreen';
+import type { leagueMatchup } from '../systems/leagueProgress';
 import { statEventsFromLines } from './ui/seasonModel';
 import { CustomPlayerScreen } from './ui/screens/CustomPlayerScreen';
 import {
@@ -100,7 +100,7 @@ export class App {
   /** The draft/setup is creating a new week rather than an exhibition. */
   private seasonDraft = false;
   /** The game currently under the canvas belongs to this week. */
-  private seasonGame = false;
+  private seasonGame: ReturnType<typeof leagueMatchup> = null;
   private season: SeasonState | null = null;
   /**
    * The player's colours. Read from `recess_team` — the SAME key v1 writes, so
@@ -228,7 +228,7 @@ export class App {
     this.leaveOnline();
     this.rosters = null;
     this.seasonDraft = false;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.season = null;
     this.activeMode = 'pickup';
     this.game.setControlMode('both');
@@ -264,17 +264,33 @@ export class App {
   }
 
   /** The five-day schedule, resumed from the shared `recess_season` key. */
-  private showSeason(season: SeasonState): void {
+  private async showSeason(season: SeasonState): Promise<void> {
+    // Load the standings and championship only when a player opens the league.
+    this.router.show(new NoticeScreen('🏆', 'SEASON'));
+    const league = await import('./ui/screens/SeasonScreen').catch(() => null);
+    if (!league) {
+      this.router.show(new NoticeScreen('🏆', 'TRY AGAIN', 'YOUR WEEK IS SAVED', {
+        label: 'HOME', onTap: () => this.showTitle(),
+      }));
+      return;
+    }
+    const { SeasonScreen, leagueMatchup, nextWeek } = league;
     this.game.setScreenCue('DEEP');
     this.season = season;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.identity = season.identity;
     this.router.show(
       new SeasonScreen(
         season,
-        () => this.startSeasonGame(season),
-        (awardIds) => {
+        () => this.startSeasonGame(season, leagueMatchup(season)),
+        (awardIds, advance) => {
           for (const id of awardIds) recordTrophy(id);
+          if (advance) {
+            const week = nextWeek(season, makeRng(`league-${this.seedBase()}-${season.career?.week ?? 1}`));
+            saveSeason(week);
+            this.showSeason(week);
+            return;
+          }
           clearSeason();
           this.showTitle();
         },
@@ -283,16 +299,16 @@ export class App {
     );
   }
 
-  private startSeasonGame(season: SeasonState): void {
-    if (isWeekOver(season)) return;
+  private startSeasonGame(season: SeasonState, game: ReturnType<typeof leagueMatchup>): void {
+    if (this.seasonGame || !game) return;
     this.season = season;
-    this.seasonGame = true;
+    this.seasonGame = game;
     this.activeMode = 'season';
     this.game.setControlMode('both');
     this.identity = season.identity;
     this.rosters = {
-      away: [...season.playerTeam],
-      home: [...season.rivalTeams[season.gameIndex]],
+      away: [...game.away],
+      home: [...game.home],
     };
     void this.playBall();
   }
@@ -343,7 +359,7 @@ export class App {
     if (mode === 'online') return this.showLobby();
     this.activeMode = mode;
     this.seasonDraft = false;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.season = null;
     const option = EXTRA_MODES.find((entry) => entry.id === mode)!;
     this.game.setControlMode(option.controls);
@@ -481,7 +497,7 @@ export class App {
 
   private rival(): TeamIdentity {
     if (this.seasonGame && this.season) {
-      return this.season.rivals[this.season.gameIndex] ?? pickRival(this.identity, this.gameNo);
+      return this.season.rivals[this.seasonGame.opponent];
     }
     return pickRival(this.identity, this.gameNo);
   }
@@ -558,14 +574,15 @@ export class App {
     }
     let completedWeek: SeasonState | null = null;
     if (this.activeMode === 'season' && this.seasonGame && this.season) {
-      completedWeek = recordSeasonGame(
-        this.season,
-        model.verdict === 'win' ? 'W' : model.verdict === 'loss' ? 'L' : 'T',
-        statEventsFromLines(result.lines)
-      );
+      const game = this.seasonGame;
+      const verdict = model.verdict === 'win' ? 'W' : model.verdict === 'loss' ? 'L' : 'T';
+      const events = statEventsFromLines(result.lines);
+      completedWeek = game.final
+        ? recordFinal(this.season, game.opponent, verdict, events)
+        : recordSeasonGame(this.season, verdict, events);
       saveSeason(completedWeek);
       this.season = completedWeek;
-      this.seasonGame = false;
+      this.seasonGame = null;
     }
     if (this.activeMode === 'online') {
       this.showOnlineResult(model);
