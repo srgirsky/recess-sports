@@ -43,7 +43,7 @@ const GENERIC: Record<ChatterMoment, string[]> = {
 };
 
 export class Chatter {
-  private lastLine = '';
+  private recent: string[] = [];
   private lastAt = -Infinity;
 
   constructor(private rng: () => number = Math.random) {}
@@ -56,11 +56,13 @@ export class Chatter {
     if (now - this.lastAt < VOICE.CHATTER.COOLDOWN_MS) return null;
     if (this.rng() >= VOICE.CHATTER.CHANCE) return null;
     const pool = [...(kid.chatterLines ?? []), ...GENERIC[moment]];
-    let text = pool[Math.floor(this.rng() * pool.length) % pool.length];
-    if (text === this.lastLine && pool.length > 1) {
-      text = pool[(pool.indexOf(text) + 1) % pool.length];
-    }
-    this.lastLine = text;
+    // Kids share generic lines. Remember the words across speakers, even
+    // when a different kid's signature line comes between two fielding calls.
+    const fresh = pool.filter((line) => !this.recent.includes(line));
+    const choices = fresh.length ? fresh : pool;
+    const text = choices[Math.floor(this.rng() * choices.length) % choices.length];
+    this.recent.push(text);
+    if (this.recent.length > VOICE.CHATTER.MEMORY) this.recent.shift();
     this.lastAt = now;
     return { text, profile: kidVoice(kid) };
   }

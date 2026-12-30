@@ -325,7 +325,13 @@ function speakNow(text: string, profile: VoiceProfile): void {
 }
 
 /** Old single-voice feel for bare say(text) call sites. */
-const DEFAULT_PROFILE: VoiceProfile = { pitch: 1.2, rate: 1.02, voiceIdx: 0 };
+const DEFAULT_PROFILE: VoiceProfile = { pitch: 1.05, rate: 1.02, voiceIdx: 0 };
+
+/** Some browsers expose the API but have no installed voices. Recheck on
+ * each request because the inventory can arrive after the first gesture. */
+export function hasSpeechVoice(): boolean {
+  return typeof window !== 'undefined' && enVoices().mixed.length > 0;
+}
 
 /** Speak a short kid-friendly callout. No-ops when muted / unsupported. */
 export function say(text: string, profile: VoiceProfile = DEFAULT_PROFILE, mode: SayMode = 'queue'): void {

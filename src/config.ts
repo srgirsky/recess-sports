@@ -562,8 +562,8 @@ export const VOICE = {
   /** The two kid commentators (a milk crate behind the backstop). Pip stays
    *  un-gendered (voiceIdx 0 on the mixed list = the best child voice). */
   COMMENTATORS: {
-    A: { pitch: 1.35, rate: 1.08, voiceIdx: 0 }, // Pip — hyped little kid
-    B: { pitch: 1.05, rate: 0.92, voiceIdx: 1, voiceGender: 'boy' as const }, // Rocco — deadpan older kid
+    A: { pitch: 1.1, rate: 1.04, voiceIdx: 0 }, // Pip — hyped little kid
+    B: { pitch: 0.98, rate: 0.97, voiceIdx: 1, voiceGender: 'boy' as const }, // Rocco — deadpan older kid
   },
   /** Chance a big call (priority 2) becomes a two-line A/B exchange. */
   EXCHANGE_CHANCE: 0.45,
@@ -597,20 +597,20 @@ export const VOICE = {
     },
   },
   /** Per-utterance humanizing jitter (±), applied in audio.ts speakNow. */
-  JITTER: { PITCH: 0.05, RATE: 0.04 },
+  JITTER: { PITCH: 0.015, RATE: 0.02 },
   /** Derived per-character voices: hash(id) picks within these ranges. */
   KID: {
-    PITCH_MIN: 1.05,
-    PITCH_MAX: 1.45,
-    RATE_MIN: 0.9,
-    RATE_MAX: 1.12,
+    PITCH_MIN: 0.98,
+    PITCH_MAX: 1.18,
+    RATE_MIN: 0.95,
+    RATE_MAX: 1.08,
     /** Gender pitch bands (inside PITCH_MIN..MAX): the hash roll lands in the
      *  kid's band and the expression nudge clamps to it. Bands overlap so it
      *  never sounds cartoonishly binary — and they carry the differentiation
      *  when a browser has no gender-marked voices (empty gendered sublist). */
     GENDER_PITCH: {
-      boy: { MIN: 1.05, MAX: 1.28 },
-      girl: { MIN: 1.2, MAX: 1.45 },
+      boy: { MIN: 0.98, MAX: 1.1 },
+      girl: { MIN: 1.05, MAX: 1.18 },
     },
     /** Expression nudges (added after the hash roll, then clamped to the ranges). */
     NUDGE: {
@@ -630,7 +630,7 @@ export const VOICE = {
   /** Speech queue: pending cap + watchdog duration estimate (onend is flaky). */
   QUEUE: { MAX_PENDING: 2, EST_BASE_MS: 450, EST_MS_PER_CHAR: 65 },
   /** Field chatter cadence (systems/chatter.ts). */
-  CHATTER: { COOLDOWN_MS: 8000, CHANCE: 0.55 },
+  CHATTER: { COOLDOWN_MS: 8000, CHANCE: 0.55, MEMORY: 5 },
   /** Utterance volume (0-1). */
   VOLUME: 1,
 };
