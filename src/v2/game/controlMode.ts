@@ -61,9 +61,11 @@ export function controlHint(
    * fielder's one tap is the throw down, and the plate camera cannot see the
    * runner break, so the hint says who is going.
    */
-  stealing: string | false = false
+  stealing: string | false = false,
+  throwQueued = false
 ): string {
   const controls = controlsAt(mode, half);
+  if (phase === 'pitch' && controls.field && stealing && throwQueued) return '✅ THROW READY!';
   if (mode === 'versus') {
     const bat = `P${playerOf(half, 'bat')}`;
     const field = `P${playerOf(half, 'field')}`;
