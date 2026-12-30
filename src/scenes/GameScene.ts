@@ -108,7 +108,7 @@ import {
   type HalfInningState,
   type RunnerMove,
 } from '../systems/inning';
-import { rollSteal, cpuWantsSteal, rollPickoff, applyPickoff, stealReactBonus, canStealFrom } from '../systems/steal';
+import { rollSteal, cpuWantsSteal, rollPickoff, applyPickoff, stealReactBonus, stealReactionMs, canStealFrom } from '../systems/steal';
 import {
   alwaysBunts,
   batterInMoment,
@@ -665,6 +665,10 @@ export class GameScene extends Phaser.Scene {
   private stealChips: Phaser.GameObjects.Container[] = [];
   /** Main mode: a CPU runner is stealing on the current pitch. */
   private cpuStealFrom?: 1 | 2;
+  private stealCue?: ReturnType<typeof pill>;
+  private stealTap?: () => void;
+  private stealQueued = false;
+  private stealTimeout?: Phaser.Time.TimerEvent;
   /** The CPU runner's steal decision for the pitch being picked, made when
    *  the pitch menu opens so a pickoff can catch them leaning. undefined =
    *  not decided yet (resolvePlayerPitchPlan rolls it then). */
@@ -1789,6 +1793,7 @@ export class GameScene extends Phaser.Scene {
    * human the timers serve. Pure hardening; no solo behavior change.
    */
   private enterHalf(): void {
+    this.clearStealCue();
     this.clearRestingBall();
     this.defAlign = 'normal'; // the positioning pad resets every half
     this.stealIntent = undefined;
@@ -3289,6 +3294,20 @@ export class GameScene extends Phaser.Scene {
     const img = token.getAt(1) as Phaser.GameObjects.Image;
     const cycle = runCycle(this, img, token.getData('id') as string);
     img.setFlipX(to.x < token.x);
+    // Replay the catcher's throw on the same clock as the runner. A close
+    // play reads correctly whether the throw wins or arrives just late.
+    const { DASH_MS, THROW_MS, TAG_MARGIN_MS } = STEAL_REACT;
+    const home = project(basePos(4));
+    const ball = this.add.circle(home.x, home.y - 8, 6, COLORS.white)
+      .setStrokeStyle(2, COLORS.ink).setDepth(token.depth + 1);
+    this.tweens.add({
+      targets: ball,
+      x: to.x,
+      y: to.y - 6,
+      delay: DASH_MS - THROW_MS + (safe ? TAG_MARGIN_MS : -TAG_MARGIN_MS),
+      duration: THROW_MS,
+      onComplete: () => ball.destroy(),
+    });
     // BB2001-style motion streak: fading dots along the whole dash path make
     // the race readable at a glance (rng-free — circles + tweens only).
     const T = FX.STEAL_TRAIL;
@@ -3310,8 +3329,8 @@ export class GameScene extends Phaser.Scene {
       targets: token,
       x: to.x,
       y: to.y - 6,
-      duration: 380,
-      ease: 'Sine.in',
+      duration: DASH_MS,
+      ease: 'Sine.inOut',
       onComplete: () => {
         trail.remove();
         cycle.stop(true);
@@ -4359,8 +4378,13 @@ export class GameScene extends Phaser.Scene {
     // a CPU swing right after simply cancels the dodge via swingBatter).
     this.scheduleDodge(plan, () => true);
     if (this.cpuStealFrom !== undefined) {
-      // World bases are hidden under the rig — flag it by the mini-diamond.
-      this.pinUI(floatingText(this, HUD.STEAL.X, HUD.STEAL.GOING_Y, 'RUNNER GOING!', COLORS.red, 26));
+      // A tap after release stays armed if this pitch allows a steal.
+      const cue = this.showStealCue();
+      this.stealTap = () => {
+        this.stealQueued = true;
+        this.stealTap = undefined;
+        cue.setText('✓ THROW READY!', BALL_GREEN);
+      };
     }
     const start = this.rig.releasePoint;
     const end = plateToScreen(plan.actual);
@@ -4434,6 +4458,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private settleCpuPitch(plan: CpuPitchPlan): void {
+    const queued = this.stealQueued;
+    this.clearStealCue();
     // Net: the REMOTE human batter decides, not the CPU-plan placeholder.
     if (this.seatIsRemote(this.battingSeat())) {
       this.settleNetSwing(plan);
@@ -4443,15 +4469,15 @@ export class GameScene extends Phaser.Scene {
       if (this.lastPlateBall) this.showRestingBall(this.lastPlateBall.x, this.lastPlateBall.y);
       if (plan.isBall) {
         if (this.hitByPitch(this.cpuBatter)) {
-          this.resolveCpuStealThen({ kind: 'ball', bases: 0, description: 'Hit by the pitch! Free base!' });
+          this.resolveCpuStealThen({ kind: 'ball', bases: 0, description: 'Hit by the pitch! Free base!' }, queued);
           return;
         }
         this.scoreboard.umpCall('BALL!', BALL_GREEN);
-        this.resolveCpuStealThen({ kind: 'ball', bases: 0, description: 'Ball!' });
+        this.resolveCpuStealThen({ kind: 'ball', bases: 0, description: 'Ball!' }, queued);
       } else {
         this.scoreboard.umpCall('STRIKE!', COLORS.gold);
         audio.whiff();
-        this.resolveCpuStealThen({ kind: 'strike', bases: 0, description: 'Strike! Looking!' });
+        this.resolveCpuStealThen({ kind: 'strike', bases: 0, description: 'Strike! Looking!' }, queued);
       }
       return;
     }
@@ -4475,7 +4501,7 @@ export class GameScene extends Phaser.Scene {
     if (outcome.kind !== 'inPlay') {
       if (outcome.kind === 'strike') audio.whiff();
       else audio.crack();
-      this.resolveCpuStealThen({ kind: outcome.kind, bases: 0, description: outcome.description });
+      this.resolveCpuStealThen({ kind: outcome.kind, bases: 0, description: outcome.description }, queued);
       return;
     }
     this.cpuStealFrom = undefined; // contact: the live play owns the runners now
@@ -4722,6 +4748,7 @@ export class GameScene extends Phaser.Scene {
         this.promptStealTap((reactMs) => this.guestSend({ t: 'liveInput', stealTap: reactMs }));
         break;
       case 'steal': {
+        this.clearStealCue(); // the host may have timed out on a slow connection
         const token = this.runners.get(m.from);
         if (!token || this.phase === 'ended') break;
         this.setView('wide');
@@ -5076,7 +5103,7 @@ export class GameScene extends Phaser.Scene {
    * the throw-down prompt sharpens the catcher's arm), then fold in the
    * at-bat result. Fouls and ball-four are dead balls — the runner goes back.
    */
-  private resolveCpuStealThen(result: AtBatResult): void {
+  private resolveCpuStealThen(result: AtBatResult, queued = false): void {
     const from = this.cpuStealFrom;
     this.cpuStealFrom = undefined;
     const token = from !== undefined ? this.runners.get(from) : undefined;
@@ -5111,43 +5138,52 @@ export class GameScene extends Phaser.Scene {
         this.halfState = applySteal(this.halfState, from!, safe).state;
         this.animateSteal(from!, token!, safe, true);
       }
-      // A caught-stealing third out ends the half; the at-bat carries over conceptually.
+      // Keep the bases visible through the throw, tag and exit fade.
+      const settleMs = STEAL_REACT.DASH_MS + FLOW.RUN_SETTLE_PAD_MS;
       if (isHalfOver(this.halfState)) {
         this.refreshHud();
-        this.time.delayedCall(900, () => this.endHalf());
+        this.time.delayedCall(settleMs, () => this.endHalf());
         return;
       }
-      this.time.delayedCall(600, () => this.applyCpuResult(result));
-    });
+      this.time.delayedCall(settleMs, () => this.applyCpuResult(result));
+    }, queued);
   }
 
-  /**
-   * The defender's throw-down prompt: cut to the bases, show 🚨 TAP!, and hand
-   * back how long the tap took (the full window if it never came). One place,
-   * so the local defender and a net guest are timed by the same clock and rule.
-   *
-   * GOLDLOG: the pill's Text draws Math.random (canvas-texture UUID) — it must
-   * stay BEFORE the caller's rollSteal, which is why the roll lives in `done`.
-   */
-  private promptStealTap(done: (reactMs: number) => void): void {
-    this.setView('wide'); // the race happens on the bases
-    const { container } = pill(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, '🚨 TAP! THROW HIM OUT!', {
+  private showStealCue(): ReturnType<typeof pill> {
+    const cue = pill(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, '🚨 STEAL! TAP TO THROW!', {
       fill: COLORS.red,
       textColor: '#ffffff',
       fontSize: 26,
     });
-    container.setDepth(95);
-    this.pinUI(container);
+    this.pinUI(cue.container.setDepth(95));
+    this.stealCue = cue;
+    return cue;
+  }
+
+  private clearStealCue(): void {
+    this.stealTimeout?.remove(false);
+    this.stealTimeout = undefined;
+    this.stealTap = undefined;
+    this.stealQueued = false;
+    this.stealCue?.container.destroy();
+    this.stealCue = undefined;
+  }
+
+  /** Time the local defender and net guest on their own scene clocks.
+   * GOLDLOG: even an armed throw creates the prompt Text before rollSteal
+   * because its canvas-texture UUID draws Math.random. */
+  private promptStealTap(done: (reactMs: number) => void, queued = false): void {
+    this.setView('wide');
+    this.showStealCue();
     const start = this.time.now;
-    let fired = false;
     const finish = (reactMs: number) => {
-      if (fired) return;
-      fired = true;
-      container.destroy();
+      this.clearStealCue();
       done(reactMs);
     };
-    this.input.once('pointerdown', () => finish(this.time.now - start));
-    this.time.delayedCall(STEAL_REACT.WINDOW_MS, () => finish(STEAL_REACT.WINDOW_MS));
+    if (queued) return finish(0);
+    const { READ_MS, WINDOW_MS } = STEAL_REACT;
+    this.stealTap = () => finish(stealReactionMs(this.time.now - start));
+    this.stealTimeout = this.time.delayedCall(READ_MS + WINDOW_MS, () => finish(WINDOW_MS));
   }
 
   private applyCpuResult(result: AtBatResult): void {
@@ -5414,6 +5450,8 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      // A guest can defend a steal while the host owns the rest of the play.
+      if (this.stealTap && !this.spectator) return this.stealTap();
       if (this.spectator || this.remoteActs()) return;
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
@@ -5447,7 +5485,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     const act = () => {
-      if (this.spectator || this.remoteActs() || this.pauseRequested || this.replaying) return;
+      if (this.spectator || this.pauseRequested || this.replaying) return;
+      if (this.stealTap) return this.stealTap();
+      if (this.remoteActs()) return;
       if (this.phase === 'pitching') this.onSwing();
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {

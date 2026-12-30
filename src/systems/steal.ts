@@ -33,6 +33,14 @@ export function rollSteal(spec: StealSpec, rng: () => number): boolean {
   return rng() < Math.min(0.92, Math.max(0.08, p));
 }
 
+/** Convert time since the wide-view prompt to the original reaction scale.
+ * Apply this once, on the defender's device, before sending a net tap. */
+export function stealReactionMs(elapsedMs: number): number {
+  const { READ_MS, WINDOW_MS } = STEAL_REACT;
+  if (!Number.isFinite(elapsedMs)) return WINDOW_MS;
+  return Math.max(0, Math.min(WINDOW_MS, elapsedMs - READ_MS));
+}
+
 /**
  * The defender's reaction time on the 🚨 throw-down prompt → `reactBonus`.
  * Measured on the DEFENDER's device (a net guest ships its own number), so

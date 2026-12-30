@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { controlHint, controlsAt, humanSideOf, playerOf, type PlayerControlMode } from './controlMode';
 
 describe('focused game controls', () => {
+  it('confirms a queued throw and stops asking for another tap', () => {
+    expect(controlHint('both', 'bottom', 'pitch', 'Lu')).toContain('TAP TO THROW');
+    expect(controlHint('both', 'bottom', 'pitch', 'Lu', true)).toBe('✅ THROW READY!');
+    expect(controlHint('versus', 'top', 'pitch', 'Lu', true)).toBe('✅ THROW READY!');
+    expect(controlHint('watch', 'top', 'pitch', 'Lu', true)).toBe('');
+  });
+
   it('never coaches an ignored input during spectator or CPU-controlled halves', () => {
     for (const phase of ['windup', 'pitch', 'live', 'between'] as const) {
       expect(controlHint('watch', 'top', phase)).toBe('');

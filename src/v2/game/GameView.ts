@@ -3246,7 +3246,8 @@ export class GameView {
         this.controlMode,
         frame.half,
         frame.phase === 'windup' && this.deliveryStarted && controls.pitch ? 'between' : frame.phase,
-        frame.phase === 'pitch' && frame.steal !== null ? this.character(frame.steal.runnerId).name : false
+        frame.phase === 'pitch' && frame.steal !== null ? this.character(frame.steal.runnerId).name : false,
+        this.inputs.throwDown !== undefined
       );
       if (this.controlHintEl.textContent !== hint) this.controlHintEl.textContent = hint;
       this.controlHintEl.hidden = !hint;
@@ -3304,7 +3305,13 @@ export class GameView {
     if (this.throwEl) {
       const going = frame.phase === 'pitch' && frame.steal !== null;
       this.throwEl.hidden = !(controls.field && going);
-      this.throwEl.classList.toggle('is-picked', this.inputs.throwDown !== undefined);
+      const queued = this.inputs.throwDown !== undefined;
+      if (this.throwEl.classList.contains('is-picked') !== queued) {
+        this.throwEl.classList.toggle('is-picked', queued);
+        this.throwEl.querySelector('.spend-chip__icon')!.textContent = queued ? '✅' : '🚨';
+        this.throwEl.querySelector('.spend-chip__name')!.textContent = queued ? 'READY!' : 'THROW!';
+        this.throwEl.setAttribute('aria-label', queued ? 'Throw ready' : 'Throw to the base');
+      }
     }
     // The tray: open when the person could buy something for the coming
     // pitch, each chip shown only while affordable, and read as armed once

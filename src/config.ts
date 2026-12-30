@@ -945,6 +945,17 @@ export const PASSPLAY = {
   SPLASH_GUARD_MS: 600,
 };
 
+/** Throw-down timing. Give the defender time to read before scoring the tap.
+ * The dash and ball only replay the resolved race, never decide the outcome. */
+export const STEAL_REACT = {
+  READ_MS: 1000,
+  WINDOW_MS: 900,
+  MAX_BONUS: 3,
+  DASH_MS: 1050,
+  THROW_MS: 700,
+  TAG_MARGIN_MS: 120,
+};
+
 /** Two-device play over WebRTC (src/net/*; PeerJS free cloud broker). */
 export const NET = {
   /** Bumped on any wire-format change; hello handshake rejects mismatches. */
@@ -961,10 +972,10 @@ export const NET = {
   ACTION_TIMEOUT_MS: 15000,
   /**
    * How long the host parks a steal race for the REMOTE defender's reaction
-   * tap: the prompt window (STEAL_REACT.WINDOW_MS) plus a round trip of slack. A tap
+   * tap: reading time, scoring window and a round trip of slack. A tap
    * that misses it counts as no reaction — the race never stalls.
    */
-  STEAL_TAP_WAIT_MS: 1500,
+  STEAL_TAP_WAIT_MS: STEAL_REACT.READ_MS + STEAL_REACT.WINDOW_MS + 600,
   /** Unacked draftPick retransmit cadence — Phaser clock, pumpable. */
   DRAFT_RESEND_MS: 1500,
   /** Room-code alphabet: 16 emoji = one hex digit each (PeerJS ids must be
@@ -1120,15 +1131,6 @@ export const PICKOFF = {
   LEANING: 0.6,
   HOME: 0.06,
   MAX_PER_BATTER: 2,
-};
-
-/**
- * The defender's throw-down reaction on a steal: tap inside the window and the
- * catcher's arm sharpens, linearly from MAX_BONUS (instant) to 0 (window end).
- */
-export const STEAL_REACT = {
-  WINDOW_MS: 900,
-  MAX_BONUS: 3,
 };
 
 /** Full-baserunning rules (main mode). */

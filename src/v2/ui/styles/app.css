@@ -2919,7 +2919,7 @@ body:has(.screen--draft) .btn--log {
     0 0.28rem 0 rgb(20 32 46 / 0.35);
 }
 /* The one tap with a clock on it pulses; the two arming chips sit still. */
-.throw-chip {
+.throw-chip:where(:not(.is-picked)) {
   animation: throw-chip-pulse 0.45s ease-in-out infinite alternate;
 }
 @keyframes throw-chip-pulse {
