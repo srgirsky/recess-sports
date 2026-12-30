@@ -590,7 +590,7 @@ small to tap:
 ```bash
 npx playwright install chromium   # once
 npm run audit:layout
-npm run audit:controls  # Classic button faces, mouse and touch
+npm run audit:controls  # Classic and 3D, mouse and emulated touch
 ```
 
 It checks venues, difficulty settings, solo and second-player lineups,
@@ -598,6 +598,12 @@ long team names and results with Fredoka loaded and blocked. Tap checks
 include Phaser's display origin for both text and containers. Deliberate exceptions live in
 `scripts/layout-audit.json` with a written reason. It also runs in CI
 (`.github/workflows/ci.yml`) on every pull request.
+
+The controls audit clicks centers and outer edges on ten Classic buttons
+and checks for accidental swings or throws. It also plays to the 3D mound,
+tests pitch names, icons and all four edges, pauses, delivers the selected
+pitch and lets the idle clock expire. It uses a fixed clock and proxy models
+for repeatability. Check timing and legibility on a real phone as well.
 
 While playing locally, **press `L` on any menu screen** for the same check as an
 overlay: chrome boxes in green, tap targets in blue, collisions flashing red.
