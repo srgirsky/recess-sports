@@ -1694,6 +1694,19 @@ button.clubhouse-sticker {
   padding: 0;
   font-size: 1.35rem;
 }
+/* Keep PLAY in view above the standings on short landscape phones. */
+@media (max-height: 420px) {
+  .screen--season {
+    padding-block: var(--s2);
+  }
+  .season-board {
+    padding-block: var(--s2);
+    gap: var(--s2);
+  }
+  .season-head__title {
+    font-size: 2rem;
+  }
+}
 @media (max-width: 540px) {
   .season-board {
     padding: var(--s3);
