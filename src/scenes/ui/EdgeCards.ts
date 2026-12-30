@@ -8,6 +8,7 @@
 
 import Phaser from 'phaser';
 import { COLORS, HUD } from '../../config';
+import { hitFromBox } from '../../ui/layout';
 import { panel, FONT } from '../../ui/theme';
 
 export interface CardDef {
@@ -90,10 +91,9 @@ export function makeCardStack(
       };
       restyles.push(restyle);
       restyle();
-      card.setInteractive(
-        new Phaser.Geom.Rectangle(-W / 2, -H / 2, W, H),
-        Phaser.Geom.Rectangle.Contains
-      );
+      // Phaser adds a sized container's display origin before hit testing.
+      // Use the published box, trimming shadow bleed between adjacent rows.
+      hitFromBox(card, { padY: -2 });
       card.on(
         'pointerdown',
         (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {

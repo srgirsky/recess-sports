@@ -33,19 +33,9 @@ const SRC = join(here, '..', 'src');
  * silently disagree. Drive these to zero; never raise one.
  */
 const ALLOWLIST = {
-  // Every menu scene is converted and deliberately has no entry.
-  //
-  // GameScene is the last holdout, and on purpose: its HUD sits inside the
-  // seeded goldlog stream, so re-flowing it needs its own PR with a
-  // fingerprint-regeneration budget. Its hit areas are stable today because the
-  // HUD geometry is declared in config.HUD rather than measured per label.
-  //
-  // 6 -> 5 on 2026-07-31: the practice/spectator exit button's rect was the one
-  // that could NOT rely on that stability. It was hand-written 130 wide while
-  // `pill()` sizes itself to measured text, so '👀 STOP' and the font-blocked
-  // fallback both grew the art past a tap target that stayed put. Now
-  // `hitFromBox`, which derives the rect from the pill's published footprint.
-  'scenes/GameScene.ts': 5,
+  // Only the unsized bullpen portrait container remains. Sized controls
+  // must use hitFromBox because Phaser includes the display origin.
+  'scenes/GameScene.ts': 1,
 };
 
 function walk(dir, out = []) {

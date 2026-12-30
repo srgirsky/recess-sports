@@ -590,6 +590,7 @@ small to tap:
 ```bash
 npx playwright install chromium   # once
 npm run audit:layout
+npm run audit:controls  # Classic button faces, mouse and touch
 ```
 
 It checks venues, difficulty settings, solo and second-player lineups,
