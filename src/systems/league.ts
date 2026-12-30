@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The Recess Week LEAGUE — PURE, v1 only. BB2001's season is a league: every
+// The Recess Week LEAGUE — PURE, shared by Classic and 3D. BB2001's season is a league: every
 // team plays, there's a standings table, and the top of it meets in a
 // championship game. Recess Week was five games against five rivals and a
 // pennant for three wins; this adds the rest of the league around it.
@@ -10,9 +10,8 @@
 //
 // ★ Nothing here is stored. The rival-vs-rival games are DERIVED from the
 // rosters already saved in `recess_season` through a seed hashed from them,
-// so the same week always produces the same league, and a week that v2
-// advanced (it shares the key and knows nothing of leagues) still has one.
-// Only the championship's own result is saved (`SeasonState.final`).
+// so the same week always produces the same league, even when the two games
+// take turns advancing the same save.
 // ---------------------------------------------------------------------------
 
 import { getCharacter } from '../data/characters';
