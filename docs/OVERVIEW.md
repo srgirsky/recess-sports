@@ -2390,6 +2390,8 @@ Scenes call these reducers and animate the result. This is why the logic is unit
 
 ### Layout: measure, then place
 
+Classic pitch and swing cards use the measured panel bounds. Phaser adds the container origin to each tap, so the old centre-relative rectangle only covered the upper left quarter of each card. Locked specials stay disabled.
+
 The one place scene code *does* get a hard rule, because it shipped a visible bug. Every screen is a fixed 960×640 absolute layout, but `pill()` sizes itself to its **rendered** text — so the long-standing habit of spacing a row at a hardcoded pitch (`x0 + i * 140`) was a standing bet that no label would ever measure wider than the pitch. It lost: `🥎 PRACTICE` measures ~142 against a 140 pitch, and on the GAME SETUP page `🎯 SWING SPOT` ended up sitting on top of `OFF` while `🥊 PITCH LOCATOR` ran under the field preview. Because emoji glyph widths depend on the platform's font fallback, the same row could look fine on one machine and collide on another.
 
 The fix is the same split as everywhere else in the codebase — pure math, thin view:
