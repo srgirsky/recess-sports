@@ -1045,7 +1045,9 @@ ahead or the next open bag to send a runner. Tap their starting bag to hold
 or turn back when safe. A hold lasts until another order or a force. If two
 runners share a target, the bag controls the runner on it and the path picks
 out the runner behind. Tapping the grass gives no order. Classic Easy and
-Tee keep the single tap to advance the team.
+Tee keep the single tap to advance the team. On the Classic keyboard,
+Space sends the lead runner. Shift+Space sends all waiting runners who
+have not been told to hold, before a catch.
 
 Classic runners wait on a fly with fewer than two outs in the individual
 control modes. They take forced advances and can take a free base on a deep

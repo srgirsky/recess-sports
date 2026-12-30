@@ -263,7 +263,7 @@ export interface LiveInputs {
   pointerActive?: boolean;
   /** Defense: a released throw (power 0..1 from the hold meter). */
   throwTo?: { base: 1 | 2 | 3 | 4; power: number };
-  /** Offense (kid mode): "everybody GO!" tap. */
+  /** Offense: "everybody GO!" tap in kid mode, Shift+Space in main. */
   run?: boolean;
   /** Offense (main mode): send this settled/tagging runner to the next base. */
   sendRunner?: string;
@@ -1358,7 +1358,10 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
       continue;
     }
 
-    r.progress = Math.min(1, r.progress + dtMs / r.legMs);
+    // Run out a fly, but never overtake a teammate reading it at first.
+    const waiting = r.isBatter && r.from === 0 &&
+      s.runners.some(o => o !== r && o.done === null && o.from === 1 && o.to === 1);
+    r.progress = Math.min(waiting ? RUN2.OCCUPIED_FIRST_LIMIT : 1, r.progress + dtMs / r.legMs);
     r.pos = lerpVec(basePos(r.from), basePos(r.to), r.progress);
     if (r.progress >= 1) {
       r.from = r.to;
@@ -1405,7 +1408,7 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
             reverseLeg(r, s.elapsed);
           }
         }
-        if (inputs.sendRunner === r.charId) {
+        if (inputs.sendRunner === r.charId || (inputs.run && !s.flyCaught && !r.hold && r.from === r.to)) {
           r.hold = false;
           if (r.tagging) r.goAfterTag = true;
           else if (r.to < r.from && !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
@@ -1510,7 +1513,9 @@ function startLeg(s: LivePlayState, r: RunnerState): void {
     const taken = s.runners.some(
       (o) => o !== r && o.done === null && !o.returning && (o.to === next || (o.to === o.from && o.from === next))
     );
-    if (taken) return;
+    // The batter can leave home while first is occupied on a fly.
+    // moveRunners keeps them short of the bag until the runner clears it.
+    if (taken && !(s.mode === 'offense' && r.isBatter && next === 1 && s.ball.phase === 'flight')) return;
   }
   r.to = next;
   r.progress = 0;

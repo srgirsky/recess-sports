@@ -5424,6 +5424,7 @@ export class GameScene extends Phaser.Scene {
    * fielding -> steer / hold-to-charge a throw, running -> "everybody GO!".
    */
   private bindSwingInput(): void {
+    const shift = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT, false);
     // Wide-view (field) input goes through the 3/4 projection. Rig input
     // (the swing cursor) uses lastScreenPointer instead — RAW screen coords,
     // never unprojected, because the rig isn't drawn in field space.
@@ -5481,7 +5482,7 @@ export class GameScene extends Phaser.Scene {
       if (this.phase === 'pitching') this.onSwing();
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {
-        if (this.features.manualBaserunning) {
+        if (this.features.manualBaserunning && !shift?.isDown) {
           // Keyboard shortcut: send the lead settled runner.
           const s = this.livePlay;
           const lead = s?.runners

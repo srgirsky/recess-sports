@@ -1136,6 +1136,8 @@ export const PICKOFF = {
 /** Full-baserunning rules (main mode). */
 export const RUN2 = {
   PATH_TAP_PX: 36,
+  // Keep a batter short of a teammate waiting to see a fly come down.
+  OCCUPIED_FIRST_LIMIT: 0.82,
   OUTFIELD_DECISION_MS: 1800,
   /** Ball-carrier within this of an off-bag runner = tag, you're out. */
   TAG_RADIUS: 26,
