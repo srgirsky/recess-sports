@@ -11,6 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
+import { paintBallpark } from '../art/ballpark';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -35,7 +36,7 @@ import { setupHelp } from '../ui/setupHelp';
 import { makeButton } from '../ui/Button';
 import { ribbon, pill, heading } from '../ui/theme';
 import { row, columnGroups, hitFromBox, remeasureText, type Item } from '../ui/layout';
-import { shadeInt, lightenInt, grassFlecks, hash01 } from '../art/fieldTexture';
+import { shadeInt, lightenInt, grassFlecks } from '../art/fieldTexture';
 import { mountLayoutOverlay } from '../dev/LayoutOverlay';
 
 type GameType = 'game' | 'practice' | 'watch';
@@ -358,7 +359,7 @@ export class GameSetupScene extends Phaser.Scene {
    * A compact, representative field thumbnail built from the venue's palette
    * (not GameScene.drawField, which is deeply scene-coupled): grass fill with
    * flecks, a dirt diamond, the fence line tinted per style, and a skyline
-   * band hint. Enough to tell the three venues apart at a glance.
+   * shared with the two gameplay views.
    */
   private drawPreview(): void {
     this.preview?.destroy();
@@ -372,14 +373,7 @@ export class GameSetupScene extends Phaser.Scene {
     // Sky / skyline band behind the fence.
     g.fillStyle(v.look.asphalt ? 0x8fa0ad : 0x8fd0f4, 1);
     g.fillRect(left, top, w, h * 0.28);
-    // Skyline hint: a couple of blocky shapes tinted by the fence trim.
-    const skTone = v.look.skyline === 'brick' ? 0x9a6b52 : v.look.skyline === 'rooftops' ? 0xb0705a : 0xcfe6ff;
-    for (let i = 0; i < 5; i++) {
-      const bw = w / 6;
-      const bh = 10 + hash01(i * 3 + 1) * (h * 0.14);
-      g.fillStyle(shadeInt(skTone, 0.05 + hash01(i) * 0.1), 0.85);
-      g.fillRect(left + 8 + i * (bw + 4), top + h * 0.28 - bh, bw, bh);
-    }
+    paintBallpark(g, v.look, left, w, () => top + h * 0.28 - 5, h * 0.24);
 
     // Outfield grass (or asphalt).
     g.fillStyle(v.look.grass, 1);

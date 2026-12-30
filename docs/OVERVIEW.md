@@ -2201,6 +2201,19 @@ change (boot, the sun/moon flip, the venue swap — which previously would
 have kept the old venue's night sky), because the fog-matches-horizon rule
 is only safe while there is exactly one place that enforces it.
 
+### Ballpark landmarks and reactions
+
+Classic uses the same landscape in the field picker, at the plate and beyond
+the projected fence. A landing, a wall rebound or a tree hit wakes the nearest
+part of the scene. Fans jump at the Park, laundry swings in the Sandlot,
+hoop nets kick on the Blacktop, sailboats bob behind the Sandbox castles and
+the Orchard windmill turns. A direct hit on an apple tree shakes out red fruit.
+
+All eleven 3D parks use live ball events for surface effects. The existing
+bounce, friction and wall rebound settings control the speed and duration of
+each spray. Both games keep this feedback in the renderer so a reaction cannot
+change the next play.
+
 ### PR 40 — the venue chips
 
 BB2026 headlines eleven fields behind a binocular select; we had three full

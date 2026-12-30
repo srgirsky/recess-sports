@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
+import { paintBallpark } from '../art/ballpark';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -1067,6 +1068,7 @@ export class GameScene extends Phaser.Scene {
       charge: () => ({ active: this.charging, start: this.chargeStart }),
       pin: (o) => this.pinUI(o),
       look: this.venue.look,
+      wakeSkyline: this.wakeSkyline,
     });
     this.drawHud();
     if (this.features.juice) this.drawJuiceMeter();
@@ -1163,6 +1165,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   // --- Field & HUD ---------------------------------------------------------
+  private wakeSkyline!: (hitX: number) => void;
+
   private drawField(): void {
     const W = GAME_WIDTH;
     const look = this.venue.look;
@@ -1193,7 +1197,12 @@ export class GameScene extends Phaser.Scene {
     // fence structure, so no grass shows above the wall where the arc dips. ---
     const sky = this.add.graphics();
     sky.fillGradientStyle(0x8fd0ff, 0x8fd0ff, 0xd4efff, 0xd4efff, 1);
-    const skyPts: Phaser.Geom.Point[] = [new Phaser.Geom.Point(0, 0), new Phaser.Geom.Point(W, 0)];
+    // Gradients on triangulated polygons repeat at every triangle. Finish
+    // the gradient above the highest fence point and extend a flat band.
+    const band = skyBase - 32;
+    sky.fillRect(0, 0, W, band);
+    sky.fillStyle(0xd4efff);
+    const skyPts: Phaser.Geom.Point[] = [new Phaser.Geom.Point(0, band), new Phaser.Geom.Point(W, band)];
     for (let x = W; x >= 0; x -= 32) skyPts.push(new Phaser.Geom.Point(x, wallY(x) - 30));
     sky.fillPoints(skyPts, true);
     // Sun + soft glow, top-LEFT — the whole game is lit from the upper-left
@@ -1204,55 +1213,6 @@ export class GameScene extends Phaser.Scene {
     // A couple of clouds.
     this.cloud(320, Math.round(skyBase * 0.48));
     this.cloud(660, Math.round(skyBase * 0.34));
-
-    // --- Skyline band (data-driven; deterministic — NO Math.random here, so
-    // create-time draws never shift the seeded goldlog rng stream). Every y is
-    // an offset from the fence line, so the scenery stays behind the wall at
-    // any zoom instead of floating off it. ---
-    if (look.skyline === 'stands') {
-      // A higher back tier behind the main stand gives the bleachers depth.
-      this.add.rectangle(W / 2, skyY(-70), W, 18, 0x4d5b6a).setOrigin(0.5);
-      this.add.rectangle(W / 2, skyY(-42), W, 44, 0x5b6a7a).setOrigin(0.5);
-      const seams = this.add.graphics();
-      seams.lineStyle(2, 0x4d5b6a, 0.8);
-      for (let x = 40; x < W; x += 80) seams.lineBetween(x, skyY(-64), x, skyY(-20));
-      const crowdColors = [0xeb5a52, 0x3f86e0, 0x43b56f, 0x9161d0, 0xff924a, 0xf5c542, 0xffffff, 0x2fb4ac];
-      for (let row = 0; row < look.crowdRows; row++) {
-        for (let i = 0; i < 55; i++) {
-          const x = (i * 61 + row * 29) % W;
-          const y = skyY(-60 + row * 15 + ((i * 37) % 7));
-          this.add.circle(x, y, 4 + ((i + row) % 3), crowdColors[(i * 5 + row) % crowdColors.length]);
-        }
-      }
-    } else if (look.skyline === 'rooftops') {
-      // Backyard skyline: a treeline and a couple of neighbor rooftops.
-      for (let x = 30; x < W; x += 90) {
-        this.add.circle(x, skyY(-42 + ((x / 90) % 3) * 8), 34, 0x3f7d3a, 0.9);
-      }
-      for (const hx of [180, 470, 760]) {
-        this.add.rectangle(hx, skyY(-32), 90, 46, 0xc9b8a4).setStrokeStyle(3, 0x8a7a66);
-        const roof = this.add.graphics({ x: hx, y: skyY(-55) });
-        roof.fillStyle(0xa14f3c, 1);
-        roof.fillTriangle(-55, 0, 55, 0, 0, -30);
-        this.add.rectangle(hx - 18, skyY(-24), 16, 16, 0x7fb2d8).setStrokeStyle(2, 0x5c7d99);
-        this.add.rectangle(hx + 18, skyY(-24), 16, 16, 0x7fb2d8).setStrokeStyle(2, 0x5c7d99);
-        // Yard bushes hugging each house's foundation.
-        this.add.circle(hx - 54, skyY(-12), 10, 0x478940);
-        this.add.circle(hx + 54, skyY(-12), 8, 0x3f7d3a);
-      }
-    } else {
-      // Brick: the school wall behind the court.
-      this.add.rectangle(W / 2, skyY(-42), W, 44, 0xb0503c).setOrigin(0.5);
-      const mortar = this.add.graphics();
-      mortar.lineStyle(2, 0x8f3f30, 0.6);
-      for (let dy = -58; dy <= -26; dy += 10) mortar.lineBetween(0, skyY(dy), W, skyY(dy));
-      // A row of classroom windows so the wall reads as the school building.
-      for (let i = 0; i < 5; i++) {
-        const wx = 100 + i * 190;
-        this.add.rectangle(wx, skyY(-44), 34, 22, 0x30404f).setStrokeStyle(2, 0x22303c);
-        this.add.rectangle(wx, skyY(-31), 40, 4, 0xd8c8b4); // sill
-      }
-    }
 
     // --- Outfield fence: a band that follows the venue's fence ARC (rounded,
     // deepest toward center — plus the sandlot's slant), sampled across the
@@ -1267,7 +1227,7 @@ export class GameScene extends Phaser.Scene {
     };
     // Haze-tinted treetops peeking over the cap: two size tiers for a cheap
     // parallax read. Drawn BEFORE the fence so the wall overlaps their trunks.
-    if (look.treeline) {
+    if (look.treeline && look.stands) {
       const trees = this.add.graphics();
       for (let x = 12; x < W; x += 68) {
         const big = ((x / 68) | 0) % 2 === 0;
@@ -1277,6 +1237,23 @@ export class GameScene extends Phaser.Scene {
         trees.fillCircle(x + (big ? 14 : 9), y + 5, big ? 14 : 9);
       }
     }
+    // Separate ink layer: only the scenery redraws when a ball lands.
+    const skyline = this.add.graphics();
+    const cap = (x: number) => wallY(x) - (look.fenceStyle === 'planks' ? 38 : 26);
+    const paint = (hitX = 0, beat = 0) => {
+      paintBallpark(skyline.clear(), look, 0, W, cap, skyBase - 40, hitX, beat);
+    };
+    paint();
+    let response: Phaser.Tweens.Tween | undefined;
+    this.wakeSkyline = (hitX) => {
+      response?.stop();
+      response = this.tweens.addCounter({
+        from: 0, to: 1, yoyo: true, duration: 320, ease: 'Sine.easeOut',
+        onUpdate: (t) => paint(hitX, t.getValue() ?? 0),
+        onComplete: () => paint(),
+      });
+    };
+
     const fence = this.add.graphics();
     // A short arc-following quad column between two wall offsets — the unit
     // both plank boards and wall panels are built from.
