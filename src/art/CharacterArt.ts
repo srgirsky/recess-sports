@@ -459,8 +459,8 @@ function face(v: VisualParams, look = 0, skinDk = '#c98d68'): string {
     cheekI <= 0
       ? ''
       : `
-    <circle cx="${100 - (gap + 12)}" cy="98" r="${8 * (0.7 + 0.3 * cheekI)}" fill="#ff9d9d" opacity="${0.65 * Math.min(1, cheekI)}"/>
-    <circle cx="${100 + (gap + 12)}" cy="98" r="${8 * (0.7 + 0.3 * cheekI)}" fill="#ff9d9d" opacity="${0.65 * Math.min(1, cheekI)}"/>`;
+    <ellipse cx="${100 - (gap + 12)}" cy="98" rx="${7 * (0.7 + 0.3 * cheekI)}" ry="4.4" fill="#ff9d9d" opacity="${0.38 * Math.min(1, cheekI)}"/>
+    <ellipse cx="${100 + (gap + 12)}" cy="98" rx="${7 * (0.7 + 0.3 * cheekI)}" ry="4.4" fill="#ff9d9d" opacity="${0.38 * Math.min(1, cheekI)}"/>`;
   const nose = nosePath(f.nose ?? 'arc', skinDk);
   const freckles = v.freckles
     ? `<g fill="${INK}" opacity="0.5">
@@ -584,6 +584,8 @@ function d3(ds: string[], px: number, stroke: string): string {
 // The silhouette paths, named once so the MASS and its CLIP can never drift
 // apart. Three near-identical forehead caps exist because the styles that wear
 // them sit at slightly different heights; they are not interchangeable.
+const CROP = 'M50 79 Q45 59 57 47 L52 47 Q61 35 78 32 L74 28 Q90 24 101 27 Q114 20 129 25 L123 29 Q153 35 149 78 Q141 68 137 51 Q130 56 117 56 L122 49 Q109 56 86 56 L94 48 Q79 57 64 56 L65 65 L60 62 L55 79 Z';
+const CURLS = 'M51 78 C38 76 40 57 48 54 Q43 39 61 37 Q65 23 83 27 Q96 13 111 24 Q131 18 136 34 Q154 35 152 52 Q165 70 144 76 Q133 76 132 63 Q117 69 110 55 Q98 65 86 55 Q77 68 66 63 Q65 78 51 78 Z';
 const CAP_A = 'M 50 78 a50 50 0 0 1 100 0 q -8 -34 -50 -34 q -42 0 -50 34 Z';
 const CAP_B = 'M 50 80 a50 50 0 0 1 100 0 q -8 -36 -50 -36 q -42 0 -50 36 Z';
 const CAP_C = 'M 52 78 a48 48 0 0 1 96 0 q -8 -32 -48 -32 q -40 0 -48 32 Z';
@@ -659,7 +661,7 @@ function hair(style: HairStyle, f: HairFills, g: HairGeom): { back: string; fron
     case 'short':
       return {
         back: '',
-        front: hairXform(g, top(CAP_A) + clipped('hcF', `<path d="${CAP_A}"/>`, cap)),
+        front: hairXform(g, top(CROP) + clipped('hcF', `<path d="${CROP}"/>`, cap)),
       };
     case 'spiky':
       return {
@@ -678,34 +680,17 @@ function hair(style: HairStyle, f: HairFills, g: HairGeom): { back: string; fron
             )
         ),
       };
-    case 'curly': {
-      // Each curl is its own little sphere: the gradient already re-maps per
-      // path bbox, so what they lacked was a highlight dot and a contact
-      // shadow where they overlap.
-      const curls = [
-        [60, 60, 17],
-        [80, 46, 18],
-        [100, 42, 19],
-        [120, 46, 18],
-        [140, 60, 17],
-      ];
+    case 'curly':
       return {
         back: '',
-        front: hairXform(
-          g,
-          `<g fill="${color}" ${S}>${curls.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>` +
-            clipped(
-              'hcF',
-              curls.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join(''),
-              `<g data-hair="sheen" fill="${f.lite}" opacity="0.4" stroke="none">${curls
-                .map(([x, y, r]) => `<circle cx="${r1(x - r * 0.34)}" cy="${r1(y - r * 0.38)}" r="${r1(r * 0.36)}"/>`)
-                .join('')}</g>` +
-                D.strands(['M 70 68 q 6 -8 12 -4', 'M 92 56 q 8 -8 16 -2', 'M 116 60 q 8 -6 14 0'], 2.5, 0.3) +
-                capHairline
-            )
-        ),
+        front: hairXform(g, top(CURLS) + clipped('hcF', `<path d="${CURLS}"/>`,
+          D.sheen('M51 55 Q53 39 68 43 Q70 28 88 34 Q75 36 73 49 Q61 45 51 55 Z') +
+          D.sheen('M90 34 Q101 21 111 34 Q101 30 90 34 Z', 0.35) +
+          D.strands(['M51 68 Q47 55 62 53', 'M76 62 Q67 49 85 46', 'M93 48 Q90 34 106 40',
+            'M111 55 C105 45 122 39 124 51', 'M134 62 Q130 48 145 50'], 3.5, 0.65) +
+          D.shade('M48 66 Q59 71 65 55 Q78 61 85 47 Q94 59 111 48 Q122 61 135 56 Q142 73 158 58 L156 81 H44 Z')
+        )),
       };
-    }
     case 'afro':
       return {
         back: hairXform(
@@ -1366,7 +1351,26 @@ function wrapHeadBack(c: Ctx, hBack: string): string {
 }
 
 /**
- * The whole head: neck, face circle, ears (with inner arcs), under-chin shade,
+ * The ear joins the cheek behind the temple. Keep the rim and the recessed
+ * fold separate so a downsampled ear still has an open edge. The skull keeps
+ * its crown and chin anchors, with a flatter temple and a tapered lower jaw.
+ */
+function skull(c: Ctx, clip: string, profile = false): string {
+  const r = c.m.headR;
+  const ear = (right: boolean) => `
+    <g transform="translate(${HEAD.cx + (right ? r : -r)} 86) scale(${right ? -1 : 1} 1)">
+      <path d="M4 -5 C0 -14 -11 -12 -9 -2 Q-8 3 -5 6 C-4 11 2 12 5 6" fill="${c.skin}" ${c.S}/>
+      <path d="M-6 -4 Q-3 -8 0 -3 Q-4 -2 -2 3" fill="none" stroke="${darken(c.skin, 0.36)}" stroke-width="2.3" stroke-linecap="round"/>
+    </g>`;
+  const outline = `<path transform="translate(100 82) scale(${r / HEAD.r})" d="M0 -50 C30 -50 49 -31 48 -5 L46 13 C46 27 30 37 16 46 Q10 50 0 50 Q-10 50 -16 46 C-30 37 -46 27 -46 13 L-48 -5 C-49 -31 -30 -50 0 -50 Z"/>`;
+  return `${ear(false)}${profile ? '' : ear(true)}
+    <g fill="${c.gSkin}" ${c.S}>${outline}</g>
+    <clipPath id="${clip}">${outline}</clipPath>
+    <path d="M50 100 Q96 145 150 94 V140 H50 Z" fill="${c.skinDk}" opacity="0.35" clip-path="url(#${clip})"/>`;
+}
+
+/**
+ * The whole head: neck, tapered face, ears, under-chin shade,
  * face, front hair, and accessory. Reused verbatim by every pose.
  * (Back hair is layered separately, behind the body — see wrapHeadBack.)
  * The neck rects stay OUTSIDE the head transform so the head scales/lifts
@@ -1377,13 +1381,7 @@ function headGroup(c: Ctx, v: VisualParams, hFront: string, look = 0): string {
     <rect x="90" y="${120 - c.m.neck}" width="20" height="${22 + c.m.neck}" rx="8" fill="${c.gSkin}" ${c.S}/>
     <rect x="90" y="${120 - c.m.neck}" width="20" height="8" rx="4" fill="${c.skinDk}" stroke="none"/>
     <g transform="${headXform(c)}">
-    <circle cx="${HEAD.cx}" cy="${HEAD.cy}" r="${c.m.headR}" fill="${c.gSkin}" ${c.S}/>
-    <ellipse cx="52" cy="86" rx="9" ry="11" fill="${c.gSkin}" ${c.S}/>
-    <ellipse cx="148" cy="86" rx="9" ry="11" fill="${c.gSkin}" ${c.S}/>
-    <path d="M 50 83 q 3 4 0 7" fill="none" stroke="${OUT}" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M 150 83 q -3 4 0 7" fill="none" stroke="${OUT}" stroke-width="2.5" stroke-linecap="round"/>
-    <clipPath id="hc"><circle cx="${HEAD.cx}" cy="${HEAD.cy}" r="${c.m.headR}"/></clipPath>
-    <ellipse cx="100" cy="${HEAD.cy + c.m.headR}" rx="${c.m.headR}" ry="24" fill="${c.skinDk}" opacity="0.35" clip-path="url(#hc)"/>
+    ${skull(c, 'hc')}
     ${face(v, look, c.skinDk)}
     ${hFront}
     ${headwearReplacesAccessory(v) ? '' : accessory(v)}
@@ -1421,7 +1419,6 @@ function accessoryRear(v: VisualParams): string {
  * the pitch" cheat. No face() colors, so the rear-no-face invariant holds.
  */
 function headRearGroup(c: Ctx, v: VisualParams, hRear: string, profile = false): string {
-  const farEar = profile ? '' : `<ellipse cx="148" cy="86" rx="9" ry="11" fill="${c.gSkin}" ${c.S}/>`;
   const profileHint = profile
     ? `
     <path d="M 147 82 q 16 8 8 20 q -5 8 -14 5 Z" fill="${c.gSkin}" ${c.S}/>
@@ -1432,11 +1429,7 @@ function headRearGroup(c: Ctx, v: VisualParams, hRear: string, profile = false):
     <rect x="90" y="${120 - c.m.neck}" width="20" height="${22 + c.m.neck}" rx="8" fill="${c.gSkin}" ${c.S}/>
     <rect x="90" y="${120 - c.m.neck}" width="20" height="8" rx="4" fill="${c.skinDk}" stroke="none"/>
     <g transform="${headXform(c)}">
-    <circle cx="${HEAD.cx}" cy="${HEAD.cy}" r="${c.m.headR}" fill="${c.gSkin}" ${c.S}/>
-    <ellipse cx="52" cy="86" rx="9" ry="11" fill="${c.gSkin}" ${c.S}/>
-    ${farEar}
-    <clipPath id="hcr"><circle cx="${HEAD.cx}" cy="${HEAD.cy}" r="${c.m.headR}"/></clipPath>
-    <ellipse cx="100" cy="${HEAD.cy + c.m.headR}" rx="${c.m.headR}" ry="24" fill="${c.skinDk}" opacity="0.35" clip-path="url(#hcr)"/>
+    ${skull(c, 'hcr', profile)}
     ${hRear}
     ${profileHint}
     ${headwearReplacesAccessory(v) ? '' : accessoryRear(v)}
