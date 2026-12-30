@@ -1013,7 +1013,7 @@ export class GameScene extends Phaser.Scene {
     if (this.matchType === 'solo' && !this.spectator) recordGamePlayed();
     // The booth introduces the matchup.
     if (this.identity && this.rival) {
-      audio.say(`${teamName(this.identity)} versus ${teamName(this.rival)}! Play ball!`, undefined, 'queue');
+      audio.say(`${teamName(this.identity)} versus ${teamName(this.rival)}!`, commentatorProfile('B'), 'queue');
     }
     // Batting practice / spectator: a big button up top is the way back to the
     // title (practice has no innings; WATCH lets you bail before the last out).

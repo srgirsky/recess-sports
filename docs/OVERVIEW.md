@@ -1571,6 +1571,22 @@ priority-1 line after the first is dropped and the booth looks broken. It is v1'
 "timers follow the loop clock, tweens follow `Date.now()`" trap for the third
 time in this arc, now wearing a rate limiter.
 
+### Playtest follow-up — give each call room
+
+The Classic and 3D booths use every line for a play before repeating one.
+Each kind of play and each group of replies has its own history, so a walk
+between two catches no longer makes the last catch line eligible again.
+Classic also remembers the last few player comments across kids and leaves
+“Play ball!” to the first pitch.
+
+In 3D the seven recorded calls now share the same rotation and cooldown as
+browser speech. The exporter and the booth use the same text in
+`src/data/commentary.ts`. A matching line plays the MP3. Other lines use
+the available browser voices, with less pitch shifting and less variation
+in speed. Devices without a voice inventory can still play the recorded
+call, so they have less variety. A new voice or mute stops the old clip.
+The existing recordings still use stock voices.
+
 ### PR 24 — the players you could not see
 
 The draft shipped a bug one PR earlier and nothing caught it. `GameView.start()`
