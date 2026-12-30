@@ -3897,3 +3897,11 @@ Now that v1 is maintained again:
   such as `/?seed=7`), and the `/v2/` alias that every audit drives.
   `gameChoice.test.ts` holds the inline script's key and value in step with the
   module, and asserts the alias never redirects.
+
+### Setup help
+
+Classic’s yellow **? HELP** opens a guide without changing the draft or setup.
+Tap a card to hear it with voice enabled. Tee-Ball and Easy show Oopsies off
+and ignore the aiming switches. In 3D, **? HELP** beside Day and Night explains
+the skill levels, team choices and game length. Both guides close with Got it
+or Escape and keep the current selections.

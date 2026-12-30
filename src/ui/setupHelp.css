@@ -1,0 +1,45 @@
+.setup-guide {
+  box-sizing: border-box;
+  width: min(640px, 94vw);
+  max-width: 94vw;
+  max-height: 92dvh;
+  margin: auto;
+  padding: 12px;
+  border: 4px solid #14202e;
+  border-radius: 22px;
+  background: #245743;
+  color: #fff4de;
+  font: 500 clamp(16px, 2.4vw, 20px)/1.25 Fredoka, sans-serif;
+  text-align: center;
+}
+.setup-guide[open] { display: flex; flex-direction: column; gap: 10px; }
+.setup-guide::backdrop { background: #071425bf; }
+.setup-guide h2 { margin: 0; font-size: 1.3em; }
+.setup-guide-list {
+  display: grid;
+  gap: 8px;
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.setup-guide-tip, .setup-guide-close {
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 16px;
+  font: inherit;
+  background: #fff4de;
+  color: #14202e;
+  text-align: left;
+}
+.setup-guide-tip strong { display: block; color: #174f82; }
+.setup-guide button { cursor: pointer; }
+.setup-guide button:active { background: #ffdf80; }
+.setup-guide-close {
+  align-self: center;
+  min-height: 46px;
+  min-width: 154px;
+  text-align: center;
+  font-weight: 700;
+  background: #ffce3a;
+}
