@@ -577,8 +577,13 @@ const SCREENS = [
       document.querySelector('.screen--modes .mode-back')?.click();
       await new Promise((r) => setTimeout(r, 100));
       document.querySelector('.screen--title .btn--season')?.click();
-      await new Promise((r) => setTimeout(r, 150));
-      return document.querySelectorAll('.season-day').length === 5 ? 'ok' : 'no five-day schedule';
+      // The league route loads on demand. A fixed delay can leave the
+      // driver on the loading notice and miss BACK for the next three screens.
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--season'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (document.querySelectorAll('.season-day').length !== 5) return 'no five-day schedule';
+      return document.querySelectorAll('.league-table li').length === 6 ? 'ok' : 'no six-team standings';
     })()`,
     mustSee: '.screen--season .season-play',
   },
