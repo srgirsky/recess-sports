@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
-import { runnerOrder } from '../ui/basepaths';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -213,6 +212,7 @@ import {
 } from '../config';
 import { recordGamePlayed, getGamesPlayed } from '../systems/picklog';
 import * as audio from '../systems/audio';
+import { runnerOrder } from '../ui/basepaths';
 import { screenShake, burst, floatingText } from '../ui/effects';
 import { makeMuteButton } from '../ui/MuteButton';
 import { FONT, pill } from '../ui/theme';
