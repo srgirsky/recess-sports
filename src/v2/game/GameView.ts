@@ -126,6 +126,7 @@ import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from
 import type { InputVerb } from '../ui/sessionModel';
 import { plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
 import { SPECIAL_PITCH_KINDS, isSpecialPitch, type PitchKind, type SpecialPitchKind } from '../sim/pitch';
+import { runnerOrder } from '../../ui/basepaths';
 import { BASEPATH, FIRST, SECOND, THIRD, HOME, basePos, dist, fenceDistAt, pointAt, type FieldGeometry, type Vec2 } from '../sim/field';
 import { hash01 } from '../../art/fieldTexture';
 import { makeRng } from '../sim/rng';
@@ -925,20 +926,13 @@ export class GameView {
    */
   private tapBaseAsRunner(at: Vec2): void {
     const play = this.frame?.play;
-    const bag = nearestBase(at);
-    if (!play || bag === null) return;
-    const live = play.runners.filter((r) => r.done === null);
-    const ahead = live.find((r) => r.from + 1 === bag);
-    if (ahead) {
-      this.inputs.sendRunner = ahead.charId;
-      this.tapped('sendRunner');
-      return;
-    }
-    const behind = live.find((r) => r.from >= bag && r.from > 0);
-    if (behind) {
-      this.inputs.holdRunner = behind.charId;
-      this.tapped('holdRunner');
-    }
+    if (!play) return;
+    const point = (v: Vec2) => ({ x: v.x, y: v.z });
+    const order = runnerOrder(play.runners, point(at), n => point(basePos(n)), BAG_TAP_FT);
+    if (!order) return;
+    this.inputs.sendRunner = 'sendRunner' in order ? order.sendRunner : undefined;
+    this.inputs.holdRunner = 'holdRunner' in order ? order.holdRunner : undefined;
+    this.tapped('sendRunner' in order ? 'sendRunner' : 'holdRunner');
   }
 
   /** Number keys pick the pitch (5-7 the specials); Q/W/E propose a spend. Both labelled in the HUD. */

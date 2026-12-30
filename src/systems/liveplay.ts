@@ -76,6 +76,8 @@ export interface FielderState {
 }
 
 export interface RunnerState {
+  /** A hold lasts until another order or a force, even after touching the bag. */
+  hold?: boolean;
   charId: string;
   isBatter: boolean;
   /** Base occupied when the play began (0 for the batter). */
@@ -352,13 +354,12 @@ export function startLivePlay(opts: {
   };
   electChaserNow(s, params, true);
 
-  // The batter always runs. Forced runners must run too — on offense right
-  // away (a caught fly returns them for free, so there's no downside); the
-  // CPU's runners wait on flies like real kids and go once it lands.
-  for (const r of s.runners) {
-    if (r.isBatter || (isForced(s, r) && (mode === 'offense' || launch.type === 'grounder'))) {
-      startLeg(s, r);
-    }
+  // Clear traffic from the front. A Classic runner waits on a catchable
+  // fly unless two are out. A tap can still gamble on the drop.
+  const go = launch.type === 'grounder' ||
+    (mode === 'offense' && (!params.manualBaserunning || opts.outs === 2));
+  for (const r of leadFirst(s.runners)) {
+    if (r.isBatter || (go && isForced(s, r))) startLeg(s, r);
   }
   return s;
 }
@@ -948,8 +949,8 @@ function tryGrabBall(s: LivePlayState, params: LiveParams, rng: () => number): v
           // be doubled off on the way. Touch it and you may be sent again.
           if (r.from !== r.startBase || r.to !== r.from) {
             r.tagging = true;
-            if (r.to !== r.from) reverseLeg(r, s.elapsed);
-            else startRetreatLeg(r);
+            if (r.to > r.from) reverseLeg(r, s.elapsed);
+            else if (r.to === r.from) startRetreatLeg(r);
           }
         } else if (r.from !== r.startBase || r.to !== r.from) {
           // Kid mode: everyone strolls back for free — no doubling off.
@@ -1392,38 +1393,47 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
 function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams): void {
   if (s.mode === 'offense') {
     if (params.manualBaserunning) {
-      // While the ball is out on the grass being relayed there is provably no
-      // play on the batter-runner: no bag is targeted, the carrier is ~300px
-      // away and the cutoff man sets up ~100px off second. Tapping for a base
-      // nobody is contesting is not a decision, it is a reflex test — and the
-      // window between reaching first (4197ms) and the ball landing back on the
-      // mound (~4470ms) is 272ms, which no 6-year-old will hit. The game runs
-      // him; the player taps only to push FURTHER.
-      //
-      // BATTER ONLY. Sending a man home from third stays a real decision, and
-      // holdRunner still works, so the player can always turn him back.
-      if (s.relay && !s.relay.delivered) {
-        const b = s.runners.find((r) => r.isBatter);
-        if (b && b.done === null && b.to === b.from && b.from >= 1) startLeg(s, b);
-      }
-      // Per-runner control. Sends work after a catch too — that's a sac fly.
-      if (inputs.sendRunner) {
-        const r = s.runners.find((o) => o.charId === inputs.sendRunner && o.done === null);
-        if (r) {
-          if (r.tagging) r.goAfterTag = true; // queued: go the moment the tag completes
-          else startLeg(s, r);
+      for (const r of leadFirst(s.runners)) {
+        if (r.done !== null || r.returning) continue;
+        const forced = !s.flyCaught && isForced(s, r) &&
+          (s.launch.type === 'grounder' || s.ball.phase !== 'flight' || s.outsBefore === 2);
+        if (inputs.holdRunner === r.charId) {
+          r.hold = true;
+          r.goAfterTag = false;
+          if (!forced && !r.tagging && r.to > r.from && r.from > 0 &&
+              !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
+            reverseLeg(r, s.elapsed);
+          }
         }
-      }
-      if (inputs.holdRunner) {
-        const r = s.runners.find((o) => o.charId === inputs.holdRunner && o.done === null);
-        // reverseLeg's own guard refuses the batter (they can't return to the
-        // plate); holding a forced runner is legal-if-unwise and stays allowed,
-        // since it's how a player deliberately starts a rundown.
-        if (r && r.to > r.from && r.progress < 1) reverseLeg(r, s.elapsed);
+        if (inputs.sendRunner === r.charId) {
+          r.hold = false;
+          if (r.tagging) r.goAfterTag = true;
+          else if (r.to < r.from && !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
+            reverseLeg(r, s.elapsed);
+          } else startLeg(s, r);
+        }
+        if (r.tagging || r.from !== r.to || s.flyCaught) continue;
+        // A runner waiting on a fly clears first when it lands. If the
+        // batter was blocked, start him on that same tick.
+        if (forced || r.from === 0) startLeg(s, r);
+        else if (!r.hold && !r.isBatter && r.from === r.startBase &&
+            s.ball.phase === 'rolling' && dist(s.ball.pos, HOME) >= BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS &&
+            dist(s.ball.pos, basePos(r.from + 1)) > LIVE.CPU_RUNNER_GREED_DIST) {
+          startLeg(s, r);
+        } else if (!r.hold && r.isBatter && s.relay && !s.relay.delivered) {
+          startLeg(s, r);
+        }
       }
       return;
     }
     if (s.flyCaught) return; // kid mode: everyone's walking back — no more advancing
+    // A deep loose ball gives existing runners one automatic advance.
+    if (!inputs.run && s.ball.phase === 'rolling' &&
+        dist(s.ball.pos, HOME) >= BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS) {
+      for (const r of leadFirst(settledRunners(s))) {
+        if (!r.isBatter && r.from === r.startBase && dist(s.ball.pos, basePos(r.from + 1)) > LIVE.CPU_RUNNER_GREED_DIST) startLeg(s, r);
+      }
+    }
     if (!inputs.run) return;
     // Lead runner first so nobody piles into an occupied base.
     for (const r of leadFirst(settledRunners(s))) startLeg(s, r);
@@ -1551,6 +1561,23 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
     (r) => r.done !== null || (!r.returning && r.to === r.from && r.from > 0)
   );
   if (everyoneSettled && s.ball.phase === 'held') {
+    // Give the offence time to react to an outfield pickup. In Classic
+    // let the actual cutoff finish even if everyone is standing on a bag.
+    if (s.mode === 'offense' && !s.flyCaught && s.runners.some(r => r.done === null)) {
+      if (s.relay && !s.relay.delivered) return;
+      const edge = BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS;
+      if (dist(s.ball.pos, HOME) >= edge) {
+        if (s.elapsed - s.heldAt < RUN2.OUTFIELD_DECISION_MS) return;
+        // Easy mode and strong arms can skip the normal cutoff. With no
+        // race left, toss it to the mound before closing the play.
+        const idx = s.fielders.findIndex(f => f.position === 'P' && dist(f.pos, HOME) < edge);
+        if (idx >= 0 && idx !== s.ball.heldBy) {
+          launchThrow(s, { kind: 'fielder', idx, at: { ...s.fielders[idx].pos } },
+            params.cpuThrowSpeed, 0, false, s.fielders[s.active]);
+          return;
+        }
+      }
+    }
     // Main mode: hold a caught fly open long enough to send a tagged-up
     // runner — otherwise the sac-fly window would slam shut instantly.
     if (

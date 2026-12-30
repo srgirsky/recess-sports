@@ -35,6 +35,7 @@ import { sprintAccelFtS2, sprintTopSpeedFts } from './athletes';
 export type Base = 0 | 1 | 2 | 3 | 4;
 
 export interface RunnerState {
+  hold?: boolean;
   charId: string;
   /** Where they stood when the play began. A foul sends everyone back to it. */
   startBase: Base;
