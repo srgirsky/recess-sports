@@ -1352,6 +1352,7 @@ function* runPlayLive(
   onEvent?: (e: SimEvent) => void
 ): Generator<LiveFrame, void, PlayInputs> {
   const s = beginPlay(spec, rng);
+  s.humanRunning = assist?.bats;
   const dt = 1 / 60;
   let guard = 0;
   frame.phase = 'live';

@@ -833,6 +833,7 @@ export const DEFENSE = {
  * field and it has to ask geometry a question the state already answers.
  */
 export const PLAY = {
+  OUTFIELD_DECISION_SEC: 1.8,
   /**
    * Hard cap on a play, seconds.
    *

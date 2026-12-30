@@ -78,6 +78,6 @@ export function controlHint(
   if (phase === 'pitch' && controls.field && stealing) return `🚨 ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
   if (phase === 'pitch' && controls.bat) return '🏏 TAP AS THE BALL REACHES THE PLATE';
   if (phase === 'live' && controls.field) return '🧤 DRAG TO RUN · TAP A BASE TO THROW';
-  if (phase === 'live' && controls.run) return '👟 TAP THE NEXT BASE TO RUN';
+  if (phase === 'live' && controls.run) return '👟 TAP PATH TO RUN · OLD BASE TO HOLD';
   return '';
 }

@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
+import { runnerOrder } from '../ui/basepaths';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -200,6 +201,7 @@ import {
 } from '../systems/mode';
 import {
   LIVE,
+  RUN2,
   CURSOR,
   JUICE,
   NET,
@@ -3958,23 +3960,11 @@ export class GameScene extends Phaser.Scene {
   private handleRunTap(p: Vec): void {
     const s = this.livePlay;
     if (!s) return;
-    const base = this.nearestBaseTo(p);
-    const send = s.runners.find(
-      (r) => r.done === null && (r.tagging ? r.startBase : r.from) + 1 === base &&
-        (r.tagging || r.to === r.from)
-    );
-    if (send) {
-      this.pendingSend = send.charId;
-      audio.pop();
-      return;
-    }
-    const back = s.runners.find(
-      (r) => r.done === null && r.to > r.from && r.progress < 1 && r.from === base
-    );
-    if (back) {
-      this.pendingHold = back.charId;
-      audio.pop();
-    }
+    const order = runnerOrder(s.runners, p, basePos, RUN2.PATH_TAP_PX);
+    if (!order) return;
+    this.pendingSend = 'sendRunner' in order ? order.sendRunner : undefined;
+    this.pendingHold = 'holdRunner' in order ? order.holdRunner : undefined;
+    audio.pop();
   }
 
   getLivePlay(): LivePlayState | undefined {

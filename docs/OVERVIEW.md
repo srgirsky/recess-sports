@@ -1038,6 +1038,21 @@ keeps the one thing the hash incidentally caught. `render.v1BundleInvariant`
 records all three attempts. **The bundle moving is evidence the sharing is real
 rather than decorative.**
 
+### Reading the play and directing runners
+
+Classic on Medium and Hard and the 3D game share a gesture. Tap the path
+ahead or the next open bag to send a runner. Tap their starting bag to hold
+or turn back when safe. A hold lasts until another order or a force. If two
+runners share a target, the bag controls the runner on it and the path picks
+out the runner behind. Tapping the grass gives no order. Classic Easy and
+Tee keep the single tap to advance the team.
+
+Classic runners wait on a fly with fewer than two outs in the individual
+control modes. They take forced advances and can take a free base on a deep
+loose ball. The 3D game still estimates races to the next bag. In both games
+a deep pickup with everyone on base leaves a short chance to send a runner
+before a routine return throw. A catch or a third out can still end the play.
+
 ### PR 14 — the input membrane: you can field
 
 `PlayInputs` has existed since PR 6 and **`stepPlay` never read it** — the

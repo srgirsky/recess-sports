@@ -1133,6 +1133,8 @@ export const STEAL_REACT = {
 
 /** Full-baserunning rules (main mode). */
 export const RUN2 = {
+  PATH_TAP_PX: 36,
+  OUTFIELD_DECISION_MS: 1800,
   /** Ball-carrier within this of an off-bag runner = tag, you're out. */
   TAG_RADIUS: 26,
   /** A runner within this of a bag counts as standing ON it (untaggable). */

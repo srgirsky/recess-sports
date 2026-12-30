@@ -103,6 +103,7 @@ export class LivePlayView {
   private landingRing?: Phaser.GameObjects.Arc;
   private baseRings: Phaser.GameObjects.Arc[] = [];
   private chargeMeter?: Phaser.GameObjects.Graphics;
+  private runPaths?: Phaser.GameObjects.Graphics;
   private goBanner?: Phaser.GameObjects.Container;
   /** The view's copy of the defensive assignment (sim order, index 0 = P). */
   private assignment: Array<{ position: PositionId; charId: string }> = [];
@@ -426,17 +427,18 @@ export class LivePlayView {
       // Main mode: the bases ARE the controls — tap ahead to send, behind to
       // turn a runner back. Rings show what's tappable.
       this.showBaseRings();
+      this.runPaths = this.scene.add.graphics().setDepth(23);
       // Just above the bottom scoreboard strip (HUD.STRIP.TOP).
-      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP A BASE TO RUN!  ◆', {
+      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP PATH TO GO  ·  TAP OLD BASE TO HOLD', {
         fill: COLORS.gold,
-        fontSize: 26,
+        fontSize: 19,
       });
       container.setDepth(95);
       this.deps.pin(container);
       this.scene.tweens.add({ targets: container, scale: 1.06, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       this.goBanner = container;
       if (opts.firstPlay) {
-        audio.say('Tap a base to send your runner!', commentatorProfile('A'), 'flush');
+        audio.say('Tap the path to go. Tap the old base to stay or turn back.', commentatorProfile('A'), 'flush');
       }
     } else {
       // Big tap-anywhere GO prompt, above the scoreboard strip.
@@ -485,6 +487,28 @@ export class LivePlayView {
       }
       this.moveLiveSprite(spr, q.x, q.y, f.pos);
     });
+
+    // Show which path each runner can take, even while the old bag is
+    // hidden under a runner. Redraw from the sim so a hold stops the cue.
+    if (this.runPaths) {
+      const g = this.runPaths.clear();
+      for (const r of s.runners) {
+        if (r.done !== null || r.returning || r.tagging) continue;
+        const from = Math.min(r.from, r.to);
+        if (from < 1 || from > 3) continue;
+        const a = project(basePos(from));
+        const b = project(basePos(from + 1));
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        const x = (a.x + b.x) / 2;
+        const y = (a.y + b.y) / 2;
+        for (const [width, color] of [[10, COLORS.ink], [6, r.hold ? COLORS.gold : 0x8aff91]]) {
+          g.lineStyle(width, color, 0.95);
+          for (const offset of [-0.7, 0.7]) {
+            g.lineBetween(x, y, x - 15 * Math.cos(angle + offset), y - 15 * Math.sin(angle + offset));
+          }
+        }
+      }
+    }
 
     // Runners. Done runners are scene-owned again (their exit animations —
     // fade on an out, hop on a score — must not be fought or their run cycle
@@ -728,6 +752,8 @@ export class LivePlayView {
     this.landingRing = undefined;
     this.chargeMeter?.destroy();
     this.chargeMeter = undefined;
+    this.runPaths?.destroy();
+    this.runPaths = undefined;
     this.goBanner?.destroy();
     this.goBanner = undefined;
     this.liveBall?.destroy();

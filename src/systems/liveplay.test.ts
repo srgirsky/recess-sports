@@ -1740,3 +1740,35 @@ describe('live play: the dive verb (main mode)', () => {
     expect(events.some((e) => e.t === 'diveMiss')).toBe(false);
   });
 });
+
+describe('offensive runner decisions', () => {
+  const params = resolveLiveParams('main');
+  const fly: Launch = { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false };
+  const play = (base: 1 | 2 | 3, outs = 0, launch = fly) => startLivePlay({
+    mode: 'offense', launch, batter: { charId: 'bat', speed: 5 },
+    baseRunners: [{ base, charId: 'lead', speed: 5 }], defense: DEFENSE, outs, params,
+  });
+  it('reads the fly with one out and goes on contact with two', () => {
+    const wait = play(1, 1);
+    expect(wait.runners[0].to).toBe(1);
+    expect(play(1, 2).runners[0].to).toBe(2);
+    expect(finishLivePlay(runPlay(wait, params, () => ({}), () => 0.9).s).outs).toBe(1);
+  });
+  it('keeps an outfield pickup live so a runner can go on a later tap', () => {
+    const s = play(2);
+    s.runners[1].done = 'out';
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { x: 480, y: 230 };
+    s.ball.pos = { ...s.fielders[s.active].pos };
+    stepLivePlay(s, {}, 50, params, () => 0.9);
+    expect(s.phase).toBe('live');
+    stepLivePlay(s, { sendRunner: 'lead' }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(3);
+  });
+  it('a hold cannot undo a force on the ground', () => {
+    const s = play(1, 0, grounderToShort);
+    stepLivePlay(s, { holdRunner: 'lead' }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(2);
+  });
+});

@@ -101,6 +101,8 @@ import {
   type RunnerState,
 } from './runners';
 import {
+  HOME,
+  SECOND,
   BASE_COVER,
   basePos,
   clampToField,
@@ -237,6 +239,7 @@ export interface PlayInputs {
 }
 
 export interface PlayState {
+  humanRunning?: boolean;
   phase: 'live' | 'done';
   elapsedSec: number;
   geo: FieldGeometry;
@@ -472,6 +475,11 @@ export function stepPlay(s: PlayState, dtSec: number, inputs: PlayInputs = {}): 
   if (s.pendingReelect) reelect(s, true);
 
   maybeThrow(s, inputs);
+  // Latch the order before a runner can round a bag on this very tick.
+  for (const r of s.runners) {
+    if (inputs.holdRunner === r.charId && !isForced(s, r)) r.hold = true;
+    if (inputs.sendRunner === r.charId) r.hold = false;
+  }
   moveRunners(s, dtSec);
   carrierTouchesBags(s);
   decideRunning(s, inputs);
@@ -1325,12 +1333,12 @@ function decideRunning(s: PlayState, inputs: PlayInputs): void {
     .sort((a, b) => b.from - a.from);
 
   for (const r of settled) {
-    if (!mayBeSent(r, s.elapsedSec)) continue;
+    if (!mayBeSent(r, s.elapsedSec) && inputs.sendRunner !== r.charId) continue;
     const next = Math.min(4, r.from + 1) as Base;
     // ★ A HELD RUNNER STAYS, UNLESS HE IS FORCED. Holding a forced runner is not
     // a decision a player is allowed to make — the batter is coming and the bag
     // is his, which is what `isForced` means. v1 draws the same line.
-    if (inputs.holdRunner === r.charId && !isForced(s, r)) continue;
+    if (r.hold && !isForced(s, r)) continue;
     // ★ A SENT RUNNER GOES WITHOUT ASKING `worthTaking`. The CPU declines races
     // it projects to lose; a person is allowed to gamble, and being thrown out
     // is the cost. `send` still refuses an occupied bag, because that guard is
@@ -1354,7 +1362,10 @@ function decideRunning(s: PlayState, inputs: PlayInputs): void {
   // his speed, which is what makes the decision a real one.
   if (inputs.holdRunner) {
     const r = s.runners.find((x) => x.charId === inputs.holdRunner && x.done === null);
-    if (r && !isSettled(r) && !isForced(s, r)) reverseLeg(r, s.elapsedSec);
+    if (r && r.to > r.from && !isForced(s, r) && baseIsOpen(s, r, r.from)) reverseLeg(r, s.elapsedSec);
+  } else if (inputs.sendRunner) {
+    const r = s.runners.find(x => x.charId === inputs.sendRunner && x.done === null);
+    if (r && r.to < r.from && baseIsOpen(s, r, r.from)) reverseLeg(r, s.elapsedSec);
   }
 }
 
@@ -1414,7 +1425,7 @@ function worthTaking(s: PlayState, r: RunnerState, next: Base): boolean {
  * `runners.ts` keeps momentum through a bag precisely so this can exist.
  */
 function maybeRoundBag(s: PlayState, r: RunnerState): void {
-  if (s.flyCaught || s.homeRun || r.done !== null || r.from < 1 || r.from >= 3) return;
+  if (r.hold || s.flyCaught || s.homeRun || r.done !== null || r.from < 1 || r.from >= 3) return;
   const next = (r.from + 1) as Base;
   if (worthTaking(s, r, next) && baseIsOpen(s, r, next)) send(s, r, next);
 }
@@ -1474,7 +1485,27 @@ function checkTermination(s: PlayState): void {
   // A guard that no test can distinguish from its absence is the thing this
   // project keeps finding in v1.
   const everyoneSettled = s.runners.every((r) => r.done !== null || (isSettled(r) && r.from > 0));
-  if (everyoneSettled && s.heldBy !== null) endPlay(s);
+  if (everyoneSettled && s.heldBy !== null) {
+    // Keep the human decision open after an outfield pickup, even if the
+    // defence has no throw worth making. Never extend a catch or empty play.
+    const carrier = s.fielders[s.heldBy];
+    const edge = dist(SECOND, HOME);
+    if (s.humanRunning && !s.flyCaught && s.runners.some(r => r.done === null) &&
+        dist(carrier.p, HOME) > edge) {
+      if (s.elapsedSec - s.heldAtSec < PLAY.OUTFIELD_DECISION_SEC) return;
+      // A routine return must still be a real throw within this kid's range.
+      // Keep the ordinary relay budget even if the receiver moves away.
+      const idx = s.fielders.findIndex(f => dist(f.p, HOME) <= edge &&
+        !isFrozen(f, s.elapsedSec) && throwFlightSec(carrier.p, f.p, carrier.arm) !== null);
+      if (idx >= 0 && s.relayLegs < PLAY.RELAY_MAX_LEGS) {
+        const at = { ...s.fielders[idx].p };
+        s.relayLegs++;
+        release(s, { kind: 'fielder', idx, at }, at);
+        return;
+      }
+    }
+    endPlay(s);
+  }
 }
 
 function endPlay(s: PlayState): void {

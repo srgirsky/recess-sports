@@ -1076,3 +1076,18 @@ describe('★ the runner verbs: a person may send, and may hold', () => {
     expect(outcome.baseIds.filter(Boolean).length + (outcome.batterOut ? 1 : 0)).toBeGreaterThan(0);
   });
 });
+
+it('leaves a bounded chance to run after a deep pickup on the human side', () => {
+  const s = beginPlay(spec(GAP), makeRng('deep pickup'));
+  s.humanRunning = true;
+  const r = s.runners[0];
+  r.from = r.to = 1;
+  r.hold = true;
+  s.heldBy = s.active;
+  s.heldAtSec = s.elapsedSec;
+  s.fielders[s.active].p = { x: 0, z: 155 };
+  stepPlay(s, TICK);
+  expect(s.phase).toBe('live');
+  stepPlay(s, TICK, { sendRunner: r.charId });
+  expect(r.to).toBe(2);
+});
