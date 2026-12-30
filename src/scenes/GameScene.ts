@@ -1197,7 +1197,12 @@ export class GameScene extends Phaser.Scene {
     // fence structure, so no grass shows above the wall where the arc dips. ---
     const sky = this.add.graphics();
     sky.fillGradientStyle(0x8fd0ff, 0x8fd0ff, 0xd4efff, 0xd4efff, 1);
-    const skyPts: Phaser.Geom.Point[] = [new Phaser.Geom.Point(0, 0), new Phaser.Geom.Point(W, 0)];
+    // Gradients on triangulated polygons repeat at every triangle. Finish
+    // the gradient above the highest fence point and extend a flat band.
+    const band = skyBase - 32;
+    sky.fillRect(0, 0, W, band);
+    sky.fillStyle(0xd4efff);
+    const skyPts: Phaser.Geom.Point[] = [new Phaser.Geom.Point(0, band), new Phaser.Geom.Point(W, band)];
     for (let x = W; x >= 0; x -= 32) skyPts.push(new Phaser.Geom.Point(x, wallY(x) - 30));
     sky.fillPoints(skyPts, true);
     // Sun + soft glow, top-LEFT — the whole game is lit from the upper-left
@@ -1208,23 +1213,6 @@ export class GameScene extends Phaser.Scene {
     // A couple of clouds.
     this.cloud(320, Math.round(skyBase * 0.48));
     this.cloud(660, Math.round(skyBase * 0.34));
-
-    // Separate ink layer: only the scenery redraws when a ball lands.
-    const skyline = this.add.graphics();
-    const cap = (x: number) => wallY(x) - (look.fenceStyle === 'planks' ? 38 : 26);
-    const paint = (hitX = 0, beat = 0) => {
-      paintBallpark(skyline.clear(), look, 0, W, cap, skyBase - 40, hitX, beat);
-    };
-    paint();
-    let response: Phaser.Tweens.Tween | undefined;
-    this.wakeSkyline = (hitX) => {
-      response?.stop();
-      response = this.tweens.addCounter({
-        from: 0, to: 1, yoyo: true, duration: 320, ease: 'Sine.easeOut',
-        onUpdate: (t) => paint(hitX, t.getValue() ?? 0),
-        onComplete: () => paint(),
-      });
-    };
 
     // --- Outfield fence: a band that follows the venue's fence ARC (rounded,
     // deepest toward center — plus the sandlot's slant), sampled across the
@@ -1249,6 +1237,23 @@ export class GameScene extends Phaser.Scene {
         trees.fillCircle(x + (big ? 14 : 9), y + 5, big ? 14 : 9);
       }
     }
+    // Separate ink layer: only the scenery redraws when a ball lands.
+    const skyline = this.add.graphics();
+    const cap = (x: number) => wallY(x) - (look.fenceStyle === 'planks' ? 38 : 26);
+    const paint = (hitX = 0, beat = 0) => {
+      paintBallpark(skyline.clear(), look, 0, W, cap, skyBase - 40, hitX, beat);
+    };
+    paint();
+    let response: Phaser.Tweens.Tween | undefined;
+    this.wakeSkyline = (hitX) => {
+      response?.stop();
+      response = this.tweens.addCounter({
+        from: 0, to: 1, yoyo: true, duration: 320, ease: 'Sine.easeOut',
+        onUpdate: (t) => paint(hitX, t.getValue() ?? 0),
+        onComplete: () => paint(),
+      });
+    };
+
     const fence = this.add.graphics();
     // A short arc-following quad column between two wall offsets — the unit
     // both plank boards and wall panels are built from.

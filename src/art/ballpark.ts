@@ -19,7 +19,10 @@ export function paintBallpark(
   const scale = width / 960;
   const x = (u: number) => left + u * scale;
   const lift = (u: number) => beat * Math.max(0, 1 - Math.abs(x(u) - impactX) / (width * 0.55));
-  const y = (u: number, v: number) => cap(x(u)) - v * height / 150;
+  // The sea horizon stays level above the curved wooden fence. Let the
+  // water continue behind the fence so a boat never appears above the sea.
+  const sea = look.landmark === 'castle' ? cap(x(480)) : undefined;
+  const y = (u: number, v: number) => (sea ?? cap(x(u))) - v * height / 150;
   const rect = (u: number, v: number, w: number, h: number, color: number) =>
     g.fillStyle(color).fillRect(x(u), y(u, v), w * scale, h * height / 150);
   const disk = (u: number, v: number, r: number, color: number) =>
@@ -85,6 +88,7 @@ export function paintBallpark(
         disk(u + 63, h + 13, 7, cream);
       }
       for (const u of [275, 578]) {
+        for (const post of [u, u + 118]) rect(post - 2, 77, 4, 80, 0x704637);
         line(u, 70, u + 118, 70, slate, 2);
         for (let j = 0; j < 4; j++) {
           const a = u + 8 + j * 28;
@@ -111,19 +115,20 @@ export function paintBallpark(
         for (let i = -2; i <= 2; i++) line(u + i * 8, 31, u + i * 5 + lift(u) * 16, 9 + lift(u) * 9, cream, 2);
         rect(u - 20, 33, 40, 6, 0xff642d);
       }
+      for (const a of [460, 503]) rect(a, 94, 4, 14, slate);
       rect(456, 130, 55, 39, 0x82574c);
       tri(449, 128, 483, 148, 517, 128, slate);
       for (const v of [98, 120]) rect(454, v, 59, 4, slate);
       break;
     case 'castle':
-      rect(0, 47, 960, 68, 0x47bfc6);
+      rect(0, 51, 960, 104, 0x47bfc6);
       for (let i = 0; i < 28; i++) rect(i * 36, 40 - i % 5 * 8, 21, 3, 0xaff5df);
       for (const u of [104, 675]) {
-        rect(u, 59, 170, 70, 0xe5ae5b);
+        rect(u, 59, 170, 94, 0xe5ae5b);
         for (const off of [0, 66, 132]) {
           const a = u + off, h = off === 66 ? 115 : 81;
-          rect(a, h, 41, h + 5, 0xffd783);
-          rect(a + 30, h, 11, h + 5, 0xd38c4c);
+          rect(a, h, 41, h + 35, 0xffd783);
+          rect(a + 30, h, 11, h + 35, 0xd38c4c);
           for (let i = 0; i < 3; i++) rect(a + 15 * i, h + 10, 11, 12, 0xffd783);
           disk(a + 19, h - 19, 7, 0x986142);
           rect(a + 12, h - 19, 14, 13, 0x986142);
@@ -139,8 +144,8 @@ export function paintBallpark(
       break;
     case 'barn':
       for (const u of [140, 520, 850]) tri(u - 300, 0, u, 95, u + 300, 0, 0x9fc669);
-      rect(623, 106, 53, 120, 0xbcbfae);
       disk(649, 106, 27, slate);
+      rect(622, 106, 54, 117, 0xbcbfae);
       for (let i = 0; i < 18; i++) tree(18 + 56 * i, 27 + (i % 3) * 9, 29, true);
       rect(685, 76, 140, 82, 0xc14d36);
       tri(668, 76, 755, 124, 842, 76, 0x993d34);

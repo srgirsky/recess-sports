@@ -75,7 +75,7 @@ import { AnimationDirector } from '../render/AnimationDirector';
 import { attachBatProp, attachGloveProp, attachSignatureProp, attachTeamBandProp, paintTeamBand } from '../render/props';
 import { buildProceduralClips } from '../render/proceduralClips';
 import { heroClipFor, performanceFor } from '../render/performance';
-import { impactStrength } from '../render/impactCues';
+import { impactStrength, surfaceImpact } from '../render/impactCues';
 import {
   PITCH_DELIVERY_RELEASE_SEC,
   cpuSwingCue,
@@ -370,6 +370,8 @@ export class GameView {
   private fireworks: Fireworks | null = null;
   /** Plate-scale spark pool: same system as the sky shells, sized for 18ft away. */
   private impactBurst: Fireworks | null = null;
+  /** The wide camera needs a larger fleck than the plate camera. */
+  private surfaceBurst: Fireworks | null = null;
   private burstQueue: Array<{ delay: number; x: number; z: number; h: number; color: number }> = [];
   private impactPunch = 0;
   private uniformIdx = { away: 0, home: 1 };
@@ -2267,6 +2269,16 @@ export class GameView {
     }
 
     for (const event of play.events) {
+      if (event.t === 'land' || event.t === 'carom' || event.t === 'bonk') {
+        const cue = surfaceImpact(event.t, VENUE_GEOMETRY[this.venue], VENUE_LOOKS[this.venue]);
+        const { x, y, z } = play.ball.p;
+        if (!this.surfaceBurst) {
+          this.surfaceBurst = new Fireworks({ sizeFt: 1.5 });
+          this.scene.add(this.surfaceBurst.points);
+        }
+        this.surfaceBurst.spawn(x, z, Math.max(0.4, y), cue.color, cue);
+        continue;
+      }
       if (event.t === 'dive') {
         const clip = diveClip(play, event.fielder);
         this.diveClips.set(event.fielder, clip);
@@ -2706,6 +2718,7 @@ export class GameView {
     }
     this.fireworks?.update(dt);
     this.impactBurst?.update(dt);
+    this.surfaceBurst?.update(dt);
 
     if (this.frame) {
       for (const fn of this.frameTap) fn(this.frame);
@@ -3434,7 +3447,6 @@ export class GameView {
     this.applySky();
   }
 
-  /** Three staggered team-colour bursts over the outfield. */
   /**
    * A quick spark shower at the point of contact, scaled by how well the ball
    * was struck. Small soft embers, short lives: juice that reads as a flash
@@ -3452,6 +3464,7 @@ export class GameView {
     });
   }
 
+  /** Three staggered team-colour bursts over the outfield. */
   private queueFireworks(): void {
     const side = this.frame?.half === 'bottom' ? 'home' : 'away';
     const hex = Number(
@@ -3502,6 +3515,7 @@ export class GameView {
       // (2026-09-29 playthrough). The live game never shows them.
       this.fireworks?.update(1 / SIM_HZ);
       this.impactBurst?.update(1 / SIM_HZ);
+      this.surfaceBurst?.update(1 / SIM_HZ);
     }
     return this.frame;
   }

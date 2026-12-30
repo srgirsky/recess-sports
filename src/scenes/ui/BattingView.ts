@@ -408,7 +408,6 @@ export class BattingView {
     // Venue fence band on the horizon (same look descriptors as drawField).
     // Taller than the old 46px band, with real construction per style.
     const fenceTop = HORIZON - 58;
-    paintBallpark(g, look, 0, W, () => fenceTop, 158);
     if (look.treeline && look.stands) {
       // Haze-tinted treetops peeking over the wall.
       for (let x = 8; x < W; x += 60) {
@@ -417,6 +416,7 @@ export class BattingView {
         g.fillCircle(x, fenceTop - (big ? 14 : 6) - ((x * 7) % 8), big ? 17 : 11);
       }
     }
+    paintBallpark(g, look, 0, W, () => fenceTop, 158);
     if (look.fenceStyle === 'chainlink') {
       // Playground chain-link: a low windscreen base, tall see-through
       // diamonds up to a top-rail pipe, and full-height posts.
