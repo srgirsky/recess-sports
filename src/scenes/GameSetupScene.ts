@@ -31,6 +31,7 @@ import {
 } from '../systems/settings';
 import * as audio from '../systems/audio';
 import { commentatorProfile } from '../systems/voices';
+import { setupHelp } from '../ui/setupHelp';
 import { makeButton } from '../ui/Button';
 import { ribbon, pill, heading } from '../ui/theme';
 import { row, columnGroups, hitFromBox, remeasureText, type Item } from '../ui/layout';
@@ -150,6 +151,7 @@ export class GameSetupScene extends Phaser.Scene {
       ]
     ).forEach(({ on, label }) => {
       const c = this.choiceChip(label, () => {
+        if (DIFFICULTY_TIERS[this.settings.difficulty].mode !== 'main') return;
         this.settings.errors = on;
         saveSettings(this.settings);
         audio.pop();
@@ -170,6 +172,7 @@ export class GameSetupScene extends Phaser.Scene {
       ]
     ).forEach(({ key, label }) => {
       const c = this.choiceChip(label, () => {
+        if (DIFFICULTY_TIERS[this.settings.difficulty].mode !== 'main') return;
         this.settings[key] = !this.settings[key];
         saveSettings(this.settings);
         audio.pop();
@@ -240,7 +243,22 @@ export class GameSetupScene extends Phaser.Scene {
     hitFromBox(reset.container);
     reset.container.on('pointerdown', () => this.resetAll());
 
-    row([back.container, reset.container], { left: 24, y: FOOT_Y, gap: 20 });
+    const guide = setupHelp([
+      ['Oopsies', 'On Medium and Hard, either team can drop a catch, fumble a ball or throw wild. Turn this off to skip those mistakes.'],
+      ['Swing Spot', 'Move the target to meet the ball, then swing. Turn it off to focus on timing.'],
+      ['Pitch Locator', 'Pick a pitch, tap a square to aim, then time your throw. Turn it off to go straight to timing.'],
+      ['How hard?', 'Start with Tee-Ball for slow pitches or Easy for help in the field. Both skip Oopsies and aiming. Medium adds those choices. Hard gives less fielding help.'],
+      ['Choose a game', 'Game lets you draft a team. Practice lets you keep batting. Watch lets the computer play both teams.'],
+      ['Innings', 'Each team gets a turn to bat in an inning. Pick 1 for a quick game.'],
+      ['Choose a field', 'Use the arrows to try different fields. Balls race across the Blacktop and slow down in the Sandbox.'],
+      ['Reset All', 'Go back to Game, Medium, 2 innings and the Park with Oopsies and both helpers on.'],
+    ], (line) => audio.say(line, commentatorProfile('A'), 'flush'));
+    document.body.append(guide);
+    this.events.once('shutdown', () => guide.remove());
+    const help = pill(this, 0, 0, '?  HELP', { fontSize: 20, minW: 130 });
+    hitFromBox(help.container);
+    help.container.on('pointerup', () => guide.showModal());
+    row([back.container, reset.container, help.container], { left: 24, y: FOOT_Y, gap: 20, maxW: LEFT.maxW });
 
     this.styleAll();
   }
@@ -283,7 +301,7 @@ export class GameSetupScene extends Phaser.Scene {
     for (const p of this.typePills) set(p.c, p.t === this.gameType);
     for (const p of this.diffPills) set(p.c, p.d === this.settings.difficulty);
     for (const p of this.inningPills) set(p.c, p.n === this.settings.innings);
-    for (const p of this.errorPills) set(p.c, p.on === this.settings.errors);
+    for (const p of this.errorPills) set(p.c, p.on === (classic && this.settings.errors));
     for (const p of this.helperPills) {
       // Helpers only apply in classic (medium/hard); dim them hard in kid modes.
       const enabled = classic;

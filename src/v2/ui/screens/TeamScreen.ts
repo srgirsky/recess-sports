@@ -13,6 +13,7 @@
 // does not clash.
 // ---------------------------------------------------------------------------
 
+import { setupHelp } from '../../../ui/setupHelp';
 import { button, el } from '../dom';
 import type { Screen } from '../Router';
 import {
@@ -169,6 +170,18 @@ export class TeamScreen implements Screen {
     // The choice rows scroll inside `.screen-scroll`; the head and the hero
     // stay on glass, so PLAY BALL is always visible (round-2 re-audit).
     const scroll = el('div', 'screen-scroll');
+    const guide = setupHelp([
+      ['Team name', 'Pick a jersey color and a logo to name your team.'],
+      ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
+      ['T-Ball', 'Slow pitches down the middle, lots of swing help and no steals by the other team.'],
+      ['Rookie', 'Face different pitches with some swing help. The other team still skips steals.'],
+      ['Normal', 'Aim and time your own swing. Watch for runners stealing a base!'],
+      ['All-Star', 'Face tougher hitters and pitches aimed at the edges of the strike zone.'],
+      ['Game length', 'Each inning gives both teams a turn to bat. Minutes are an estimate.'],
+      ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to bat in draft order.'] as const] : []),
+    ]);
+    this.root.append(guide);
+    times.append(button('?  HELP', () => guide.showModal(), 'timechip'));
     scroll.append(colours, logos, venues, skills, lengths, times);
     if (this.onOrder) {
       const order = el('div', 'team-row team-row--order');
