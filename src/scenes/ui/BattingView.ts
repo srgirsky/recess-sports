@@ -16,6 +16,7 @@
 
 import { isShifted, type Alignment } from '../../systems/alignment';
 import Phaser from 'phaser';
+import { paintBallpark } from '../../art/ballpark';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS, PLATE_VIEW, ANIM, ALIGN } from '../../config';
 import type { VenueDef } from '../../data/venues';
 import type { PositionId } from '../../systems/geometry';
@@ -407,7 +408,8 @@ export class BattingView {
     // Venue fence band on the horizon (same look descriptors as drawField).
     // Taller than the old 46px band, with real construction per style.
     const fenceTop = HORIZON - 58;
-    if (look.treeline) {
+    paintBallpark(g, look, 0, W, () => fenceTop, 158);
+    if (look.treeline && look.stands) {
       // Haze-tinted treetops peeking over the wall.
       for (let x = 8; x < W; x += 60) {
         const big = ((x / 60) | 0) % 2 === 0;

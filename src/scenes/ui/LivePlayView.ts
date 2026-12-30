@@ -66,6 +66,7 @@ export interface LivePlayViewDeps {
   pin: (o: Phaser.GameObjects.Container) => void;
   /** Venue look, for the carom burst color. */
   look: VenueDef['look'];
+  wakeSkyline: (hitX: number) => void;
 }
 
 /** Per-play sprite setup payload for beginPlay. */
@@ -198,7 +199,8 @@ export class LivePlayView {
         break;
       case 'land': {
         const lq = project(s.ball.pos);
-        burst(this.scene, lq.x, lq.y, COLORS.dirt, 6);
+        this.deps.wakeSkyline(lq.x);
+        burst(this.scene, lq.x, lq.y, this.deps.look.asphalt ? 0x9bd9ff : this.deps.look.grassDark, 6);
         // Chalk ring marking the landing spot — reads at a glance where the
         // ball came down even if you were watching your runner.
         const ring = this.scene.add.ellipse(lq.x, lq.y, 26, 11).setStrokeStyle(4, COLORS.white, 0.85).setDepth(13);
@@ -215,13 +217,16 @@ export class LivePlayView {
       }
       case 'bonk': {
         const kq = project(s.ball.pos);
-        floatingText(this.scene, kq.x, kq.y - 40, 'BONK! 🌳', COLORS.white, 26);
-        burst(this.scene, kq.x, kq.y - 20, 0x529a49, 8);
+        this.deps.wakeSkyline(kq.x);
+        const apples = this.deps.look.landmark === 'barn';
+        floatingText(this.scene, kq.x, kq.y - 40, apples ? 'BONK! 🍎' : 'BONK! 🌳', COLORS.white, 26);
+        burst(this.scene, kq.x, kq.y - 20, apples ? 0xe54b36 : 0x529a49, 8);
         audio.pop();
         break;
       }
       case 'carom': {
         const cq = project(s.ball.pos);
+        this.deps.wakeSkyline(cq.x);
         floatingText(this.scene, cq.x, cq.y - 36, 'OFF THE WALL!', COLORS.gold, 26);
         burst(this.scene, cq.x, cq.y - 12, this.deps.look.fenceTrim, 8);
         screenShake(this.scene, 2);

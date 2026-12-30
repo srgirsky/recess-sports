@@ -44,6 +44,7 @@ export interface VenueDef {
    *  field renderer data-driven — new venues pick a combination instead of
    *  growing another `venue.id` branch in drawField. */
   look: {
+    landmark: 'grandstand' | 'backyard' | 'school' | 'castle' | 'barn';
     grass: number;
     grassDark: number;
     dirt: number;
@@ -82,6 +83,7 @@ export const VENUES: Record<VenueId, VenueDef> = {
     bounceMult: 1,
     obstacles: [],
     look: {
+      landmark: 'grandstand',
       grass: 0x5bbf5a,
       grassDark: 0x4aa84a,
       dirt: 0xc98a4b,
@@ -110,6 +112,7 @@ export const VENUES: Record<VenueId, VenueDef> = {
     bounceMult: 0.8, // dead hops off the lumpy lawn
     obstacles: [{ x: 330, y: 262, r: 30, kind: 'tree' }], // the old oak in left-center
     look: {
+      landmark: 'backyard',
       grass: 0x71b356,
       grassDark: 0x60a24a,
       dirt: 0xb97f45,
@@ -138,6 +141,7 @@ export const VENUES: Record<VenueId, VenueDef> = {
     bounceMult: 1.3, // hot asphalt — the ball SPRINGS
     obstacles: [],
     look: {
+      landmark: 'school',
       grass: 0x4a4f5a, // asphalt
       grassDark: 0x42474f,
       dirt: 0x5a606c, // painted "dirt" zones
@@ -168,6 +172,7 @@ export const VENUES: Record<VenueId, VenueDef> = {
     bounceMult: 0.45,
     obstacles: [],
     look: {
+      landmark: 'castle',
       grass: 0xe6cf95, // dry sand
       grassDark: 0xd4ba7c,
       dirt: 0xc49c62, // wet, packed sand for the basepaths
@@ -200,6 +205,7 @@ export const VENUES: Record<VenueId, VenueDef> = {
       { x: 615, y: 262, r: 24, kind: 'tree', fruit: true }, // the 2B–RF gap
     ],
     look: {
+      landmark: 'barn',
       grass: 0x63b04f,
       grassDark: 0x529c41,
       dirt: 0xb98146,
