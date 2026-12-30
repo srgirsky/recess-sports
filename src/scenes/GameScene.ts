@@ -5457,12 +5457,12 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    const act = () => {
+    const act = (sendAll = false) => {
       if (this.spectator || this.remoteActs() || this.pauseRequested || this.replaying) return;
       if (this.phase === 'pitching') this.onSwing();
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {
-        if (this.features.manualBaserunning) {
+        if (this.features.manualBaserunning && !sendAll) {
           // Keyboard shortcut: send the lead settled runner.
           const s = this.livePlay;
           const lead = s?.runners
@@ -5482,7 +5482,7 @@ export class GameScene extends Phaser.Scene {
       }
     };
     this.input.keyboard?.on('keydown-SPACE', (e: KeyboardEvent) => {
-      if (!e.repeat) act();
+      if (!e.repeat) act(e.shiftKey);
     });
     this.bindTimingButton(act);
 

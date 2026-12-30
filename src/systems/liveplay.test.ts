@@ -1754,6 +1754,23 @@ describe('offensive runner decisions', () => {
     expect(play(1, 2).runners[0].to).toBe(2);
     expect(finishLivePlay(runPlay(wait, params, () => ({}), () => 0.9).s).outs).toBe(1);
   });
+  it('the batter runs on a high fly and waits short of an occupied first', () => {
+    const s = play(1, 0, { ...fly, hangMs: 6000 });
+    for (let i = 0; i < 100; i++) stepLivePlay(s, {}, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(1);
+    expect(s.runners[1].progress).toBeGreaterThan(0);
+    expect(s.runners[1].from).toBe(0);
+    expect(s.runners[1].to).toBe(1);
+  });
+  it('an explicit team order overrides a fly read but respects an individual hold', () => {
+    const s = play(1);
+    stepLivePlay(s, { run: true }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(2);
+    const held = play(1);
+    stepLivePlay(held, { holdRunner: 'lead' }, 50, params, () => 0.9);
+    stepLivePlay(held, { run: true }, 50, params, () => 0.9);
+    expect(held.runners[0].to).toBe(1);
+  });
   it('keeps an outfield pickup live so a runner can go on a later tap', () => {
     const s = play(2);
     s.runners[1].done = 'out';
