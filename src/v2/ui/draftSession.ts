@@ -123,3 +123,12 @@ export function completeDraft(state: DraftState, rng: () => number): DraftState 
   }
   return next;
 }
+
+
+/** Usually show the final pick. Introduce a walk-only batter the player
+ * didn't inspect first, without changing the picks or the batting order. */
+export function autoPickSpotlight(
+  team: readonly string[], picked: number, waitsForWalk: (id: string) => boolean
+): string | null {
+  return team.slice(picked).find(waitsForWalk) ?? team[team.length - 1] ?? null;
+}

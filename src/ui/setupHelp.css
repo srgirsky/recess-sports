@@ -87,3 +87,17 @@
   .setup-guide:has(.setup-guide-focus) h2 { display: none; }
   .setup-guide-cards { max-height: 27dvh; }
 }
+
+/* On the 3D team screen the first four entries are the difficulty choices. */
+@media (min-width: 510px) {
+  .setup-guide-levels .setup-guide-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .setup-guide-levels .setup-guide-tip {
+    grid-column: 1 / -1;
+    font-size: 0.9em;
+  }
+  .setup-guide-levels .setup-guide-tip:nth-child(-n + 4) {
+    grid-column: auto;
+  }
+}

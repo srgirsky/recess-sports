@@ -29,7 +29,7 @@ import {
   TEAM_LOGOS,
   type TeamIdentity,
 } from '../systems/team';
-import { queueTeamTextures, teamSuffix } from '../art/textureFactory';
+import { poseKey, queueTeamTextures, setTeamVariant, teamSuffix } from '../art/textureFactory';
 import { UNIFORM_COLORS } from '../art/palette';
 import { getGamesPlayed } from '../systems/picklog';
 import { getSeason, saveSeason } from '../systems/season';
@@ -73,6 +73,7 @@ const PAD_SPOTS: Record<PositionId, { x: number; y: number }> = {
 interface Chip {
   container: Phaser.GameObjects.Container;
   ring: Phaser.GameObjects.Arc;
+  portrait: Phaser.GameObjects.Image;
   kind: 'order' | 'pos';
   /** Order index or position id. */
   slot: number | PositionId;
@@ -218,6 +219,8 @@ export class LineupScene extends Phaser.Scene {
 
     this.buildChips();
     this.buildIdentityPicker();
+    this.load.on('complete', this.updatePortraits, this);
+    this.events.once('shutdown', () => this.load.off('complete', this.updatePortraits, this));
     this.queueJerseys();
 
     const auto = makeButton(this, {
@@ -457,6 +460,16 @@ export class LineupScene extends Phaser.Scene {
     this.load.start();
   }
 
+  /** Both copies of each kid wear the chosen team's uniform. Read the
+   * latest selection when loading finishes, even after rapid colour changes. */
+  private updatePortraits(): void {
+    setTeamVariant(this.editingTeam, teamSuffix(this.identity.color, this.identity.logo));
+    for (const chip of this.chips) {
+      const key = poseKey(this.idAt(chip), 'stand');
+      if (this.textures.exists(key)) chip.portrait.setTexture(key);
+    }
+  }
+
   /** (Re)draw every chip from the current plan. */
   private buildChips(): void {
     for (const c of this.chips) c.container.destroy();
@@ -500,7 +513,7 @@ export class LineupScene extends Phaser.Scene {
       .circle(0, 0, kind === 'order' ? 41 : 37)
       .setStrokeStyle(5, COLORS.gold, 1)
       .setVisible(false);
-    const img = this.add.image(0, 2, id).setOrigin(0.5, 0.55);
+    const img = this.add.image(0, 2, poseKey(id, 'stand')).setOrigin(0.5, 0.55);
     img.setScale((kind === 'order' ? 62 : 54) / img.height);
     const tag = this.add
       .text(kind === 'order' ? -34 : 0, kind === 'order' ? -26 : 34, label, {
@@ -531,7 +544,7 @@ export class LineupScene extends Phaser.Scene {
     c.setSize(box.w, box.h);
     tagUi(c, { role: 'card', ...box, label: char.name.split(' ')[0] });
     hitFromBox(c);
-    const chip: Chip = { container: c, ring, kind, slot };
+    const chip: Chip = { container: c, ring, portrait: img, kind, slot };
     c.on('pointerdown', () => this.tapChip(chip, char.name));
     popIn(this, c, 1);
     return chip;

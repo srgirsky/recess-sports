@@ -15,7 +15,7 @@ try {
   // Keep resource use predictable on laptops and software WebGL runners.
   for (const [game, drive, width, height] of [['classic', classic, 960, 640], ['v2', three, 880, 480]]) {
     // Leave no stale evidence from a previous run, even on an early exit.
-    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'result']) {
+    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'final', 'result']) {
       await rm(`${dir}/${game}-${label}.jpg`, { force: true });
     }
     const browser = await chromium.launch({ args: ['--mute-audio', game === 'classic' ? '--disable-webgl' : '--enable-unsafe-swiftshader'] });
@@ -387,6 +387,16 @@ async function three(page, url, shot, trace) {
         seek(f => f.phase !== 'windup');
         const { kind, crossing } = game.frame.pitch;
         seek(f => f.phase !== 'pitch');
+        if (game.frame.phase === 'windup' && game.stealRun) {
+          const clock = game.windupElapsed;
+          game.devPaint(1);
+          if (game.onTheMound || game.pickerEl.classList.contains('is-open') || game.windupElapsed !== clock)
+            throw Error('The next pitch started on the steal camera');
+          seek(() => !game.stealRun);
+          game.devPaint(1);
+          if (!game.onTheMound || !game.pickerEl.classList.contains('is-open'))
+            throw Error('Pitcher did not get control back after the steal');
+        }
         // A taken ball or strike leaves a visible review at the plate.
         // Balls put in play and steals cut to the field instead.
         if (game.frame?.phase !== 'live' && game.crossingSec > 0 && !game.stealRun && !game.screenCue) {
@@ -452,7 +462,20 @@ async function three(page, url, shot, trace) {
         assert.ok(await page.evaluate(() => !game.inputs.pointer), 'Steering persisted after release');
         dragged = true;
       }
-      await page.evaluate(() => seek(f => f.phase !== 'live'));
+      const lastCall = await page.evaluate(() => {
+        seek(f => f.phase !== 'live');
+        if (!game.hold || game.frame.phase !== 'between') return null;
+        const f = game.frame;
+        if (f.inning < game.regulation || f.half !== 'bottom' ||
+            !(f.homeScore > f.awayScore || (f.outs === 3 && f.homeScore < f.awayScore))) return null;
+        game.devPaint(1);
+        return { call: game.controlHintEl.innerText, hud: document.querySelector('#hud').innerText };
+      });
+      if (lastCall) {
+        await shot('final');
+        assert.match(lastCall.call, /GAME OVER/, 'Missing end-of-game call on a decisive play');
+        assert.doesNotMatch(lastCall.hud, /YOU (PITCH|BAT)/, 'Another turn was advertised after the game ended');
+      }
     }
   }
   throw Error('3D never reached the result');

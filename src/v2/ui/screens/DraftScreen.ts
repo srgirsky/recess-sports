@@ -23,6 +23,7 @@ import { button, el } from '../dom';
 import type { Screen } from '../Router';
 import {
   completeDraft,
+  autoPickSpotlight,
   isDraftComplete,
   pickByCpu,
   pickByFriend,
@@ -92,6 +93,7 @@ export class DraftScreen implements Screen {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Set while the CPU is picking, so a fast second tap cannot double-pick. */
   private busy = false;
+  private autoFilled = false;
   private spotlightId: string | null;
   private spotlightMode: DraftSpotlightMode = 'pick';
   private unhear: (() => void) | null = null;
@@ -197,6 +199,7 @@ export class DraftScreen implements Screen {
 
     const bars = el('div', 'kid__bars');
     for (const [key, icon] of CARD_STATS) {
+      if (STORY_ON && neverSwings(c) && (key === 'contact' || key === 'power')) continue;
       const row = el('div', 'kid__bar');
       row.appendChild(el('span', 'kid__bar-icon', icon));
       const track = el('span', 'kid__bar-track');
@@ -306,9 +309,13 @@ export class DraftScreen implements Screen {
     // Otherwise a late timer can repaint over PLAY BALL after autofill.
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    const picked = this.state.playerTeam.length;
     this.state = completeDraft(this.state, this.rng);
     this.busy = false;
-    this.spotlightId = this.state.playerTeam[this.state.playerTeam.length - 1] ?? null;
+    // An automatic pick can put a walk-only kid in the lineup without the
+    // player ever seeing that card. Introduce the exception before setup.
+    this.autoFilled = true;
+    this.spotlightId = autoPickSpotlight(this.state.playerTeam, picked, id => STORY_ON && neverSwings(this.lookup(id)));
     this.spotlightMode = 'mine';
     this.paint();
   }
@@ -385,7 +392,7 @@ export class DraftScreen implements Screen {
       'div',
       `draft-preview__ribbon is-${this.spotlightMode}`,
       this.spotlightMode === 'mine'
-        ? 'YOU PICKED'
+        ? this.autoFilled ? 'AUTO PICK' : 'YOU PICKED'
         : this.spotlightMode === 'cpu'
           ? 'THEY PICKED'
           : 'PICK?'
@@ -415,15 +422,16 @@ export class DraftScreen implements Screen {
     // actually playing the stories — a chip for a behaviour that is switched
     // off would be a promise the game does not keep.
     const story = STORY_ON ? quirkLabel(c) : undefined;
-    if (story) identity.appendChild(el('p', 'draft-preview__story', story));
+    // The walk-only rule replaces both batting ratings, including on small screens.
+    if (story && !neverSwings(c)) identity.appendChild(el('p', 'draft-preview__story', story));
     if (c.draftLine) identity.appendChild(el('p', 'draft-preview__line', `“${c.draftLine}”`));
 
     const ratings = el('div', 'draft-preview__ratings');
     for (const [key, icon, label] of SPOTLIGHT_STATS) {
       const row = el('div', 'draft-rating');
-      if (key === 'contact' && STORY_ON && neverSwings(c)) {
+      if (STORY_ON && neverSwings(c) && (key === 'contact' || key === 'power')) {
         row.classList.add('draft-rating--wait');
-        row.appendChild(el('span', 'draft-rating__wait', '🚶 WAITS FOR A WALK'));
+        row.appendChild(el('span', 'draft-rating__wait', key === 'contact' ? '🚶 NEVER SWINGS' : '4 BALLS → 1ST BASE'));
         ratings.appendChild(row);
         continue;
       }

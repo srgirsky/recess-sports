@@ -85,7 +85,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, pitchDriftTip, throwPrompt } from './ui/classicCues';
+import { bagName, batPrompt, missedPitch, pitchDriftTip, swingCue, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -629,6 +629,7 @@ export class GameScene extends Phaser.Scene {
   private replayT = 0;
   private replayEnd = 0;
   private highlightAt = 0;
+  private replayThrow?: { at: number; label: string };
   private replayIdx = 0;
   private replayChrome?: Phaser.GameObjects.Container;
 
@@ -788,8 +789,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A Cannon just let go from the outfield grass. */
-  private flagFenceThrow(): void {
-    this.pinUI(floatingText(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 60, '💪 FROM THE FENCE!', COLORS.gold, 28));
+  private flagFenceThrow(id: string, to: number): void {
+    const name = getCharacter(id).name.split(' ')[0].toUpperCase();
+    const label = `💪 ${name} FIRES TO ${bagName(to)}!`;
+    if (this.livePlay) this.replayThrow = { at: this.livePlay.elapsed, label };
+    this.pinUI(this.liveView.liveCall(GAME_WIDTH / 2, HUD.STRIP.TOP - 72, label, COLORS.gold, 28));
   }
 
   /** The tag came down and Ollie was not under it: back on his bag, safe. */
@@ -805,7 +809,7 @@ export class GameScene extends Phaser.Scene {
     const thrower = this.livePlay?.fielders.find(f => f.charId === id);
     const pos = thrower ? project(thrower.pos) : { x: GAME_WIDTH / 2, y: HUD.STRIP.TOP };
     const name = getCharacter(id).name.split(' ')[0];
-    floatingText(this, Phaser.Math.Clamp(pos.x, 220, GAME_WIDTH - 220), Math.max(136, pos.y - 58),
+    this.liveView.liveCall(Phaser.Math.Clamp(pos.x, 220, GAME_WIDTH - 220), Math.max(136, pos.y - 58),
       `${name} mixed up the bases! → ${bagName(to)}`, COLORS.gold, 23);
   }
 
@@ -3041,7 +3045,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.swung = true;
     if (aimed) this.resolvePlayerSwingAimed(error, this.cursorPlate(), input);
-    else this.resolvePlayerSwing(blindSwingBand(this.swinger(), input), false);
+    else this.resolvePlayerSwing(blindSwingBand(this.swinger(), input), false, input);
   }
 
   /** Public headless hook (main mode): swing with the cursor at `cursor`. */
@@ -3086,7 +3090,7 @@ export class GameScene extends Phaser.Scene {
       geo: this.geo,
     });
     this.animateSwing(swing.kind === 'strike'); // same tick as the tap — no felt latency
-    this.showBandFeedback(band);
+    this.showBandFeedback(band, timed);
     if (band === 'perfect') this.gainJuiceSeat(this.battingSeat(), 'perfectSwing', this.batter.ability);
 
     if (swing.kind !== 'inPlay') {
@@ -3113,7 +3117,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private resolvePlayerSwing(band: SwingBand, took: boolean): void {
+  private resolvePlayerSwing(band: SwingBand, took: boolean, timed = band): void {
     // On a take the ball is AT the plate right now — remember where, so the
     // resting-ball feedback can sit exactly there after the visuals clear.
     const takenAt = took && this.ball ? { x: this.ball.x, y: this.ball.y } : undefined;
@@ -3128,7 +3132,7 @@ export class GameScene extends Phaser.Scene {
       }
       const shown = this.pitchIsWild ? wildSwingBand(band) : band;
       this.animateSwing(shown === 'miss');
-      this.showBandFeedback(shown);
+      this.showBandFeedback(shown, timed);
       this.guestSend({ t: 'swing', band, swingType: this.swingType, steal: this.takeArmedSteal() });
       return;
     }
@@ -3158,10 +3162,9 @@ export class GameScene extends Phaser.Scene {
     // GOLDLOG: keep this exact statement order. showBandFeedback creates a
     // Phaser Text whose canvas texture key draws Math.random (UUID) — moving
     // it across resolveContact shifts the seeded rng stream and breaks the
-    // byte-identical fingerprint. The whiff flag keys off the band (which is
-    // what the feedback shows anyway), not the resolved outcome.
+    // byte-identical fingerprint. The whiff animation keys off the contact band.
     this.animateSwing(band === 'miss');
-    this.showBandFeedback(band);
+    this.showBandFeedback(band, timed);
 
     const outcome = resolveContact(band, this.inMoment(this.batter), this.fieldingSeat().pitcher!, () => Math.random(), this.geo);
     if (outcome.kind !== 'inPlay') {
@@ -3694,6 +3697,7 @@ export class GameScene extends Phaser.Scene {
     this.replayFrames = [];
     this.playHighlights = newHighlights();
     this.highlightAt = 0;
+    this.replayThrow = undefined;
     this.replaying = false;
     this.replayed = false;
 
@@ -3766,7 +3770,7 @@ export class GameScene extends Phaser.Scene {
       } else if (this.phase === 'aiming' && !this.remoteActs()) {
         const late = this.time.now - this.meterStart > PITCH_METER_MS + PITCH_TIMING.WEAK;
         text = late ? 'AUTO PITCH COMING!' : this.features.pitchSelection
-          ? 'TAP AGAIN TO PITCH · MATCH THE RINGS' : 'TAP TO PITCH WHEN THE RINGS MEET';
+          ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
         y = HUD.STRIP.TOP - 38;
       } else if (this.pitchReview && this.viewMode === 'close') {
         text = this.pitchReviewTip;
@@ -3919,14 +3923,18 @@ export class GameScene extends Phaser.Scene {
     const chrome = this.add.container(0, 0).setDepth(96);
     chrome.add(this.add.rectangle(GAME_WIDTH / 2, 24, GAME_WIDTH, 48, COLORS.ink, 0.9));
     chrome.add(this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT - 24, GAME_WIDTH, 48, COLORS.ink, 0.9));
+    const call = this.replayThrow;
+    const title = call && call.at >= clip.start && call.at <= clip.end ? `REPLAY · ${call.label}` : 'INSTANT REPLAY';
     const tag = this.add
-      .text(GAME_WIDTH / 2, 24, '📼 INSTANT REPLAY · TAP TO SKIP', {
+      .text(GAME_WIDTH / 2, 24, `📼 ${title} · TAP TO SKIP`, {
         fontFamily: 'Arial Black, Arial, sans-serif',
         fontSize: '22px',
         color: '#ffce3a',
         fontStyle: 'bold',
       })
       .setOrigin(0.5);
+    const room = HUD.CORNER.HELP_X - 40 - GAME_WIDTH / 2;
+    tag.setScale(Math.min(1, (2 * room) / tag.width));
     chrome.add(tag);
     this.tweens.add({ targets: tag, alpha: 0.5, duration: 420, yoyo: true, repeat: -1 });
     this.pinUI(chrome);
@@ -4001,11 +4009,13 @@ export class GameScene extends Phaser.Scene {
           this.flagWrongBase(e.fielder, e.toBase);
           break;
         case 'fenceThrow':
-          this.flagFenceThrow();
+          this.flagFenceThrow(e.fielder, e.toBase);
           break;
         case 'out':
           this.playHighlights.outs += 1;
-          if (this.playHighlights.outs >= 2) this.highlightAt = s.elapsed;
+          // A wall carom may happen seconds before the deciding play at a bag.
+          // When the throw beats a runner, include the race in the short clip.
+          if (this.playHighlights.outs >= 2 || this.playHighlights.carom) this.highlightAt = s.elapsed;
           break;
         case 'score':
           this.tallyBox({ t: 'run', kid: e.runner });
@@ -4953,7 +4963,7 @@ export class GameScene extends Phaser.Scene {
             if (e.t === 'bonk') this.callIt('bonk', {});
             else if (e.t === 'error') this.callIt(e.kind === 'wild' ? 'errorWild' : 'errorDrop', {});
             else if (e.t === 'wrongBase') this.flagWrongBase(e.fielder, e.toBase);
-            else if (e.t === 'fenceThrow') this.flagFenceThrow();
+            else if (e.t === 'fenceThrow') this.flagFenceThrow(e.fielder, e.toBase);
           }
         }
         break;
@@ -5637,19 +5647,14 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private showBandFeedback(band: SwingBand): void {
-    const map: Record<SwingBand, { label: string; color: number }> = {
-      perfect: { label: 'GREAT SWING!', color: COLORS.gold },
-      good: { label: 'GOOD!', color: 0x3fae6b },
-      weak: { label: 'ok', color: 0xff8c42 },
-      miss: { label: 'MISS!', color: COLORS.red },
-    };
-    const f = map[band];
+  private showBandFeedback(band: SwingBand, timed = band): void {
+    const { label, grade } = swingCue(timed, band);
+    const colors = { perfect: COLORS.gold, good: 0x3fae6b, weak: 0xff8c42, miss: COLORS.red };
     // Over the frontal zone while the rig is up; at the world plate otherwise.
     const p = this.rig.visible
       ? { x: PLATE_VIEW.ZONE.CX, y: PLATE_VIEW.ZONE.CY - (PLATE_ZONE.H / 2) * PLATE_VIEW.ZONE.SCALE - 30 }
       : { x: project(HOME).x, y: project(HOME).y - 70 };
-    floatingText(this, p.x, p.y, f.label, f.color, band === 'perfect' ? 40 : 32);
+    floatingText(this, p.x, p.y, label, colors[grade], grade === 'perfect' ? 40 : 32);
   }
 
   private flashAnnounce(text: string, color: number, hold = FLOW.BANNER_HOLD_MS): void {

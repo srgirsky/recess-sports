@@ -81,7 +81,8 @@ export interface FrameViewOptions {
 }
 
 const NO_PROTECTED_IDS: ReadonlySet<string> = new Set();
-const throwBallOrigins = new WeakMap<SceneRefs, { flight: NonNullable<PlayState['throw']>; offset: Vector3 }>();
+// A guest resync can rebuild the same flight as a new object.
+const throwBallOrigins = new WeakMap<SceneRefs, { releasedAtSec: number; offset: Vector3 }>();
 const lastThrowCarrier = new WeakMap<SceneRefs, string>();
 
 /** Character display scale raises the throwing hand above the sim's release
@@ -99,9 +100,12 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
   if (hand && id && refs.directors.get(id)?.playing === 'throw_overhand') {
     kid!.root.updateMatrixWorld(true);
     const palm = hand.localToWorld(new Vector3(.12,-.04,0));
+    // The field mirrors x. The hand is already in world space, while both
+    // the held position and the release offset live under the field root.
+    refs.ball.parent?.worldToLocal(palm);
     if (held) refs.ball.position.copy(palm);
-    else if (play.throw && throwBallOrigins.get(refs)?.flight !== play.throw) {
-      throwBallOrigins.set(refs,{flight:play.throw,offset:palm.sub(refs.ball.position)});
+    else if (play.throw && throwBallOrigins.get(refs)?.releasedAtSec !== play.throw.releasedAtSec) {
+      throwBallOrigins.set(refs,{releasedAtSec:play.throw.releasedAtSec,offset:palm.sub(refs.ball.position)});
     }
   }
   if (!play.throw) {
@@ -110,7 +114,7 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
     return;
   }
   const origin=throwBallOrigins.get(refs);
-  if (origin?.flight !== play.throw) return;
+  if (origin?.releasedAtSec !== play.throw.releasedAtSec) return;
   const progress=(play.elapsedSec-play.throw.releasedAtSec)/(play.throw.arrivesAtSec-play.throw.releasedAtSec);
   const t=Math.min(1,Math.max(0,progress*4));
   refs.ball.position.addScaledVector(origin.offset,1-t*t*(3-2*t));

@@ -56,6 +56,11 @@ including behavior seen only with a clock driver or a simulated device.
 | 45 | Both | With runners on base, compare a fly with one and two outs. Check the warning, tag-up, drop and third-out cases. In 3D check that time alone cannot send a runner into a losing race at home. |
 | 46 | 3D | Follow a pitch past a helmet and check the lower corners of the aim box with a catcher present. Compare visible spread for different arms. Match result totals to the winning players’ stats. |
 | 47 | Classic | Trigger a replay, read the skip prompt, and tap. Repeat without tapping. Check duration, absence of live hints and return to play. |
+| 48 | Both | Finish a draft with Auto. Check that a walk-only batter is explained. Review the level descriptions. In Classic inspect a late pick without losing the bench and change the lineup jerseys. |
+| 49 | 3D | Follow a high pitch, a foul, a bouncing ball and a deep pickup on each side of the field. Compare the ball with the throwing hand at release. Ask a short arm to throw home through a cutoff, then check an uncovered first base and the run-in cue. |
+| 50 | 3D | Finish on a third out and a walk-off. Look for GAME OVER on the last play and the scorecard directly after the call. Compare a tied third out that continues into extras. |
+| 51 | Classic | Compare well-timed contact on a hit and an out. Send a slow batter toward second on a drive to the wall. Compare a Cannon throw with an ordinary relay, including the first-base call and replay. |
+| 52 | 3D | Let a steal finish during an at-bat. Check the pitch controls and timer wait for the camera to return to the plate. Cancel a steal on a foul and make sure the next pitch is available. |
 
 ## Fresh-player pass
 

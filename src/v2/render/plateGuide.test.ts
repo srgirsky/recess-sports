@@ -1,14 +1,37 @@
 import { expect, it } from 'vitest';
-import { GreaterDepth, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
+import { GreaterDepth, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
 import { getCharacter } from '../../data/characters';
+import { zoneHalfWidthFt } from '../sim/athletes';
 import { releaseScatterFt } from '../sim/atbat';
 import type { LiveFrame } from '../sim/game';
 import { AnimationDirector } from './AnimationDirector';
 import { applyFrame, CATCHER_STANCE, type SceneRefs } from './bridge';
 import { ndcThrough, RIGS } from './cameraCues';
-import { pitchMarker, pitchSpreadGuide } from './plateGuide';
+import { pitchMarker, pitchSpreadGuide, pointAtPitch } from './plateGuide';
 import { ProxyCharacter } from './ProxyCharacter';
 import { buildProceduralClips } from './proceduralClips';
+
+it('points out on either wide side and restores both arrows on the strike-zone edge', () => {
+  const guide = new Group();
+  const width = zoneHalfWidthFt();
+  for (const side of [-1, 1]) {
+    const arrow = new Mesh();
+    arrow.position.x = side * (width + .18);
+    arrow.renderOrder = 41;
+    guide.add(arrow);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * width;
+    expect(pointAtPitch(guide, { x: x * 1.01, y: 2 }, width)).toBe(true);
+    expect(guide.position.y).toBe(2);
+    const [arrow] = guide.children.filter(a => a.visible);
+    expect(guide.children.filter(a => a.visible)).toHaveLength(1);
+    expect(Math.sign(arrow.position.x)).toBe(side);
+    expect(Math.sign(arrow.rotation.z)).toBe(-side);
+    expect(pointAtPitch(guide, { x, y: 1.8 }, width)).toBe(false);
+    expect(guide.children.every(a => a.visible && a.rotation.z * a.position.x > 0)).toBe(true);
+  }
+});
 
 it('clears the plate on the first frame after a cheer and marks a pitch behind Sonny’s helmet', () => {
   const scene = new Object3D();

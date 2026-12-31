@@ -114,6 +114,11 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
   translate: 0 -50%;
 }
 .field-landing {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font: bold 16px/1 system-ui;
+  text-shadow: 0 0 2px white;
   width: max(36px, 2.6rem);
   height: max(21px, 1.5rem);
   border: 3px dashed var(--ink);

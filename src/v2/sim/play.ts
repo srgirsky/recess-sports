@@ -105,6 +105,7 @@ import {
   HOME,
   SECOND,
   BASE_COVER,
+  BASEPATH,
   basePos,
   clampToField,
   dist,
@@ -138,6 +139,8 @@ export interface ThrowState {
   from: Vec2;
   releasedAtSec: number;
   arrivesAtSec: number;
+  /** On a manual relay, preserve the intended bag through receipt. */
+  relayBase?: 1 | 2 | 3 | 4;
 }
 
 export type PlayEvent =
@@ -769,6 +772,7 @@ function assignCover(s: PlayState): void {
 function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): void {
   const ballP = { x: s.ball.p.x, z: s.ball.p.z };
   const inAir = (s.humanRunning === false ? isCatchableFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
+  const route = manualRoute(s);
   for (let i = 0; i < s.fielders.length; i++) {
     const f = s.fielders[i];
     let target: Vec2;
@@ -789,7 +793,10 @@ function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): voi
         ? clampToField(s.geo, inputs.pointer)
         : chaseTarget(s.trace, ballP, s.chase, inAir);
     } else if (i === s.heldBy) {
-      target = s.queuedThrow ? f.p : carrierTarget(s, f);
+      target = route?.carry ? basePos(route.base) : s.queuedThrow ? f.p : carrierTarget(s, f);
+    } else if (s.throw?.relayBase && s.throw.target.kind === 'fielder' && s.throw.target.idx === i) {
+      // Stay at the cut until the throw actually arrives.
+      target = s.throw.target.at;
     } else {
       const bag = [...s.cover.entries()].find(([, idx]) => idx === i);
       target = bag ? basePos(bag[0]) : FIELD_POSITIONS[f.position];
@@ -1068,7 +1075,7 @@ function pickCutoff(s: PlayState, from: Vec2, base: 1 | 2 | 3 | 4, arm: number):
   return best;
 }
 
-function release(s: PlayState, target: ThrowTarget, at: Vec2): void {
+function release(s: PlayState, target: ThrowTarget, at: Vec2, relayBase?: ThrowState['relayBase']): void {
   const carrier = s.fielders[s.heldBy!];
   const to = target.kind === 'base' ? basePos(target.base) : at;
   const flight = throwFlightSec(carrier.p, to, carrier.arm);
@@ -1080,6 +1087,7 @@ function release(s: PlayState, target: ThrowTarget, at: Vec2): void {
     target,
     from: { ...carrier.p },
     releasedAtSec: s.elapsedSec,
+    ...(relayBase && { relayBase }),
     arrivesAtSec: s.elapsedSec + flight,
   };
   if (target.kind === 'base') {
@@ -1092,7 +1100,40 @@ function release(s: PlayState, target: ThrowTarget, at: Vec2): void {
 
 function queueThrow(s: PlayState, base: 1 | 2 | 3 | 4): void {
   const carrier = s.fielders[s.heldBy!];
-  if (throwFlightSec(carrier.p, basePos(base), carrier.arm) !== null) s.queuedThrow = base;
+  if (s.humanRunning === false || throwFlightSec(carrier.p, basePos(base), carrier.arm) !== null) s.queuedThrow = base;
+}
+
+/** Manual defense keeps a chosen base through a relay. A weak arm in deep
+ * right can need two cutoffs. Every leg must be within reach and shorten the
+ * remaining distance. If nobody is reachable, run it in until somebody is. */
+export function manualRoute(s: PlayState) {
+  if (s.humanRunning !== false || s.heldBy === null || s.throw) return null;
+  const f = s.fielders[s.heldBy];
+  const base = s.queuedThrow ?? bestBeatableBase(s, f.p, f.arm) ?? leadRunnerTarget(s);
+  if (!base) return null;
+  const bag = basePos(base);
+  const gap = dist(f.p, bag);
+  const direct = throwFlightSec(f.p, bag, f.arm);
+  if (direct !== null) {
+    // A first baseman with nobody covering used to throw repeatedly at
+    // empty grass and retrieve the ball themselves. Touch the bag instead.
+    const carry = gap <= reachFt() || (gap <= BASEPATH / 2 && receiverAt(s, bag) === null);
+    return { base, carry, cutoff: null };
+  }
+  let cutoff: number | null = null;
+  if (s.relayLegs < PLAY.RELAY_MAX_LEGS) {
+    cutoff = pickCutoff(s, f.p, base, f.arm);
+    if (cutoff === null && s.relayLegs + 1 < PLAY.RELAY_MAX_LEGS) {
+      let remaining = gap;
+      for (const [i, mate] of s.fielders.entries()) {
+        const d = dist(mate.p, bag);
+        if (d >= remaining || isFrozen(mate, s.elapsedSec) || throwFlightSec(f.p, mate.p, f.arm) === null) continue;
+        cutoff = i;
+        remaining = d;
+      }
+    }
+  }
+  return { base, cutoff, carry: cutoff === null };
 }
 
 function maybeThrow(s: PlayState, inputs: PlayInputs): void {
@@ -1124,13 +1165,14 @@ function maybeThrow(s: PlayState, inputs: PlayInputs): void {
   if (s.heldAtSec === s.elapsedSec && inputs.throwTo) queueThrow(s, inputs.throwTo.base);
   if (s.elapsedSec - s.heldAtSec < DEFENSE.RELEASE_SEC) return;
   const plan = plannedThrow(s);
-  if (!plan) {
-    s.queuedThrow = undefined;
+  if (plan?.target.kind === 'fielder') {
+    s.relayLegs += 1;
+    release(s, plan.target, plan.at, plan.relayBase);
     return;
   }
-  if (plan.target.kind === 'fielder') {
-    s.relayLegs += 1;
-    release(s, plan.target, plan.at);
+  if (!plan) {
+    const route = manualRoute(s);
+    if (!route?.carry || dist(carrier.p, basePos(route.base)) <= reachFt()) s.queuedThrow = undefined;
     return;
   }
   const base = aim(plan.target.base);
@@ -1141,9 +1183,17 @@ function maybeThrow(s: PlayState, inputs: PlayInputs): void {
 /** Read-only choice used by release and by the view during the transfer.
  * It is an intention, not a promised event: runners and human input can change
  * it before release. The view must never release a ball from this prediction. */
-export function plannedThrow(s: PlayState): { target: ThrowTarget; at: Vec2 } | null {
+export function plannedThrow(s: PlayState): { target: ThrowTarget; at: Vec2; relayBase?: ThrowState['relayBase'] } | null {
   if (s.heldBy === null || s.throw || s.phase === 'done') return null;
   const carrier = s.fielders[s.heldBy];
+
+  const route = manualRoute(s);
+  if (route?.carry) return null;
+  if (route && route.cutoff !== null) {
+    const idx = route.cutoff;
+    const at = { ...s.fielders[idx].p };
+    return { target: { kind: 'fielder', idx, at }, at, relayBase: route.base };
+  }
 
   // A tap on the carrier's own bag means touch it. Throwing to oneself
   // on every release prevents the tag and creates a needless rundown.
@@ -1253,6 +1303,7 @@ function arriveThrow(s: PlayState): boolean {
       return true;
     }
     secureBall(s, th.target.idx);
+    if (th.relayBase) s.queuedThrow = th.relayBase;
     return false;
   }
 

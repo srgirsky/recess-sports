@@ -1,6 +1,6 @@
 // Read the same state as the drawing. In particular, no guessed result may
 // replace a call: a projection into foul ground only suppresses the run hint.
-import { decideAfterHalf, shouldSkipBottom } from '../../systems/gameflow';
+import { decideAfterHalf, isWalkOff, shouldSkipBottom } from '../../systems/gameflow';
 import type { LiveFrame } from '../sim/game';
 import { GAME } from '../sim/params';
 import { isFair } from '../sim/field';
@@ -11,6 +11,11 @@ export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore'
   const { inning, half, homeScore, awayScore } = frame;
   return half === 'top' ? shouldSkipBottom(inning, regulation, homeScore, awayScore)
     : decideAfterHalf(inning, half, regulation, awayScore, homeScore, GAME.MAX_EXTRA_INNINGS).done;
+}
+
+export function gameDecided(frame: LiveFrame, regulation: number): boolean {
+  return frame.phase === 'between' && (finalHalf(frame, regulation) ||
+    isWalkOff(frame.inning, regulation, frame.half, frame.homeScore, frame.awayScore));
 }
 
 export function showRunningTargets(play: PlayState): boolean {
@@ -31,4 +36,11 @@ export function queuedRunHint(to: number): string {
 }
 export function throwHint(to: number): string {
   return `✅ THROW TO ${BAG_NAMES[to]}`;
+}
+
+export function fieldRouteHint(route: { base: number; carry: boolean; cutoff: number | null } | null): string {
+  if (!route) return '';
+  if (route.carry) return `🏃 RUN TO ${BAG_NAMES[route.base]}`;
+  if (route.cutoff !== null) return `⚾ RELAY TO ${BAG_NAMES[route.base]}`;
+  return '';
 }

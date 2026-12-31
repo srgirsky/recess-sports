@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { LiveFrame } from '../sim/game';
 import type { PlayState } from '../sim/play';
-import { finalHalf, flyRunHint, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
+import { fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
 
 describe('only suggest a possible next action', () => {
   const last = { inning: 2, half: 'top' as const, homeScore: 2, awayScore: 1, outs: 3 };
@@ -11,6 +12,16 @@ describe('only suggest a possible next action', () => {
     expect(finalHalf({ ...last, awayScore: 2 }, 2)).toBe(false);
     expect(finalHalf({ ...last, half: 'bottom', awayScore: 2 }, 2)).toBe(false);
     expect(finalHalf(last, 3)).toBe(false);
+  });
+
+  it('ends on the actual last play, including a walk-off, and leaves a tied game live', () => {
+    const f = { ...last, phase: 'between', half: 'bottom' } as LiveFrame;
+    expect(gameDecided(f, 2)).toBe(true);
+    expect(gameDecided({ ...f, outs: 1 }, 2)).toBe(true);
+    expect(gameDecided({ ...f, homeScore: 1 }, 2)).toBe(false);
+    expect(gameDecided({ ...f, phase: 'live' }, 2)).toBe(false);
+    expect(fieldRouteHint({ base: 4, cutoff: 0, carry: false })).toContain('RELAY TO HOME');
+    expect(fieldRouteHint({ base: 1, cutoff: null, carry: true })).toContain('RUN TO 1ST');
   });
 
   it('does not flash a run cue as a foul descends or suggest running on a dead ball', () => {

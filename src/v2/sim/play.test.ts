@@ -1097,6 +1097,61 @@ describe('playtest replays on the diamond', () => {
   const sprout = getCharacter('sprout');
   const high: LaunchSpec = { exitVelocityFts: 75, launchAngleDeg: 75, sprayDeg: -5, spinRpm: 1600, heightFt: 2.5 };
 
+  it('relays a home tap from deep right on the normal release beat and preserves the chosen base', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'field' }), makeRng('right to home'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cut = s.fielders.findIndex(f => f.position === '2B');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 49, z: 132 };
+    s.fielders[rf].arm = 3;
+    s.fielders[cut].p = { x: 18, z: 82 };
+    s.fielders[cut].arm = 10;
+    for (let i = 0; i < 60 && !s.throw; i++) stepPlay(s, TICK, i === 2 ? { throwTo: { base: 4 } } : {});
+    expect(s.throw?.target.kind).toBe('fielder');
+    expect(s.throw?.relayBase).toBe(4);
+    expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
+    for (let i = 0; i < 400 && s.throw?.target.kind !== 'base'; i++) stepPlay(s, TICK);
+    expect(s.throw?.target).toEqual({ kind: 'base', base: 4 });
+  });
+
+  it('starts the relay to second on time even when the first cutoff also lacks range', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'field' }), makeRng('deep right'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cf = s.fielders.findIndex(f => f.position === 'CF');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 71, z: 163 };
+    s.fielders[rf].arm = s.fielders[cf].arm = 3;
+    for (let i = 0; i < 60 && !s.throw; i++) stepPlay(s, TICK, i === 2 ? { throwTo: { base: 2 } } : {});
+    expect(s.throw?.target).toMatchObject({ kind: 'fielder', idx: cf });
+    expect(s.throw?.relayBase).toBe(2);
+    expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
+  });
+
+  it('carries a short pickup to an uncovered first instead of throwing it away and recovering it', () => {
+    const s = beginPlay(spec(GROUNDER(40), { control: 'field' }), makeRng('take it yourself'));
+    const idx = s.fielders.findIndex(f => f.position === '1B');
+    s.heldBy = s.active = idx;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[idx].hasBall = true;
+    s.fielders[idx].p = { x: basePos(1).x - 9, z: basePos(1).z };
+    for (let i = 0; i < 400 && s.phase === 'live'; i++) {
+      stepPlay(s, TICK, i === 2 ? { throwTo: { base: 1 } } : {});
+      expect(s.throw).toBeNull();
+    }
+    expect(s.outs).toBe(1);
+    expect(s.queuedThrow).toBeUndefined();
+  });
+
   it('gives the player an infielder who can reach a hard grounder up the third-base line', () => {
     const s = beginPlay(spec(GROUNDER(-40, 74), { control: 'field' }), makeRng('hot corner'));
     expect(s.fielders[s.active].position).toBe('3B');

@@ -1,5 +1,19 @@
 import { BackSide, type BufferGeometry, DoubleSide, GreaterDepth, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 
+/** A height match alone can turn the bar green for a pitch well off
+ * the plate. Keep its actual height, but point outward on the missed side. */
+export function pointAtPitch(guide: Group, crossing: { x: number; y: number }, halfWidth: number): boolean {
+  const wide = Math.abs(crossing.x) > halfWidth;
+  guide.position.y = crossing.y;
+  for (const arrow of guide.children) {
+    const side = Math.sign(arrow.position.x);
+    arrow.visible = !wide || side === Math.sign(crossing.x);
+    arrow.rotation.z = side * (wide ? -1 : 1) * Math.PI / 2;
+    if (arrow instanceof Mesh && arrow.renderOrder === 41) arrow.material.color.setHex(wide ? 0xff5577 : 0xffd23f);
+  }
+  return wide;
+}
+
 /** Two release standard deviations. Pitch movement and the independent
  * misses in both axes can still take the ball outside. The old one-sigma
  * hairline almost disappeared inside the aim square. */

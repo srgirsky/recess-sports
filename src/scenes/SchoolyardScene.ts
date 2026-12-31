@@ -102,7 +102,7 @@ const CURB_Y = 308; // back-row feet (on the concrete curb)
 // screen and in Phaser's depth-first hit test.
 const FRONT_Y = 380;
 const WALL_SPACING = (GAME_WIDTH - 150) / 14;
-const TEAM_Y = [438, 482]; // cluster rows (back, front)
+const TEAM_Y = [454, 526, 598]; // three rows beside the scouting card
 
 // Title-row centres, top→bottom, inside the blacktop band (314 → 633).
 // Both rows are laid out horizontally by row(), so only the y's live here.
@@ -1454,16 +1454,16 @@ export class SchoolyardScene extends Phaser.Scene {
 
   /** Where the n-th drafted kid stands in a team cluster. */
   private teamSpot(team: 'player' | 'cpu', idx: number): { x: number; y: number; h: number } {
-    const backRow = idx >= 5;
-    const i = backRow ? idx - 5 : idx;
-    const y = backRow ? TEAM_Y[0] : TEAM_Y[1];
-    const h = backRow ? 56 : 64;
-    const step = 42;
-    const x =
-      team === 'player'
-        ? 58 + i * step + (backRow ? step / 2 : 0)
-        : GAME_WIDTH - 58 - i * step - (backRow ? step / 2 : 0);
-    return { x, y, h };
+    // Keep all nine in view when comparing a candidate with earlier picks.
+    // Each side gets the space between the card edge and the canvas edge.
+    const sideWidth = (GAME_WIDTH - DRAFT.CARD_W) / 2;
+    const col = idx % 3;
+    const offset = Math.round((col + 0.5) * sideWidth / 3);
+    return {
+      x: team === 'player' ? offset : GAME_WIDTH - offset,
+      y: TEAM_Y[Math.floor(idx / 3)],
+      h: 58,
+    };
   }
 
   private walkToTeam(
@@ -1492,9 +1492,11 @@ export class SchoolyardScene extends Phaser.Scene {
         kid.cycle?.stop(true);
         kid.cycle = undefined;
         kid.img.setFlipX(false);
-        this.tweens.add({ targets: kid.img, scale: slot.h / kid.img.height, duration: 160 });
-        kid.root.setDepth(slot.y === TEAM_Y[0] ? 40 : 50);
-        squashHop(this, kid.img, { height: 10 });
+        // The hop owns both scale axes. Its landing must use bench size,
+        // not the enlarged inspection pose that walked over from the wall.
+        const scale = slot.h / kid.img.height;
+        kid.root.setDepth(40 + 5 * TEAM_Y.indexOf(slot.y));
+        squashHop(this, kid.img, { height: 10, baseScaleX: scale, baseScaleY: scale });
         done();
       },
     });

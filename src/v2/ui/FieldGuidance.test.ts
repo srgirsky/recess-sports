@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest';
 import type { PlayState } from '../sim/play';
-import { fieldTarget } from './FieldGuidance';
+import { ballEdge, fieldTarget } from './FieldGuidance';
+
+it('tracks an offscreen pitch across the top edge and clears on its return', () => {
+  for (const [width, height] of [[740, 320], [880, 480], [390, 844]]) {
+    for (const x of [100, 160, 200]) {
+      expect(ballEdge({ x, y: -80 }, width, height)).toEqual({ x, y: 18 });
+      expect(ballEdge({ x, y: 1 }, width, height)).toEqual({ x, y: 18 });
+      expect(ballEdge({ x, y: 19 }, width, height)).toBeNull();
+    }
+  }
+});
 
 it('marks the first landing, then the ground intercept, then clears at pickup', () => {
   const play = {

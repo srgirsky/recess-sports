@@ -90,6 +90,7 @@ export interface BeginPlayOpts {
 export class LivePlayView {
   private fielderSprites: LiveSprite[] = []; // parallel to assignment
   private liveRunnerSprites = new Map<string, LiveSprite>();
+  private liveCalls: Phaser.GameObjects.Text[] = [];
   // A catch and the batter out are two sim events for one visible play.
   // Pair the two event texts into one call, preserving the seeded draw order.
   private catchCall?: Phaser.GameObjects.Text;
@@ -181,6 +182,13 @@ export class LivePlayView {
     return this.fielderSprites[i - 1];
   }
 
+  /** These calls follow the live clock. None belongs on the rewound field. */
+  liveCall(x: number, y: number, label: string, color: number, size: number): Phaser.GameObjects.Text {
+    const call = floatingText(this.scene, x, y, label, color, size);
+    this.liveCalls.push(call);
+    return call;
+  }
+
   /**
    * The visual verbs for one sim event: SFX, pops, shakes, floating text,
    * reaction poses, and the out/score runner send-offs. The controller keeps
@@ -192,7 +200,7 @@ export class LivePlayView {
         audio.pop();
         const bq = project(s.ball.pos);
         const x = Phaser.Math.Clamp(bq.x, 120, GAME_WIDTH - 120);
-        this.catchCall = floatingText(this.scene, x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
+        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
         if (s.mode === 'defense') audio.cheer();
         // The catcher's glove-up beat.
         const cspr = this.fielderSprites.find((f) => f.charId === e.fielder);
@@ -229,7 +237,7 @@ export class LivePlayView {
         const kq = project(s.ball.pos);
         this.deps.wakeSkyline(kq.x);
         const apples = this.deps.look.landmark === 'barn';
-        floatingText(this.scene, kq.x, kq.y - 40, apples ? 'BONK! 🍎' : 'BONK! 🌳', COLORS.white, 26);
+        this.liveCall(kq.x, kq.y - 40, apples ? 'BONK! 🍎' : 'BONK! 🌳', COLORS.white, 26);
         burst(this.scene, kq.x, kq.y - 20, apples ? 0xe54b36 : 0x529a49, 8);
         audio.pop();
         break;
@@ -237,7 +245,7 @@ export class LivePlayView {
       case 'carom': {
         const cq = project(s.ball.pos);
         this.deps.wakeSkyline(cq.x);
-        floatingText(this.scene, cq.x, cq.y - 36, 'OFF THE WALL!', COLORS.gold, 26);
+        this.liveCall(cq.x, cq.y - 36, 'OFF THE WALL!', COLORS.gold, 26);
         burst(this.scene, cq.x, cq.y - 12, this.deps.look.fenceTrim, 8);
         screenShake(this.scene, 2);
         audio.pop();
@@ -246,7 +254,7 @@ export class LivePlayView {
       case 'error': {
         const label = e.kind === 'wild' ? 'WILD THROW!' : e.kind === 'drop' ? 'DROPPED IT!' : 'BOBBLED!';
         const eq = project(s.ball.pos);
-        floatingText(this.scene, eq.x, eq.y - 44, label, COLORS.red, 28);
+        this.liveCall(eq.x, eq.y - 44, label, COLORS.red, 28);
         screenShake(this.scene, 3);
         audio.whiff();
         // The flustered kid wears it on their face for the fumble beat.
@@ -293,14 +301,14 @@ export class LivePlayView {
         const call = this.catchCall;
         if (call?.active && s.runners.some(r => r.isBatter && r.charId === e.runner)) {
           // The batter was retired by the catch itself, not at first.
-          this.catchIcon = floatingText(this.scene, call.x - call.width / 2 - 22, call.y, '🧤', COLORS.gold, 28);
+          this.catchIcon = this.liveCall(call.x - call.width / 2 - 22, call.y, '🧤', COLORS.gold, 28);
         } else {
           const p = project(basePos(e.base));
           this.catchIcon?.destroy();
           this.catchIcon = undefined;
           this.catchCall?.destroy();
           this.catchCall = undefined;
-          floatingText(this.scene, p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+          this.liveCall(p.x, p.y - 46, 'OUT!', COLORS.red, 32);
           if (s.mode === 'defense') audio.cheer();
         }
         screenShake(this.scene, 4);
@@ -324,7 +332,7 @@ export class LivePlayView {
       case 'score': {
         burst(this.scene, HOME.x, HOME.y - 20, COLORS.gold, 14);
         audio.cheer();
-        floatingText(this.scene, HOME.x, HOME.y - 60, '+1', COLORS.gold, 34);
+        this.liveCall(HOME.x, HOME.y - 60, '+1', COLORS.gold, 34);
         const spr = this.liveRunnerSprites.get(e.runner);
         if (spr) {
           spr.cycle?.stop(true);
@@ -342,7 +350,7 @@ export class LivePlayView {
       }
       case 'diveMiss': {
         const mq = project(s.fielders[s.active].pos);
-        floatingText(this.scene, mq.x, mq.y - 40, 'JUST MISSED!', COLORS.white, 24);
+        this.liveCall(mq.x, mq.y - 40, 'JUST MISSED!', COLORS.white, 24);
         burst(this.scene, mq.x, mq.y + 2, COLORS.dirt, 8);
         break;
       }
@@ -772,6 +780,7 @@ export class LivePlayView {
 
   /** Out/scored runners faded during the live play — bring everyone back. */
   restoreRunnersForReplay(): void {
+    for (const call of this.liveCalls) if (call.active) call.setVisible(false);
     // During a replay, a tap only skips. Hide every cue for live input.
     this.goBanner?.setVisible(false);
     this.runPaths?.setVisible(false);
@@ -805,6 +814,7 @@ export class LivePlayView {
   }
 
   settlePlay(outcome: { baseIds: Array<string | null>; outs: number; runs?: number }): Map<number, Phaser.GameObjects.Container> {
+    this.liveCalls.length = 0;
     // Chrome down.
     // A simple catch is already announced at the glove. Let the pair
     // finish its own fade, even if the play settled on the catch frame.

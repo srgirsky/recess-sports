@@ -1,6 +1,7 @@
 // Instructions are derived from what the player can do in the current phase.
 // The simulation owns the outcome. These also serve the phone and guest HUD.
 import { ERRORS, LIVE, PITCH_TIMING, PLATE_ZONE } from '../../config';
+import type { SwingBand } from '../../systems/atbat';
 import type { RunnerState } from '../../systems/liveplay';
 import type { PlateLoc } from '../../systems/pitchkind';
 
@@ -30,6 +31,15 @@ export function pitchDriftTip(error: number, automatic: boolean, scatterMult: nu
   return 'PITCHES CAN DRIFT · AIM FOR THE MIDDLE';
 }
 
+// A pitcher's ability, aim or a power-up can change contact quality.
+// Grade the player's tap, leaving the result to the live play.
+export function swingCue(timed: SwingBand, contact: SwingBand): { grade: SwingBand; label: string } {
+  if (contact === 'miss') return { grade: 'miss', label: 'MISS!' };
+  if (timed === 'perfect') return { grade: timed, label: 'PERFECT TIMING!' };
+  if (timed === 'good') return { grade: timed, label: 'GOOD TIMING!' };
+  return { grade: 'weak', label: 'CONTACT!' };
+}
+
 export function batPrompt(waiting: boolean, cursor: boolean, wild: boolean): string {
   if (waiting) return '🚶 WINNIE WAITS FOR 4 BALLS → 1ST';
   if (wild) return 'RED RING · LET IT GO';
@@ -56,7 +66,7 @@ export function pathPrompt(next: number | undefined, runners: readonly PathRunne
       ? `FLY BALL · TAP ${bagName(off.startBase)} TO GO BACK`
       : 'FLY BALL · WAIT FOR THE CATCH!';
   }
-  if (next !== undefined) return `GOING TO ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;
+  if (next !== undefined) return `${bagName(next)} THEN ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;
   const auto = runners.find(r => r.autoAdvance && !r.done && !r.returning && !r.tagging && r.from < r.to);
   if (!auto) return 'TAP PATH TO GO  ·  TAP OLD BASE TO HOLD';
   const why = auto.autoAdvance === 'relay' ? 'LONG THROW' : 'DEEP HIT';

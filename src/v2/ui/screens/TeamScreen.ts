@@ -172,16 +172,18 @@ export class TeamScreen implements Screen {
     // stay on glass, so PLAY BALL is always visible (round-2 re-audit).
     const scroll = el('div', 'screen-scroll');
     const guide = setupHelp([
-      ['T-Ball', 'Fastballs aimed at the middle. Get extra help aiming and timing swings. The other team won’t steal.'],
-      ['Rookie', 'Face different pitches with some swing help. The other team still skips steals.'],
-      ['Normal', 'Line up the bat with the gold arrows. Tap as the ball arrives. Watch for steals!'],
-      ['All-Star', 'Face tougher hitters and pitches aimed at the edges of the strike zone.'],
+      ['T-Ball', 'Fastballs down the middle. Lots of swing help. Rivals won’t steal.'],
+      ['Rookie', 'Mixed pitches and some swing help. Rivals won’t steal.'],
+      ['Normal', 'Aim at the gold arrows. Time your swing. Watch for steals!'],
+      ['All-Star', 'Tougher hitters. Pitches aimed at the edges of the box.'],
       ['Pitching', 'Tap inside the box. A wide pink ring means the pitch can stray farther. Aim for the middle! When time runs out, your pitcher throws for you.'],
       ['Game length', 'Each inning gives both teams a turn to bat. Minutes are an estimate.'],
       ['Team name', 'Pick a jersey color and a logo to name your team.'],
       ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
       ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to use the suggested order.'] as const] : []),
     ], this.read);
+    // Keep all four levels together, including on short landscape screens.
+    guide.classList.add('setup-guide-levels');
     this.root.append(guide);
     const actions = el('div', 'team-actions');
     const help = button('? HELP', () => guide.showModal(), 'btn--small btn--quiet');

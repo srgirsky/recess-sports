@@ -248,7 +248,7 @@ export class GameSetupScene extends Phaser.Scene {
       ['Oopsies', 'On Medium and Hard, either team can drop a catch, fumble a ball or throw wild. Turn this off to skip those mistakes.'],
       ['Swing Spot', 'Move the target to meet the ball, then swing. Turn it off to focus on timing.'],
       ['Pitch Locator', 'Pick a pitch, tap a square to aim, then time your throw. Turn it off to go straight to timing.'],
-      ['How hard?', 'Start with Tee-Ball for slow pitches or Easy for help in the field. Both skip Oopsies and aiming. Medium adds those choices. Hard gives less fielding help.'],
+      ['How hard?', 'Medium lets you aim and choose how much help you get. For slower pitches try Tee-Ball. Easy helps you field. Both skip Oopsies and aiming. Hard gives less fielding help.'],
       ['Choose a game', 'Game lets you draft a team. Practice lets you keep batting. Watch lets the computer play both teams.'],
       ['Innings', 'Each team gets a turn to bat in an inning. Pick 1 for a quick game.'],
       ['Choose a field', 'Use the arrows to try different fields. Balls race across the Blacktop and slow down in the Sandbox.'],

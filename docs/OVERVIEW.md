@@ -4006,3 +4006,20 @@ first frame. On offense, forced runners leave with two outs even on a fly,
 and automatic decisions at home account for a pickup before the ball
 stops. A possible run remains provisional until the play rules allow it.
 The test sweep checks for stalls under both player roles as well as CPU play.
+
+### Keeping track of a throw
+
+The fifth blind playtest found a right fielder holding the ball on the
+opposite side of the park. In 3D the hand was already in world space when
+the mirrored field transformed it a second time. A separate delay occurred
+when a tap asked for a throw beyond the fielder’s range. Solo defense now
+keeps the chosen base through a cutoff and carries the ball when necessary.
+A decisive play holds the field through the call and leads to the scorecard.
+A steal can resolve in mid-count. The next pitch now waits for the steal
+camera to finish before the clock runs or the player can aim.
+
+The 3D draft calls out Winnie’s walk rule when Auto picks her. In Classic
+the inspection card leaves the benches visible, uniform changes apply to
+the lineup portraits, and good timing and a successful hit get separate
+feedback. A Cannon throw identifies the fielder who can beat a runner
+even from the wall.

@@ -63,7 +63,9 @@ can still play, but saves and preferences may disappear on reload.
   pitcher throws for you.
 - On defense in 3D, follow the highlighted ball to the landing marker. Drag
   to help the named fielder. Pick a base on the field or the fixed diamond
-  before the pickup to queue a throw. **Dive** is a separate button.
+  before the pickup to queue a throw. A short arm can use a teammate
+  to relay the ball. Near an uncovered base the fielder runs it in.
+  **Dive** is a separate button.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
   On the lineup screen, select two names to swap batting order or two

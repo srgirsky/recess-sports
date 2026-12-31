@@ -29,6 +29,14 @@ function place(el: HTMLElement, point: Point): void {
   el.style.top = point.y + 'px';
 }
 
+/** A pitch needs the same directional marker as a fly only while it
+ * leaves the frame. Inside the frame its own silhouette is the cue. */
+export function ballEdge(ball: Point, width: number, height: number): Point | null {
+  const x = Math.max(18, Math.min(width - 18, ball.x));
+  const y = Math.max(18, Math.min(height - 18, ball.y));
+  return x === ball.x && y === ball.y ? null : { x, y };
+}
+
 const BAGS = ['1ST', '2ND', '3RD', 'HOME'];
 
 /** The markers belong to the field and never receive input. The controls
@@ -72,6 +80,21 @@ export class FieldGuidance {
     this.layer.hidden = this.diamond.hidden = this.dive.hidden = true;
   }
 
+  private markBall(ball: Point, edge: Point | null): void {
+    this.ball.classList.toggle('is-outside', !!edge);
+    this.ball.style.rotate = edge ? Math.atan2(ball.y - edge.y, ball.x - edge.x) + 'rad' : '';
+    place(this.ball, edge ?? ball);
+  }
+
+  paintPitch(ball: Point, width: number, height: number): void {
+    this.hide();
+    const edge = ballEdge(ball, width, height);
+    if (!edge) return;
+    this.landing.hidden = this.line.hidden = this.name.hidden = true;
+    this.layer.hidden = this.ball.hidden = false;
+    this.markBall(ball, edge);
+  }
+
   paint(
     play: PlayState, project: Project, ball: Point, width: number, height: number,
     fielder: string | null, selected: Bag | undefined
@@ -92,6 +115,8 @@ export class FieldGuidance {
     if (target) {
       const end = project(target);
       const start = project(play.ball.p);
+      const symbol = target === play.trace.landing ? '↓' : '◎';
+      if (this.landing.textContent !== symbol) this.landing.textContent = symbol;
       place(this.landing, end);
       const dx = end.x - start.x, dy = end.y - start.y;
       const length = Math.hypot(dx, dy);
@@ -123,12 +148,6 @@ export class FieldGuidance {
     }
 
     this.ball.hidden = play.heldBy !== null;
-    if (!this.ball.hidden) {
-      const at = { x: Math.max(14, Math.min(width - 14, ball.x)),
-        y: Math.max(14, Math.min(height - 14, ball.y)) };
-      this.ball.classList.toggle('is-outside', at.x !== ball.x || at.y !== ball.y);
-      this.ball.style.rotate = Math.atan2(ball.y - at.y, ball.x - at.x) + 'rad';
-      place(this.ball, at);
-    }
+    if (!this.ball.hidden) this.markBall(ball, ballEdge(ball, width, height));
   }
 }

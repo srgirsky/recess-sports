@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 5383 } });
+const server = await createServer({ server: { host: '127.0.0.1', port: 5383, hmr: false, watch: null } });
 let browser;
 try {
   await server.listen();
@@ -26,7 +26,7 @@ try {
     const game = window.__spike;
     for (let i = 0; i < 30000; i++) {
       const frame = game.devStepFixedClock(1);
-      if (frame?.phase === 'windup' && frame.half === 'bottom' && !game.deliveryStarted) {
+      if (frame?.phase === 'windup' && frame.half === 'bottom' && game.onTheMound && !game.deliveryStarted) {
         game.devPaint(1);
         return;
       }

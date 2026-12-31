@@ -4,7 +4,7 @@ import { ROSTER, getCharacter } from '../../data/characters';
 import { openingOrder } from '../../systems/lineup';
 import { getFeatures } from '../../systems/mode';
 import { neverSwings, zoneScaleFor } from '../../systems/quirks';
-import { batPrompt, missedPitch, pathPrompt, pitchDriftTip, pitchPrompt, throwPrompt } from './classicCues';
+import { batPrompt, missedPitch, pathPrompt, pitchDriftTip, pitchPrompt, swingCue, throwPrompt } from './classicCues';
 import { chasePrompt, classicTips, traitTip } from './classicTips';
 
 const main = getFeatures('main');
@@ -93,7 +93,7 @@ describe('Classic action prompts', () => {
     expect(pathPrompt(undefined, [turn])).toMatch(/LONG THROW.*AUTO TO 2ND.*TAP 1ST TO RETURN/);
     expect(pathPrompt(undefined, [{ ...turn, from: 2, to: 3, autoAdvance: 'deep' }])).toContain('DEEP HIT');
     expect(pathPrompt(undefined, [turn, { ...turn, from: 0, to: 1 }])).not.toContain('RETURN');
-    expect(pathPrompt(2, [turn])).toContain('GOING TO 3RD');
+    expect(pathPrompt(2, [turn])).toContain('2ND THEN 3RD');
     expect(pathPrompt(undefined, [{ ...turn, done: 'out' }])).toBe(pathPrompt(undefined));
   });
 
@@ -107,11 +107,18 @@ describe('Classic action prompts', () => {
     expect(pathPrompt(undefined, [{ ...onSecond, startBase: 0 }], true)).not.toContain('WAIT');
   });
 
+  it('grades timing separately from contact, and never promises a hit', () => {
+    expect(swingCue('perfect', 'good')).toEqual({ grade: 'perfect', label: 'PERFECT TIMING!' });
+    expect(swingCue('good', 'perfect')).toEqual({ grade: 'good', label: 'GOOD TIMING!' });
+    expect(swingCue('perfect', 'miss').label).toBe('MISS!');
+    expect(swingCue('miss', 'weak').label).toBe('CONTACT!');
+  });
+
   it('names the next leg and the bag that cancels the queued advance', () => {
-    expect(pathPrompt(1)).toMatch(/2ND.*TAP 1ST TO STOP/);
+    expect(pathPrompt(1)).toMatch(/1ST THEN 2ND.*TAP 1ST TO STOP/);
     expect(pathPrompt(2)).toMatch(/3RD.*TAP 2ND TO STOP/);
     expect(pathPrompt(3)).toMatch(/HOME.*TAP 3RD TO STOP/);
-    expect(pathPrompt(undefined)).not.toMatch(/GOING TO/);
+    expect(pathPrompt(undefined)).not.toMatch(/THEN/);
   });
 
   it('warns before the wild-throw penalty, only if errors can happen', () => {
