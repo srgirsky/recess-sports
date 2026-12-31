@@ -103,7 +103,7 @@ try {
   assert.ok(idle >= 8 && idle < 8.02, 'The idle pitcher should throw at eight seconds');
   // Exercise both states of the real menu on short and tall screens. In the
   // old grid the very same pointer coordinate switched from Fast to Pick Off.
-  for (const [width, height] of [[880, 480], [740, 320], [844, 390]]) {
+  for (const [width, height] of [[880, 480], [740, 320], [844, 390], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => {
       const tray = document.querySelector('.pitch-picker');

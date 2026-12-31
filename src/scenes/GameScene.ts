@@ -2878,8 +2878,8 @@ export class GameScene extends Phaser.Scene {
       container.setDepth(93).setAlpha(0.92);
       this.pinUI(container);
       hitFromBox(container);
-      container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
-        e.stopPropagation();
+      // A green light is a game action without a Phaser pointer event.
+      const arm = () => {
         this.armedSteal = fromBase;
         audio.pop();
         // Highlight the armed chip; dim any other.
@@ -2897,6 +2897,10 @@ export class GameScene extends Phaser.Scene {
             duration: 180,
           });
         }
+      };
+      container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+        e.stopPropagation();
+        arm();
       });
       this.stealChips.push(container);
       // Zaya has the green light: she arms her own steal. Nobody calls it —
@@ -2908,7 +2912,7 @@ export class GameScene extends Phaser.Scene {
         hasGreenLight(getCharacter(runnerId)) &&
         Math.random() < QUIRKS.GREEN_LIGHT_GO
       ) {
-        container.emit('pointerdown');
+        arm();
       }
     }
   }

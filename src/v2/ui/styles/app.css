@@ -589,6 +589,18 @@ body.screen-open .play-callout {
   background: color-mix(in srgb, var(--sky) 30%, var(--cream));
 }
 
+/* In portrait the extra column can push the score and special pitches
+   outside the viewport. Use the space below the stack without reflowing it. */
+@media (max-width: 540px) and (min-height: 620px) {
+  .pitch-picker { position: relative; }
+  .pitch-card--pickoff {
+    position: absolute;
+    inset-block-start: calc(100% + var(--s2));
+    inset-inline-end: 0;
+    white-space: nowrap;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * The spend tray (`features.juice`, a held feature) — the picker's mirror on
  * the LEFT edge: chips for what the meter can buy right now, shown only on

@@ -85,7 +85,7 @@ try {
   await page.evaluate(async () => {
     const { makeCardStack } = await import('/src/scenes/ui/EdgeCards.ts');
     const { ROSTER } = await import('/src/data/characters.ts');
-    const { HUD } = await import('/src/config.ts');
+    const { HUD, QUIRKS } = await import('/src/config.ts');
     const s = __game.scene.getScene('Schoolyard');
     const game = __game.scene.getScene('Game');
     // A stationary fixture uses the live Phaser input plugin. Only replace
@@ -109,6 +109,31 @@ try {
       cards: names.map(id => ({ id, label: id, icon: '⚾' })),
       onSelect: id => { s.selected = id; }, pin: o => o,
     });
+    // A real pointer event carries stopPropagation. A green-light steal
+    // needs no event at all. Force both draws instead of depending on the
+    // full-game replay happening to put this runner on an open path.
+    const { hasGreenLight } = await import('/src/systems/quirks.ts');
+    const green = ROSTER.find(hasGreenLight);
+    if (!green) throw Error('Missing automatic steal fixture');
+    const random = Math.random;
+    const token = s.runners.get(1);
+    try {
+      token.setData('id', green.id);
+      Math.random = () => QUIRKS.GREEN_LIGHT_GO + random() * (1 - QUIRKS.GREEN_LIGHT_GO);
+      s.showStealChips();
+      if (s.armedSteal !== undefined) throw Error('Unexpected automatic steal');
+      Math.random = () => random() * QUIRKS.GREEN_LIGHT_GO;
+      s.showStealChips();
+      if (s.armedSteal !== 1 || s.stealChips[0].scaleX <= 1) throw Error('Green light failed to arm');
+      s.runners.set(2, s.add.container());
+      s.showStealChips();
+      if (s.armedSteal !== undefined) throw Error('Automatic steal into an occupied base');
+      s.runners.get(2).destroy();
+      s.runners.delete(2);
+    } finally {
+      Math.random = random;
+      token.setData('id', undefined);
+    }
     window.prepare = key => {
       window.stray = 0;
       s.armedPower = s.armedTurbo = s.rallyCapOn = s.armedGlove = s.relief = false;
