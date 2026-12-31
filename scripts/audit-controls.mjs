@@ -115,6 +115,42 @@ try {
   [order[0], order[8]] = [order[8], order[0]];
   assert.deepEqual(await page.evaluate(() => lineup.plan.order), order, 'Tap two kids to swap them');
 
+  // Freeze between mounting POWER and Phaser's next input registration
+  // pass. A click on Roya's release frame used to count as a swing.
+  await page.mouse.click(455, 582);
+  await page.waitForFunction(() => __game.scene.isActive('Game'));
+  const powerCost = await page.evaluate(async () => {
+    __game.loop.sleep();
+    const s = window.atPlate = __game.scene.getScene('Game');
+    s.phase = 'pitching';
+    s.checkSwing = () => window.swings++;
+    window.boostTrial = state => {
+      window.swings = 0;
+      s.armedPower = false;
+      const juice = s.deviceSeat().juice;
+      juice.value = state === 'missing' ? 0 : 100;
+      s.showPowerButton();
+      if (state === 'hidden') s.powerBtn.setVisible(false);
+      if (state === 'disabled') s.powerBtn.disableInteractive();
+      if (state === 'spent') juice.value = 0;
+    };
+    return (await import('/src/config.ts')).JUICE.COSTS.powerSwing;
+  });
+  for (const state of ['ready', 'spent', 'hidden', 'disabled', 'missing']) {
+    await page.evaluate(state => boostTrial(state), state);
+    if (state === 'ready') await page.mouse.click(115, 527);
+    await page.touchscreen.tap(115, 527); // double-tapping POWER must spend only once
+    const press = await page.evaluate(() => ({
+      armed: atPlate.armedPower, swings, value: atPlate.deviceSeat().juice.value,
+      label: atPlate.powerBtn?.list.find(o => o.type === 'Text').text,
+    }));
+    assert.equal(press.armed, state === 'ready', state);
+    assert.equal(press.swings, ['hidden', 'disabled', 'missing'].includes(state) ? 1 : 0, state);
+    assert.equal(press.value, state === 'ready' ? 100 - powerCost : ['spent', 'missing'].includes(state) ? 0 : 100, state);
+    if (state === 'ready') assert.match(press.label, /POWER ON/);
+    if (state === 'spent') assert.match(press.label, /NEED MORE JUICE/);
+  }
+
   // Reset the yard before the stationary fixture. This also drops all
   // per-kid timers without relying on the order of the last preview.
   await page.reload();
@@ -144,6 +180,63 @@ try {
   await page.mouse.click(94, 148);
   assert.deepEqual(await page.evaluate(() => picks), ['in', 'walk']);
   await page.evaluate(() => menu.destroy());
+  // A caught fly with a live tag-up and a relay reception both grant
+  // possession without a pickup event. Check the very first held frame.
+  const targets = await page.evaluate(async () => {
+    const { LivePlayView } = await import('/src/scenes/ui/LivePlayView.ts');
+    const { startLivePlay, stepLivePlay } = await import('/src/systems/liveplay.ts');
+    const { FIELD_POSITIONS } = await import('/src/systems/geometry.ts');
+    const { resolveLiveParams } = await import('/src/systems/mode.ts');
+    const { ROSTER } = await import('/src/data/characters.ts');
+    const { pill } = await import('/src/ui/theme.ts');
+    const s = __game.scene.getScene('Schoolyard');
+    const view = new LivePlayView(s, { pin: o => o, wakeSkyline() {}, look: {} });
+    const params = resolveLiveParams('main', { errors: false });
+    const actor = Object.assign(Object.create(__game.scene.getScene('Game')), {
+      phase: 'fielding', liveView: view, liveParams: params, input: s.input,
+      coach: pill(s, 480, 500, ''), demoHand: s.add.container(), localHumanBats: () => false,
+      add: s.add, tweens: s.tweens, pinUI: o => o, rig: { visible: true },
+    });
+    function launch(fly) {
+      actor.livePlay = startLivePlay({
+        mode: 'defense', params, outs: 0,
+        launch: { type: fly ? 'fly' : 'grounder', landing: FIELD_POSITIONS.LF,
+          hangMs: fly ? 2000 : 0, rollSpeed: 200, homer: false },
+        batter: { charId: ROSTER[0].id, speed: 5 },
+        baseRunners: [{ base: 1, charId: ROSTER[1].id, speed: 5 }],
+        defense: Object.keys(FIELD_POSITIONS).map((position, i) => ({ position, charId: ROSTER[i + 2].id })),
+      });
+    }
+    function step(inputs = {}) {
+      const play = actor.livePlay;
+      stepLivePlay(play, inputs, 40, params, () => 0.9);
+      for (const e of play.events) view.reactTo(e, play);
+      if (play.phase === 'done') throw Error('Expected a live runner');
+    }
+    function held(event) {
+      const play = actor.livePlay;
+      while (play.ball.phase !== 'held') step();
+      if (event && !play.events.some(e => e.t === event)) throw Error('Expected ' + event);
+      actor.updateCoach();
+      return [view.baseRings.filter(r => r.visible).length,
+        view.baseRings.findIndex(r => r.lineWidth === 9) + 1 === actor.suggestedThrow(play).base];
+    }
+    launch(true);
+    const caught = held('catch');
+    step({ throwTo: { base: 3, power: 0.8 } });
+    actor.updateCoach();
+    const inFlight = view.baseRings.length;
+    const received = held();
+    view.hideBaseRings();
+    launch(false);
+    const pickedUp = held('pickup');
+    actor.showBandFeedback('perfect');
+    const timing = s.children.list.find(o => o.text === 'PERFECT TIMING!');
+    return { caught, inFlight, received, pickedUp, timingClear: timing.y + timing.height / 2 < 60 };
+  });
+  assert.deepEqual(targets, {
+    caught: [4, true], inFlight: 0, received: [4, true], pickedUp: [4, true], timingClear: true,
+  }, 'Highlight the suggested base on every possession and keep swing feedback away from the infield');
   console.log('Classic draft, help, lineup and pitch menu checks passed.');
   await page.evaluate(async () => {
     const { makeCardStack } = await import('/src/scenes/ui/EdgeCards.ts');

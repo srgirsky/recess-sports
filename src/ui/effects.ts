@@ -50,7 +50,8 @@ export function floatingText(
   y: number,
   text: string,
   color: number,
-  size = 34
+  size = 34,
+  rise = 60
 ): Phaser.GameObjects.Text {
   const t = scene.add
     .text(x, y, text, {
@@ -67,7 +68,7 @@ export function floatingText(
   scene.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
   scene.tweens.add({
     targets: t,
-    y: y - 60,
+    y: y - rise,
     alpha: 0,
     delay: 520,
     duration: 420,

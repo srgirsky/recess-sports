@@ -130,10 +130,9 @@ export class FieldGuidance {
     this.diamond.hidden = !available;
     this.diamond.classList.toggle('is-running', running);
     this.dive.hidden = !field || !loose;
-    const extra = running ? extraBaseRisk(play) : null;
     if (available) this.bags.forEach((el, i) => {
       const action = running ? runnerButton(play, (i + 1) as Bag) : null;
-      const risky = action === 'GO' && extra?.risky && extra.base === i + 1;
+      const risky = action === 'GO' && extraBaseRisk(play, i + 1)?.risky;
       const label = action ? (risky ? 'RISK' : action) + '\n' + BAGS[i] : BAGS[i];
       if (el.textContent !== label) el.textContent = label;
       el.disabled = running ? !action : !!play.throw;

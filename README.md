@@ -97,8 +97,10 @@ can still play, but saves and preferences may disappear on reload.
   Watch early and time your tap.
 - When stretching a hit, **Risky** means the defense may reach the next
   base first. Tap the path to try anyway. To cancel a second leg before
-  reaching first, tap first. In 3D the diamond also offers **Go** to send,
-  **Stop** to cancel an extra base and **Back** to turn around when legal.
+  reaching first, tap first. In 3D, blue **Go** sends a runner.
+  Orange **Risk** lets you try while a catch or throw could still beat
+  you. **Stop** cancels an extra base and **Back** turns the runner
+  around when legal. You can wait on a base while the outfielder chases.
 - Tap **Steal** before a pitch and tap again to cancel. If you put the
   ball in play, run as usual. In Classic the steal call names the bag and
   stays up with the pitch result.

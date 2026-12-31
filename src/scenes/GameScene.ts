@@ -229,7 +229,7 @@ import { hitFromBox, row } from '../ui/layout';
 import { idleBob, squashHop, groundShadow, runCycle, poseSequence } from '../ui/anim';
 import { poseKey } from '../art/textureFactory';
 import { SWING_HINT } from './ui/actionHints';
-import { boostButton } from './ui/BoostButton';
+import { boostButton, newBoostAt } from './ui/BoostButton';
 import { project, unproject, depthScale, groundScale } from '../art/projection';
 import {
   shadeInt,
@@ -3791,8 +3791,13 @@ export class GameScene extends Phaser.Scene {
       } else if (this.phase === 'fielding' && !this.remoteActs() && this.livePlay) {
         const play = this.livePlay;
         y = HUD.STRIP.TOP - 38;
+        // Catches and relay receptions grant possession without a pickup event.
+        // Keep the rings in sync with the local prompt, including network frames.
+        if (play.ball.phase !== 'held') this.liveView.hideBaseRings();
         if (play.ball.phase === 'held') {
           const target = this.charging ? this.chargeBase : play.carryTo ?? this.suggestedThrow(play).base;
+          this.liveView.showBaseRings();
+          this.liveView.aimCharge(target);
           const carrier = play.ball.heldBy === null ? undefined : play.fielders[play.ball.heldBy];
           if (carrier && dist(carrier.pos, basePos(target)) <= RUN2.SAFE_RADIUS) {
             text = `COVERING ${bagName(target)} · WAIT FOR THE TAG`;
@@ -3807,7 +3812,6 @@ export class GameScene extends Phaser.Scene {
             text = this.input.activePointer.isDown
               ? `LIFT FIRST · THEN HOLD ${bagName(target)} TO THROW`
               : `HOLD ${bagName(target)} NOW · LET GO IN GREEN`;
-            this.liveView.aimCharge(target);
           }
         } else if (play.ball.phase === 'flight' || play.ball.phase === 'rolling') {
           const fielder = getCharacter(play.fielders[play.active].charId);
@@ -5661,11 +5665,9 @@ export class GameScene extends Phaser.Scene {
   private showBandFeedback(band: SwingBand, timed = band): void {
     const { label, grade } = swingCue(timed, band);
     const colors = { perfect: COLORS.gold, good: 0x3fae6b, weak: 0xff8c42, miss: COLORS.red };
-    // Over the frontal zone while the rig is up; at the world plate otherwise.
-    const p = this.rig.visible
-      ? { x: PLATE_VIEW.ZONE.CX, y: PLATE_VIEW.ZONE.CY - (PLATE_ZONE.H / 2) * PLATE_VIEW.ZONE.SCALE - 30 }
-      : { x: project(HOME).x, y: project(HOME).y - 70 };
-    floatingText(this, p.x, p.y, label, colors[grade], grade === 'perfect' ? 40 : 32);
+    // Contact cuts to the wide field immediately. Keep the timing grade
+    // above both the strike zone and the first/third-base controls.
+    this.pinUI(floatingText(this, GAME_WIDTH / 2, 22, label, colors[grade], 24, 0));
   }
 
   private flashAnnounce(text: string, color: number, hold = FLOW.BANNER_HOLD_MS): void {
@@ -5694,7 +5696,7 @@ export class GameScene extends Phaser.Scene {
 
     this.input.on('pointermove', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       if (this.spectator || this.remoteActs()) return; // net: don't fight the injected remote stream
-      if (this.swingCursor && over?.length) return; // selecting a boost keeps the previous aim
+      if (this.swingCursor && (over?.length || newBoostAt(this, p, this.uiCam))) return; // keep aim on a boost
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;
@@ -5708,6 +5710,8 @@ export class GameScene extends Phaser.Scene {
       // A guest can defend a steal while the host owns the rest of the play.
       if (this.stealTap && !this.spectator) return this.stealTap();
       if (this.spectator || this.remoteActs()) return;
+      const boost = newBoostAt(this, p, this.uiCam);
+      if (boost) return boost();
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;

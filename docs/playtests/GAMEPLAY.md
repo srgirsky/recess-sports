@@ -78,6 +78,9 @@ including behavior seen only with a clock driver or a simulated device.
 | 67 | 3D | Compare gold and pink arrow directions with called strikes and high, low and wide takes. Match the arrows and tap on time. The sweet spot should meet the ball. Check early and late swings, bunts, hidden guides and the All-Star level. |
 | 68 | Classic | Tap a waiting kid during the team walk and CPU scan. Confirm a local response with no queued pick. Leave the fielder alone and check that the hint explains automatic chasing. |
 | 69 | 3D | Hit a low liner that can be cut off before the fence. Compare the runner advice and the Risk button with the projected pickup. Tap to try anyway, then cancel. |
+| 70 | Classic | Catch a fly, pick up a grounder and receive a throw. Check four rings with the suggested bag highlighted immediately, no rings in flight and timing text clear of the infield. Hold second and release in green. |
+| 71 | Classic | Tap Power at the instant a pitch starts and again a frame later in a separate run. Check one charge and no swing or aim change. Check insufficient juice, disabled and hidden controls too. |
+| 72 | 3D | Watch a catchable fly with the bases empty and with a runner at second. Check the wait hint and orange Risk button. Let the ball drop. If a cutoff wins, both runners should hold even after a long chase. Tap to override. |
 
 ## Fresh-player pass
 

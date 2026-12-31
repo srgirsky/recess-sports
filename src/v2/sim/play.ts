@@ -1512,9 +1512,9 @@ function decideRunning(s: PlayState, inputs: PlayInputs): void {
       continue;
     }
     if (!landed) continue;
-    // A long chase alone is no reason to risk a player's run at home.
-    // Compare the relay from the projected pickup, even after patience runs out.
-    if ((unattended && !(s.humanRunning && next === 4)) || worthTaking(s, r, next)) send(s, r, next);
+    // Patience is a CPU fallback. A player's optional advance must still
+    // beat the expected throw after a long chase, including after a drop.
+    if ((unattended && !s.humanRunning) || worthTaking(s, r, next)) send(s, r, next);
   }
 
   // ★ AND A RUNNER ALREADY MOVING CAN BE TURNED BACK. `reverseLeg` owns the two
@@ -1568,13 +1568,18 @@ export function baseIsOpen(s: PlayState, r: RunnerState, to: Base): boolean {
  * Preview one optional extra leg. Include the ground still to cover on
  * this leg and the runner’s momentum. A tap can override a risky race.
  */
-export function extraBaseRisk(s: PlayState): { base: 2 | 3 | 4; risky: boolean } | null {
-  if (!s.humanRunning || s.phase !== 'live' || s.homeRun || s.foul || s.trace.leftPark ||
-      s.flyCaught || isCatchableFly(s) || s.runners.some(r => r.queued)) return null;
-  const runner = s.runners.find(r => !r.done && r.to > r.from && r.to < 4 && !r.turnPending &&
+export function extraBaseRisk(s: PlayState, target?: number): { base: 2 | 3 | 4; risky: boolean } | null {
+  if (!s.humanRunning || s.phase !== 'live' || s.homeRun || s.foul || s.trace.leftPark || s.flyCaught) return null;
+  const fly = isCatchableFly(s);
+  // The headline gives a single suggestion. A button needs the risk of
+  // its own leg, even for a runner waiting on a bag or a fly still aloft.
+  if (!target && (fly || s.runners.some(r => r.queued))) return null;
+  const runner = s.runners.find(r => !r.done && r.to > 0 && r.to < 4 && !r.turnPending &&
+    (target ? r.to + 1 === target && r.to >= r.from : r.to > r.from) &&
     baseIsOpen(s, r, (r.to + 1) as Base));
   if (!runner) return null;
   const base = (runner.to + 1) as 2 | 3 | 4;
+  if (fly || isSettled(runner)) return { base, risky: fly || !worthTaking(s, runner, base) };
   const distance = remainingFt(runner) + dist(basePos(runner.to), basePos(base));
   const time = sprintTimeForFt(distance, runner.topFts, runner.accelFtS2, runner.speedFts);
   return { base, risky: time + PLAY.THROW_MARGIN_SEC >= ballSecTo(s, base) };

@@ -4089,3 +4089,16 @@ runner to try for second because it expected the ball to roll to the
 fence. The fielder cut it off first. The runner’s decision and the advice
 now consider that earlier pickup on every base. If the throw could win,
 the diamond marks the extra base in orange and labels it Risk.
+
+The tenth blind test turned up two gaps in that advice. The extra
+base could still look safe during a fly or while a runner waited on
+second. On a long chase, elapsed time alone could send that runner
+straight into a tag. Each 3D button now checks its own destination.
+The player’s runners wait out a losing race unless forced or sent.
+The CPU kept its earlier behavior.
+
+In Classic the throw prompt could appear without targets after a
+catch or relay. The rings now follow possession, and the timing message
+stays above the infield. A tap on Power in the first frame of a pitch
+could also count as a swing. The scene checks newly drawn boosts with
+Phaser’s hit test until the regular input list catches up.

@@ -45,6 +45,7 @@ describe('only suggest a possible next action', () => {
     const play = { outsBefore: 1, landedAtSec: null, trace: { apexFt: 40 },
       runners: [{ startBase: 2, to: 2 }] } as PlayState;
     expect(flyRunHint(play)).toContain('WAIT');
+    expect(flyRunHint({ ...play, runners: [] })).toContain('WAIT');
     play.runners[0].to = 3;
     expect(flyRunHint(play)).toContain('GO BACK');
     expect(flyRunHint({ ...play, outsBefore: 2 })).toBe('');

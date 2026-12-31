@@ -130,6 +130,8 @@ describe('advice on stretching a hit', () => {
   it('leaves the catch and tag-up decision alone', () => {
     const s = beginPlay(spec(GAP, { control: 'run' }), makeRng('air'));
     expect(extraBaseRisk(s)).toBeNull();
+    stepPlay(s, TICK);
+    expect(extraBaseRisk(s, 2)).toEqual({ base: 2, risky: true });
     s.flyCaught = true;
     expect(extraBaseRisk(s)).toBeNull();
   });
@@ -1250,6 +1252,22 @@ describe('playtest replays on the diamond', () => {
     expect(s.fielders[s.active].position).toBe('3B');
     expect(s.chase.index).toBe(s.active);
     expect(s.chase.point.z).toBeGreaterThan(s.trace.landing!.z);
+  });
+
+  it('keeps a runner at second after a long chase when a cutoff beats them to third', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run', runners: [{ base: 2, char: sprout }] }), makeRng('stay at second'));
+    s.elapsedSec = PLAY.RUNNER_PATIENCE_SEC + 1;
+    s.landedAtSec = 0;
+    s.lastReadSec = s.elapsedSec;
+    s.ballPhase = 'rolling';
+    s.chase.point = { x: 0, z: 42 };
+    s.fielders[s.active].p = { x: 0, z: 45 };
+    s.trace.settle = { x: 0, z: 190 };
+    stepPlay(s, TICK);
+    expect(s.runners[0].to).toBe(2);
+    expect(extraBaseRisk(s, 3)).toEqual({ base: 3, risky: true });
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(s.runners[0].to).toBe(3);
   });
 
   it('does not send a player home on patience alone when a nearby pickup wins the race', () => {

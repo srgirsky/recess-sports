@@ -212,7 +212,6 @@ export class LivePlayView {
       }
       case 'pickup':
         audio.pop();
-        if (s.mode === 'defense') this.showBaseRings();
         break;
       case 'land': {
         const lq = project(s.ball.pos);
@@ -742,7 +741,7 @@ export class LivePlayView {
 
   hideBaseRings(): void {
     this.baseRings.forEach((r) => r.destroy());
-    this.baseRings = [];
+    this.baseRings.length = 0;
   }
 
   aimCharge(chargeBase: 1 | 2 | 3 | 4): void {

@@ -27,7 +27,7 @@ export function flyRunHint(play: PlayState): string {
   if (play.outsBefore >= 2 || play.flyCaught || !isCatchableFly(play)) return '';
   const onBase = play.runners.filter(r => r.startBase > 0 && !r.done);
   if (onBase.some(r => r.to > r.startBase)) return '⚠ FLY BALL · CATCH MEANS GO BACK';
-  return onBase.length ? '✋ FLY BALL · WAIT FOR THE CATCH' : '';
+  return '✋ FLY BALL · WAIT FOR IT TO LAND';
 }
 
 const BAG_NAMES = ['', '1ST', '2ND', '3RD', 'HOME'];
