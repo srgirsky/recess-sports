@@ -213,7 +213,7 @@ export class LineupScene extends Phaser.Scene {
     const who =
       this.matchType === 'passplay' ? (this.pass === 2 ? '2️⃣ PLAYER 2' : '1️⃣ PLAYER 1') : '⚾ YOUR';
     ribbon(this, GAME_WIDTH / 2, 46, `${who} LINEUP`);
-    heading(this, 180, 96, '1 → 9 · TAP TWO TO SWAP', 22, '#fff4de', { maxW: 330, minFontSize: 16 });
+    heading(this, 145, 96, 'TAP TWO TO SWAP', 22, '#fff4de', { maxW: 196, minFontSize: 16 });
     heading(this, 700, 110, 'POSITIONS', 26, '#fff4de');
 
     this.buildChips();
