@@ -174,8 +174,9 @@ export class TeamScreen implements Screen {
     const guide = setupHelp([
       ['T-Ball', 'Fastballs aimed at the middle. Get extra help aiming and timing swings. The other team won’t steal.'],
       ['Rookie', 'Face different pitches with some swing help. The other team still skips steals.'],
-      ['Normal', 'Aim and time your own swing. Watch for runners stealing a base!'],
+      ['Normal', 'Line up the bat with the gold arrows. Tap as the ball arrives. Watch for steals!'],
       ['All-Star', 'Face tougher hitters and pitches aimed at the edges of the strike zone.'],
+      ['Pitching', 'Tap inside the box. A wide pink ring means the pitch can stray farther. Aim for the middle! When time runs out, your pitcher throws for you.'],
       ['Game length', 'Each inning gives both teams a turn to bat. Minutes are an estimate.'],
       ['Team name', 'Pick a jersey color and a logo to name your team.'],
       ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
@@ -184,24 +185,32 @@ export class TeamScreen implements Screen {
     this.root.append(guide);
     const actions = el('div', 'team-actions');
     const help = button('? HELP', () => guide.showModal(), 'btn--small btn--quiet');
-    const atEnd = () => scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
-    const more = button('MORE ↓', () => {
-      scroll.scrollTop = atEnd() ? 0 : scroll.scrollTop + scroll.clientHeight * 0.8;
-    }, 'btn--small btn--quiet');
-    more.setAttribute('aria-label', 'Show more settings or return to skill and innings');
-    scroll.addEventListener('scroll', () => {
-      more.textContent = atEnd() ? 'TOP ↑' : 'MORE ↓';
-    });
+    // Flip whole groups instead of leaving a half-hidden row behind Play.
+    // Keep every control mounted so previews, selection and focus survive.
+    const basics = el('div', 'setup-page setup-page--game');
+    const extras = el('div', 'setup-page setup-page--park');
+    extras.hidden = true;
+    const more = button('PARK & ORDER →', () => {
+      extras.hidden = !extras.hidden;
+      basics.hidden = !extras.hidden;
+      more.textContent = extras.hidden ? (this.onOrder ? 'PARK & ORDER →' : 'PARK →') : '← TEAM';
+      more.setAttribute('aria-expanded', String(!extras.hidden));
+      scroll.scrollTop = 0;
+    }, 'btn--small btn--quiet setup-switch');
+    if (!this.onOrder) more.textContent = 'PARK →';
+    more.setAttribute('aria-expanded', 'false');
     actions.append(help, button('⚾ PLAY BALL', () => this.onReady(this.choice), 'btn--hero'), more);
-    scroll.append(skills, lengths, colours, logos, times);
+    basics.append(skills, lengths, colours, logos);
+    extras.append(times);
     if (this.onOrder) {
       const order = el('div', 'team-row team-row--order');
       const b = button('', () => this.onOrder?.(), 'timechip btn--order');
       b.append(el('span', 'timechip__icon', '📋'), el('span', 'timechip__label', 'BATTING ORDER'));
       order.appendChild(b);
-      scroll.appendChild(order);
+      extras.appendChild(order);
     }
-    scroll.appendChild(venues);
+    extras.appendChild(venues);
+    scroll.append(basics, extras);
     this.root.append(head, scroll, actions);
     this.paint();
     return this.root;

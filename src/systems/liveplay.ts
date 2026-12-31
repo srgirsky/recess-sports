@@ -80,6 +80,8 @@ export interface RunnerState {
   hold?: boolean;
   /** Round the next bag once, unless held, retired or forced to tag up. */
   queued?: boolean;
+  /** Reason for this optional extra base, only on the current automatic leg. */
+  autoAdvance?: 'deep' | 'relay';
   charId: string;
   isBatter: boolean;
   /** Base occupied when the play began (0 for the batter). */
@@ -1175,6 +1177,7 @@ function reverseLeg(r: RunnerState, now: number): boolean {
   const { from } = r;
   r.from = r.to;
   r.to = from;
+  r.autoAdvance = undefined;
   r.progress = 1 - r.progress;
   r.reversedAt = now;
   return true;
@@ -1423,6 +1426,7 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
       // leg open so a catch sends the runner back without a score event.
       if (r.to === 4 && s.ball.phase === 'flight') continue;
       r.from = r.to;
+      r.autoAdvance = undefined;
       r.progress = 0;
       r.touchedAt = s.elapsed;
       if (r.tagging) {
@@ -1489,9 +1493,9 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
         else if (!r.hold && !r.isBatter && r.from === r.startBase &&
             s.ball.phase === 'rolling' && dist(s.ball.pos, HOME) >= BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS &&
             dist(s.ball.pos, basePos(r.from + 1)) > LIVE.CPU_RUNNER_GREED_DIST) {
-          startLeg(s, r);
+          startLeg(s, r, 'deep');
         } else if (!r.hold && r.isBatter && s.relay && !s.relay.delivered) {
-          startLeg(s, r);
+          startLeg(s, r, 'relay');
         }
       }
       return;
@@ -1572,7 +1576,7 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
 }
 
 /** Start a runner's next leg if the base ahead is genuinely open. */
-function startLeg(s: LivePlayState, r: RunnerState): void {
+function startLeg(s: LivePlayState, r: RunnerState, autoAdvance?: RunnerState['autoAdvance']): void {
   if (r.done !== null || r.returning || r.to !== r.from) return;
   const next = Math.min(4, r.from + 1) as 1 | 2 | 3 | 4;
   if (next !== 4) {
@@ -1585,6 +1589,7 @@ function startLeg(s: LivePlayState, r: RunnerState): void {
     if (taken && !(s.mode === 'offense' && r.isBatter && next === 1 && s.ball.phase === 'flight')) return;
   }
   r.to = next;
+  r.autoAdvance = autoAdvance;
   r.progress = 0;
   r.legMs = Math.max(1, (dist(basePos(r.from), basePos(next)) / r.speed) * 1000);
   s.events.push({ t: 'run', runner: r.charId });
@@ -1670,7 +1675,10 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
 
 function endPlay(s: LivePlayState): void {
   creditRuns(s);
-  for (const r of s.runners) if (r.queued) r.queued = false;
+  for (const r of s.runners) {
+    if (r.queued) r.queued = false;
+    r.autoAdvance = undefined;
+  }
   s.phase = 'done';
   s.events.push({ t: 'playOver' });
 }
@@ -1897,16 +1905,17 @@ export function finishLivePlay(s: LivePlayState): LiveOutcome & { hitBases: Base
     // reach without a hit. Never infer a homer from a missing base ID.
     hitBases: batter.done === 'out' || s.forcedRunnerOut ? 0 : batter.from,
     flyCaught: s.flyCaught,
-    description: describePlay(s),
+    description: describePlay(s, batter.from),
   };
 }
 
-function describePlay(s: LivePlayState): string {
+function describePlay(s: LivePlayState, batterBase: Base): string {
   let line: string;
   if (s.outs >= 2) line = 'DOUBLE PLAY!';
   else if (s.flyCaught) line = 'CAUGHT IT!';
   else if (s.outs === 1) line = s.forcedRunnerOut ? 'RUNNER OUT!' : 'OUT!';
-  else line = 'SAFE!';
+  // Name the hit that put the batter on base, including after an auto pitch.
+  else line = ['SAFE!', 'HIT! SAFE AT 1ST!', 'HIT! SAFE AT 2ND!', 'HIT! SAFE AT 3RD!', 'HOME RUN!'][batterBase];
   if (s.runs > 0) line += `\n+${s.runs} RUN${s.runs > 1 ? 'S' : ''}!`;
   return line;
 }

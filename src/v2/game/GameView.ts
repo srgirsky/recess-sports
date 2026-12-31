@@ -92,6 +92,7 @@ import {
   CAMERA_FAR_FT,
   RIGS,
   chooseCamera,
+  controlCamera,
   crowdTaper,
   damp,
   presenceScale,
@@ -103,6 +104,7 @@ import {
   applyFrame,
   applySnapshot,
   cameraInputFor,
+  clearGroundPoses,
   snapshotScene,
   type FrameViewOptions,
   type SceneRefs,
@@ -121,8 +123,10 @@ import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from
 import { parseFeatures, type Features } from '../sim/features';
 import { ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
+import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
 import { finalHalf, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
+import { releaseScatterFt } from '../sim/atbat';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
@@ -240,8 +244,6 @@ const BETWEEN_SEC = 2.55;
 const HALF_BREAK_SEC = 4.5;
 /** The sim's own tick. Never the render delta — see the header. */
 const SIM_HZ = 60;
-/** A quick tap away from a base while fielding dives. Plate presses commit immediately. */
-const TAP_MAX_MS = 220;
 /** A runner tagged out stealing sulks this long past where he would have arrived before he leaves the field. */
 const STEAL_OUT_LINGER_SEC = 1.6;
 /** How far along the basepath the tag gets him: short of the bag, not on it. */
@@ -499,6 +501,9 @@ export class GameView {
   private cpuSwingStarted = false;
   private zoneBox: LineSegments | null = null;
   private aimBar: Mesh | null = null;
+  private readonly heightGuide = new Group();
+  private readonly spreadGuide = new Group();
+  private autoPitch = false;
   private spotMarker: Mesh | null = null;
   private readonly crossingTrail = new Group();
   private readonly aimArrows = new Group();
@@ -510,7 +515,10 @@ export class GameView {
   private regulation = DEFAULT_INNINGS;
   private lockedPitch: SpecialPitchKind | null = null;
   private readonly ndc = new Vector2();
-  private press: { id: number; at: number; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
+  private fieldGuidance?: FieldGuidance;
+  private earlyThrow?: Bag;
+  private contactTrace?: Pick<PlayState['trace'], 'landing' | 'settle' | 'apexFt' | 'samples'>;
+  private press: { id: number; at: Vec2 | null; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
   /** Frozen by the pause screen. The renderer keeps painting; time stops. */
   private paused = false;
   private pauseBtn: HTMLButtonElement | null = null;
@@ -840,23 +848,14 @@ export class GameView {
     if (!this.liveControl) return;
     // A bag tapped during the transfer has to reach the very next tick.
     // A press on the grass is still free to turn into a drag.
-    if (this.liveControl === 'field' && this.frame.play?.heldBy != null) {
-      const at = this.toField(e);
-      if (at && nearestBase(at, this.bagRadius) !== null) return this.act(e);
+    const at = this.toField(e);
+    if (this.liveControl === 'field' && this.frame.play?.heldBy != null && at) {
+      const base = nearestBase(at, this.bagRadius);
+      if (base) return this.fieldAction(base);
     }
-    this.press = { id: e.pointerId, at: performance.now(), phase: this.frame.phase,
+    this.press = { id: e.pointerId, at, phase: this.frame.phase,
       x: e.clientX, y: e.clientY, dragged: false };
     if (e.isTrusted && !this.canvas.hasPointerCapture(e.pointerId)) this.canvas.setPointerCapture(e.pointerId);
-    // ★ STEERING IS A FIELDING VERB. A person running the bases taps too (a
-    // base, to send a runner), and that press must not become a destination:
-    // the sim drops it (`game.ts` `liveVerbs`), so setting it here would only
-    // count an input nothing can read.
-    if (this.liveControl !== 'field') return;
-    const at = this.toField(e);
-    if (at && nearestBase(at, this.bagRadius) === null) {
-      this.inputs.pointer = at;
-      this.tapped('pointer');
-    }
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
@@ -883,21 +882,15 @@ export class GameView {
     if (this.press?.id !== e.pointerId || this.press.phase !== 'live') return;
     if (e.buttons === 0) return this.releasePress();
     if (!this.press.dragged && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) < 6) return;
-    this.press.dragged = true;
     const at = this.toField(e);
     if (at) {
       this.inputs.pointer = at;
-      this.tapped('steer');
+      this.tapped(this.press.dragged ? 'steer' : 'pointer');
+      this.press.dragged = true;
     }
   };
 
-  /**
-   * A short tap is a verb; a drag is steering.
-   *
-   * ★ v1's RULE, AND ITS REASON. `LIVE.DIVE.TAP_MAX_MS` distinguishes "I am
-   * pointing there" from "go now" — without it every steer would also dive.
-   * Tapping a BASE throws to it; tapping anywhere else, while chasing, dives.
-   */
+  /** Read the ground under the initial press. A missed bag never costs a dive. */
   private readonly onPointerUp = (e: PointerEvent): void => {
     // A skip, cancelled touch, or release from a different phase cannot
     // become a swing, a pitch, or a dive in the play that follows it.
@@ -905,15 +898,14 @@ export class GameView {
     if (!press || press.id !== e.pointerId) return;
     this.releasePress();
     if (this.paused || this.replay || press.dragged || press.phase !== this.frame?.phase) return;
-    if (this.liveControl === 'field' && performance.now() - press.at >= TAP_MAX_MS) {
-      const at = this.toField(e);
-      if (!at || nearestBase(at, this.bagRadius) === null) return;
-    }
-    this.act(e);
+    if (!press.at) return;
+    if (this.liveControl === 'run' && this.humanBats) return this.tapBaseAsRunner(press.at);
+    const base = nearestBase(press.at, this.bagRadius);
+    if (base) this.fieldAction(base);
   };
 
   /** Space uses the same plate timing and current aim as a quick field tap. */
-  private act(e?: PointerEvent): void {
+  private act(): void {
     if (this.batting) {
       // ★ THE TAP IS THE WHOLE SWING, and it carries the time it happened
       // rather than firing immediately: the pitch resolves when the frame ends,
@@ -948,21 +940,23 @@ export class GameView {
       this.throwDown();
       return;
     }
-    const liveControl = this.liveControl;
-    if (!liveControl || !e) return;
-    const at = this.toField(e);
-    if (!at) return;
-    // Keep the batting-side invariant explicit at the tap dispatch. The mode
-    // policy can remove a verb, but it must never move that verb to a new side.
-    if (liveControl === 'run' && this.humanBats) return this.tapBaseAsRunner(at);
-    const bag = nearestBase(at, this.bagRadius);
-    if (bag !== null) {
-      this.inputs.throwTo = { base: bag };
-      this.tapped('throwTo');
-    } else {
+  }
+
+  private fieldAction(choice: Bag | 'dive'): void {
+    const play = this.frame?.play;
+    if (this.paused || this.replay || this.liveControl !== 'field' || !play || play.throw
+      || !showRunningTargets(play) || play.trace.leftPark) return;
+    if (choice === 'dive') {
+      if (play.heldBy !== null) return;
       this.inputs.dive = true;
       this.tapped('dive');
+      return;
     }
+    // Keep only the latest choice until pickup. Submit it once through
+    // the ordinary sim input so reach, release time and relays still apply.
+    if (play.heldBy === null) this.earlyThrow = choice;
+    else this.inputs.throwTo = { base: choice };
+    this.tapped('throwTo');
   }
 
   /**
@@ -1621,6 +1615,23 @@ export class GameView {
     this.aimArrows.visible = false;
     this.aimBar.add(this.aimArrows);
 
+    // Two arrowheads bracket the *height* the player needs. The centre
+    // stays clear for the real ball and the moving barrel.
+    for (const side of [-1, 1]) {
+      for (const outline of [true, false]) {
+        const arrow = new Mesh(
+          new ConeGeometry(outline ? 0.17 : 0.12, outline ? 0.35 : 0.25, 8),
+          new MeshBasicMaterial({ color: outline ? 0x202337 : 0xffd23f, ...overlay, toneMapped: false })
+        );
+        arrow.rotation.z = side * Math.PI / 2;
+        arrow.position.x = side * (hw + 0.18);
+        arrow.renderOrder = outline ? 40 : 41;
+        this.heightGuide.add(arrow);
+      }
+    }
+    this.heightGuide.visible = false;
+    this.scene.add(this.heightGuide);
+
     // The pitcher's spot. A point, not a bar — he aims in two axes, and unlike
     // the batter his lateral intent IS read (`aimLateralFt` reaches the release).
     this.spotMarker = new Mesh(
@@ -1631,6 +1642,12 @@ export class GameView {
     this.spot = { x: 0, y: (lo + hi) / 2 };
     this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
     this.scene.add(this.spotMarker);
+    const halo = new Mesh(new RingGeometry(0.89, 1, 48),
+      new MeshBasicMaterial({ color: 0xff89a2, opacity: 0.92, ...overlay, side: DoubleSide, toneMapped: false }));
+    halo.renderOrder = 40;
+    this.spreadGuide.add(halo);
+    this.spreadGuide.visible = false;
+    this.scene.add(this.spreadGuide);
 
     // The pink square remains the intent. The white circle and the dots
     // leading to it are the actual crossing, revealed only after the call.
@@ -1696,6 +1713,13 @@ export class GameView {
   }
 
   /** Show the plate cues only while a pitch is in the air. */
+  private get guideBat(): boolean {
+    if (this.skill === 'allstar' || this.net || this.controlMode === 'versus' ||
+        !this.batting || !this.frame?.pitch || this.inputs.swing || this.screenCue || this.waitsForWalk) return false;
+    // Don't give the hidden pitch away before Yaz closes her eyes.
+    return !this.storiesOn || ballSeenFrac(this.character(this.frame.batterId)) === 1;
+  }
+
   private paintPlateCues(): void {
     // The zone is shown to whoever is being asked to aim at it — the batter
     // while the ball is in the air, the pitcher while he is choosing.
@@ -1715,12 +1739,29 @@ export class GameView {
       this.aimBar.visible = !this.waitsForWalk && (this.batting ||
         (this.humanBats && !this.onTheMound && (review || this.frame?.phase === 'windup')));
       this.aimBar.position.y = this.aimHeightFt;
-      this.aimArrows.visible = this.foulStreak >= 2 && !this.inputs.swing;
+      this.heightGuide.visible = this.guideBat;
+      const crossing = this.frame?.pitch?.crossing;
+      if (this.heightGuide.visible && crossing) {
+        this.heightGuide.position.set(HOME.x, crossing.y, HOME.z);
+      }
+      const linedUp = this.heightGuide.visible && crossing &&
+        Math.abs(this.aimHeightFt - crossing.y) <= BALL_RADIUS_FT + BAT.BARREL_RADIUS_FT;
+      const bar = this.aimBar.material as MeshStandardMaterial;
+      bar.color.setHex(linedUp ? 0x49ff95 : 0xffd23f);
+      bar.emissive.setHex(linedUp ? 0x096d35 : 0x6b5300);
+      bar.opacity = this.heightGuide.visible ? 0.8 : 0.55;
+      this.aimArrows.visible = !this.heightGuide.visible && this.foulStreak >= 2 && !this.inputs.swing;
       if (this.aimArrows.visible) this.aimArrows.scale.y = 1 + 0.25 * Math.sin(this.calloutMs / 160);
     }
     if (this.spotMarker) {
       this.spotMarker.visible = this.onTheMound || (review && !this.humanBats);
       this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
+      this.spreadGuide.visible = this.onTheMound && !this.deliveryStarted && !this.screenCue && !this.pickoffRun;
+      if (this.spreadGuide.visible) {
+        const arm = this.character(this.frame!.pitcherId);
+        this.spreadGuide.position.copy(this.spotMarker.position);
+        this.spreadGuide.scale.setScalar(releaseScatterFt(arm, this.pitchKind, this.storiesOn));
+      }
     }
     // Base targets: while the person fields a live ball (any bag is a throw)
     // or runs (a bag is a send). A soft pulse off the sim's own play clock.
@@ -1732,7 +1773,7 @@ export class GameView {
     const play = this.frame?.play;
     const easy = this.skill === 'tball' || this.skill === 'rookie';
     const plan = control === 'field' && easy && play ? plannedThrow(play) : null;
-    const planned = play?.queuedThrow ?? (plan?.target.kind === 'base' ? plan.target.base : null);
+    const planned = this.earlyThrow ?? this.inputs.throwTo?.base ?? play?.queuedThrow ?? (plan?.target.kind === 'base' ? plan.target.base : null);
     this.baseTargets.forEach((ring, i) => {
       ring.visible = control !== null && !!play && showRunningTargets(play);
       const mat = ring.material as MeshBasicMaterial;
@@ -1893,6 +1934,8 @@ export class GameView {
     this.slidLegs.clear();
     this.diveClips.clear();
     this.inputs = {};
+    this.earlyThrow = undefined;
+    this.contactTrace = undefined;
     this.press = null;
     this.stealRun = null;
     this.pickoffRun = null;
@@ -2066,6 +2109,11 @@ export class GameView {
     });
     this.dressPending.set(id, task);
     return task;
+  }
+
+  /** The lineup’s actual colors, including the online host and guest. */
+  uniformFor(id: string): number | undefined {
+    return this.playingColors.get(id);
   }
 
   /** The two team names, for the scoreboard and the Result screen. */
@@ -2254,6 +2302,11 @@ export class GameView {
       // frame consumed.
       steal: wasWindup ? undefined : this.inputs.steal,
     };
+    if (!stillLive) this.earlyThrow = undefined;
+    else if (this.earlyThrow && !r.done && r.value.play?.heldBy != null) {
+      this.inputs.throwTo = { base: this.earlyThrow };
+      this.earlyThrow = undefined;
+    }
     if (r.done) {
       this.frame = null;
       // ★ ONCE. The tick loop keeps running after the game ends (the park is
@@ -2277,11 +2330,19 @@ export class GameView {
     // play's events tick by tick, because the reducer clears `play.events`
     // every tick and the `between` frame that follows carries none of them.
     if (this.frame.phase === 'windup') {
+      this.contactTrace = undefined;
+      clearGroundPoses(this.refs, this.draftProtected);
       this.tape = [];
       this.highlights = newHighlights();
       this.pendingReplay = false;
     }
     if (this.frame.phase === 'live' && this.frame.play) {
+      // A bounce replaces the sim's trace. The camera stays on the
+      // original shot so even a bad hop cannot move the throw targets.
+      if (!this.contactTrace) {
+        const { landing, settle, apexFt, samples } = this.frame.play.trace;
+        this.contactTrace = { landing, settle, apexFt, samples };
+      }
       foldHighlights(this.highlights, this.frame.play, cameraInputFor(this.frame));
     }
     if (this.frame.phase === 'pitch') {
@@ -2323,6 +2384,7 @@ export class GameView {
       this.windupElapsed = 0;
       this.deliveryElapsed = 0;
       this.deliveryStarted = false;
+      this.autoPitch = false;
       // The CPU has no picker to wait for; its visible delivery is the wait.
       // Online there is no CPU: whoever is not pitching here is watching the
       // other kid choose, and `pump` starts the delivery when they have.
@@ -2920,7 +2982,7 @@ export class GameView {
         this.impactPunch = Math.max(0, punch - dt * 3.4);
         // A brief lens punch, never a sim slowdown. The contact frame remains
         // the physical instant and the following camera still tracks the real ball.
-        this.camera.fov *= 1 - punch * 0.035;
+        if (!this.liveControl) this.camera.fov *= 1 - punch * 0.035;
         this.camera.updateProjectionMatrix();
       }
       this.paintHud(this.frame);
@@ -3003,6 +3065,7 @@ export class GameView {
         if (waiting && this.onTheMound) {
           // Commit the last visible selection through the normal delivery
           // path. In particular the guest must send this plan before 'wd'.
+          this.autoPitch = true;
           this.deliverChoice();
           guest?.flush(this.inputs, performance.now());
           guest?.windowDone('windup');
@@ -3184,6 +3247,11 @@ export class GameView {
       this.cue = null;
       return;
     }
+    if (frame.phase === 'live' && frame.play && !frame.play.homeRun &&
+        (this.liveControl || this.hold && this.controlMode !== 'watch')) {
+      this.applyCue(controlCamera(this.contactTrace ?? frame.play.trace, SECOND.z, this.camera.aspect, frame.play.fielders), dt);
+      return;
+    }
     const input = cameraInputFor(frame, holdElapsedSec, this.stealCam(frame));
     this.applyCue(chooseCamera(input, this.cue ?? undefined, this.camera.aspect), dt);
   }
@@ -3291,6 +3359,7 @@ export class GameView {
     this.controlHintEl.className = 'control-hint';
     this.controlHintEl.hidden = true;
     hud.appendChild(this.controlHintEl);
+    this.fieldGuidance = new FieldGuidance(hud, choice => this.fieldAction(choice));
     this.pickerEl = document.createElement('div');
     this.pickerEl.className = 'pitch-picker';
     // Keep the pitch grid independent of the throw-over action, even on
@@ -3422,6 +3491,18 @@ export class GameView {
 
   private paintHud(frame: LiveFrame): void {
     const controls = controlsAt(this.controlMode, frame.half);
+    if (this.liveControl && frame.play && !this.screenCue && !this.replay) {
+      const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
+      this.camera.updateMatrixWorld();
+      const project = (p: Vec2, y = 0) => {
+        const v = new Vector3(-p.x, y, p.z).project(this.camera);
+        return { x: (1 + v.x) * width / 2, y: (1 - v.y) * height / 2 };
+      };
+      const active = frame.play.fielders[frame.play.active];
+      const name = active && controls.field ? this.character(active.charId).name.split(' ')[0] : null;
+      this.fieldGuidance?.paint(frame.play, project, project(this.refs.ball.position, this.refs.ball.position.y),
+        width, height, name, this.earlyThrow ?? this.inputs.throwTo?.base ?? frame.play.queuedThrow);
+    } else this.fieldGuidance?.hide();
     if (this.controlHintEl) {
       let hint = controlHint(
         this.controlMode,
@@ -3434,18 +3515,27 @@ export class GameView {
         hint = '';
       } else if (frame.phase === 'between' && controls.pitch && this.crossingTrail.visible) {
         hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
+      } else if (this.autoPitch && controls.pitch && this.controlMode !== 'versus' &&
+                 (frame.phase === 'windup' && this.deliveryStarted || frame.phase === 'pitch' && !frame.steal)) {
+        hint = '⏱ TIME’S UP · AUTO PITCH';
       } else if (this.onTheMound && !this.deliveryStarted) {
         const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
         if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
+        else if (this.controlMode !== 'versus') {
+          hint = this.spreadGuide.scale.x >= zoneHalfWidthFt() * 0.75
+            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK RING SHOWS SPREAD';
+        }
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
           const action = this.lockedPitch === 'crazy' ? 'SIDE SPIN' : this.lockedPitch === 'fireball' ? 'EXTRA FAST' : 'FLOATS';
           hint = frame.juice ? `🔒 ${action} · NEED ${cost} JUICE · HAVE ${frame.juice[this.humanSide]}` : '🔒 NEED JUICE MODE';
         }
-        hint += ` · ⏱ ${left}`;
+        if (!this.lockedPitch && left <= 3 && this.controlMode !== 'versus') hint = `👆 TAP NOW · AUTO PITCH IN ${left}`;
+        else hint += ` · ⏱ ${left}`;
       } else if (frame.phase === 'live' && frame.play) {
         const runner = frame.play.runners.find(r => r.queued && !r.done);
-        if (!showRunningTargets(frame.play)) hint = '';
+        if (!showRunningTargets(frame.play) || frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
+        else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
         else if (controls.run && runner) hint = queuedRunHint(runner.to);
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
       } else if (frame.phase === 'windup' || frame.phase === 'pitch') {
@@ -3453,6 +3543,8 @@ export class GameView {
           hint = '🚶 WINNIE WAITS · 4 BALLS → 1ST';
         } else if (this.inputs.swing) {
           hint = '';
+        } else if (this.guideBat) {
+          hint = this.timingRingOn ? '🏏 AIM AT ARROWS · TAP AS RING CLOSES' : '🏏 MATCH ARROWS · TAP AS BALL ARRIVES';
         } else if (controls.bat && this.foulStreak >= 2 && !controls.pitch) {
           hint = '↕ MOVE THE BAT TO THE BALL';
         } else if (this.batting && this.timingRingOn && !this.blind && !controls.field) {

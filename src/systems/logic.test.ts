@@ -55,6 +55,7 @@ import {
 import type { PositionId } from './geometry';
 import {
   pitchBandFromError,
+  pitchRelease,
   resolveCpuPitch,
   rollAiWildPitch,
   wildSwingBand,
@@ -691,6 +692,16 @@ describe('inning: auto-baserunning', () => {
 });
 
 describe('pitch timing bands', () => {
+  it('auto-pitches with ordinary timing while real taps keep their signed error', () => {
+    const idle = pitchRelease();
+    expect(idle.automatic).toBe(true);
+    expect(idle.band).toBe('good');
+    expect(pitchBandFromError(idle.error)).toBe('good');
+    expect(pitchRelease(PITCH_METER_MS)).toEqual({ band: 'perfect', automatic: false, error: 0 });
+    expect(pitchRelease(PITCH_METER_MS - 120).error).toBe(-120);
+    expect(pitchRelease(PITCH_METER_MS + PITCH_AUTO_THROW_MS)).toMatchObject({ band: 'wild', automatic: false });
+  });
+
   it('maps throw error to the right band', () => {
     expect(pitchBandFromError(0)).toBe('perfect');
     expect(pitchBandFromError(-60)).toBe('perfect'); // early but dead-on

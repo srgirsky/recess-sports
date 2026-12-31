@@ -129,7 +129,7 @@ export function resolvePitchLocation(
     PITCH_SCATTER.MAX,
     (PITCH_SCATTER.BASE +
       Math.abs(meterErrorMs) * PITCH_SCATTER.PER_ERROR_MS +
-      Math.max(0, 5 - pitcherStat) * PITCH_SCATTER.PER_STAT_BELOW) *
+      Math.max(0, PITCH_SCATTER.CONTROL_STAT - pitcherStat) * PITCH_SCATTER.PER_STAT_BELOW) *
       scatterMult
   );
   const actual: PlateLoc = {

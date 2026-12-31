@@ -77,18 +77,27 @@ export class ResultScreen implements Screen {
     // shown empty: an award with a blank next to it reads as a bug to a
     // parent and as nothing at all to a kid.
     const stars = el('div', 'season-awards result-board__stars');
+    const labels = new Map<string, string[]>();
     for (const [icon, label, id] of [
+      ['🏅', 'YOUR STAR', m.yourStarId ?? null],
       ['⭐', 'MVP', m.mvpId],
       ['💥', 'HOMERS', m.homerId],
       ['🔥', 'K THROWN', m.strikeoutId],
     ] as Array<[string, string, string | null]>) {
       if (!id) continue;
+      labels.set(id, [...labels.get(id) ?? [], `${icon} ${label}`]);
+    }
+    for (const [id, awards] of labels) {
       const c = this.lookup(id);
       const card = el('div', 'season-award');
+      if (id === m.yourStarId) card.classList.add('is-your-star');
       const art = el('span', 'season-award__art');
-      art.appendChild(portrait(c, '', { street: true }));
+      const uniform = m.uniforms?.[id];
+      art.appendChild(portrait(c, '', { street: uniform === undefined, uniform }));
+      const title = el('div', 'result-award-titles');
+      title.append(...awards.map(label => el('strong', 'season-award__label', label)));
       card.append(
-        el('strong', 'season-award__label', `${icon} ${label}`),
+        title,
         art,
         el('span', 'season-award__name', c.name)
       );

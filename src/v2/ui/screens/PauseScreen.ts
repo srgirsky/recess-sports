@@ -39,13 +39,13 @@ export class PauseScreen implements Screen {
     quit.setAttribute('aria-label', 'go home');
     quit.append(el('span', 'mode-card__icon', '🏠'), el('strong', 'mode-card__title', 'GO HOME'));
     const guide = setupHelp([
-      ['🏏 Bat', 'Aim the yellow bat up or down. Tap at the ball’s height when it reaches you. Wait to let a pitch go by.'],
+      ['🏏 Bat', 'Move the bat up or down. When gold arrows appear, match their height. Tap as the ball arrives. Wait to let it go by.'],
       ['🚶 Winnie', 'Winnie waits instead of swinging. Four balls send her to first.'],
       ['🧢 Bunt', 'Tap Bunt, then tap as the ball arrives for a short hit. Tap Bunt again to go back to swinging.'],
       ['👟 Run', 'Tap the path toward the next base. Tap first to cancel a run to second.'],
       ['💨 Steal', 'Tap Steal before a pitch to try for the next base. You could be tagged out!'],
-      ['⚾ Pitch', 'Pick a pitch. Tap the box to throw. The pink square is your aim and the white circle shows where the pitch went.'],
-      ['🧤 Field', 'Drag to chase the ball. Let go for help. When you have it, tap a base to throw.'],
+      ['⚾ Pitch', 'Pick a pitch and tap the box. A wider pink ring means less control. The white circle shows where it crossed. At zero, your pitcher throws for you.'],
+      ['🧤 Field', 'Drag the named player toward the landing ring. Let go for help. Tap a base or its button to choose a throw. Tap Dive for a close catch.'],
       ['👀 Pick off', 'Throw back to the base before pitching to catch a runner sneaking away.'],
       ['⚡ Juice', 'When juice is on, big plays earn points. Spend them for a big swing, faster feet, better catches or special pitches.'],
     ], this.read, 'How to play');

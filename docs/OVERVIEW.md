@@ -3977,3 +3977,18 @@ Tap a card to hear it with voice enabled. Tee-Ball and Easy show Oopsies off
 and ignore the aiming switches. In 3D, **? HELP** beside Play Ball explains
 the skill levels, team choices and game length. Both guides close with Got it
 or Escape and keep the current selections.
+
+### Following a play from contact to the call
+
+The third independent replay exposed a difference between a reachable
+control and a readable play. In 3D the camera could miss contact and still
+be moving as the user tapped a base. Interactive fielding now frames the
+play from its trajectory, identifies the controlled fielder and separates
+throw choices from diving. The plate shows height cues and release spread
+without changing the contact or pitch physics. Team cuffs and the local
+team’s result card keep the draft visible through the end of the game.
+
+In Classic the missed pitching tap used to score as a very late release.
+The rescue now uses ordinary timing. Automatic running, boosts and missed
+pitches give feedback where the player acts. A catch and a batter retirement
+are still separate baseball events, but the player gets a single catch call.

@@ -17,6 +17,8 @@ export interface CardDef {
   icon: string;
   /** Short word label (FAST, SLOW, BIG...). */
   label: string;
+  /** Short in-place hint, visible without hovering. */
+  tip?: string;
   /** Small bottom-right badge, e.g. a juice cost ('⚡60'). */
   sub?: string;
   /** Locked cards can explain their cost but cannot be selected. */
@@ -63,8 +65,12 @@ export function makeCardStack(
     });
     const icon = scene.add.text(-58, 0, def.icon, { fontSize: '22px' }).setOrigin(0.5);
     const label = scene.add
-      .text(-38, 0, def.label, { fontFamily: FONT, fontSize: '16px', color: '#14202e', fontStyle: '700' })
+      .text(-40, 0, def.tip ? [def.label, def.tip] : def.label, {
+        fontFamily: FONT, fontSize: def.tip ? '15px' : '16px', color: '#14202e', fontStyle: '700',
+      })
       .setOrigin(0, 0.5);
+    const labelW = W / 2 - label.x - (def.sub ? 43 : 10);
+    label.setScale(Math.min(1, labelW / label.width));
     card.add([icon, label]);
     if (def.sub) {
       card.add(

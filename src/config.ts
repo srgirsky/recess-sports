@@ -105,6 +105,9 @@ export const PITCH_TIMING = {
   WEAK: 300,
 };
 
+/** Representative timing for a band-only caller. Idle throws use an ordinary good pitch. */
+export const PITCH_NOMINAL_ERROR_MS = { perfect: 0, good: 110, weak: 205, wild: 320 };
+
 /** How long the mound ring shrinks before the sweet-spot moment (ms). */
 export const PITCH_METER_MS = 1200;
 
@@ -303,7 +306,8 @@ export const PITCH_SCATTER = {
   BASE: 6,
   /** Extra scatter per ms of meter error. */
   PER_ERROR_MS: 0.16,
-  /** Extra scatter per pitching-stat point below 5. */
+  /** Extra scatter per pitching-stat point below this threshold. */
+  CONTROL_STAT: 5,
   PER_STAT_BELOW: 4.5,
   MAX: 72,
 };

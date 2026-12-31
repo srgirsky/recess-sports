@@ -96,7 +96,7 @@ try {
     const { makeCardStack } = await import('/src/scenes/ui/EdgeCards.ts');
     const { ROSTER } = await import('/src/data/characters.ts');
     const { HUD, QUIRKS } = await import('/src/config.ts');
-    const s = __game.scene.getScene('Schoolyard');
+    const s = window.yard = __game.scene.getScene('Schoolyard');
     const game = __game.scene.getScene('Game');
     // A stationary fixture uses the live Phaser input plugin. Only replace
     // dependencies unrelated to picking a control, e.g. opening the bullpen.
@@ -184,6 +184,11 @@ try {
         const py = box.y + (y + h * dy) * box.height / 640;
         if (touch) await page.touchscreen.tap(px, py);
         else await page.mouse.click(px, py);
+        if (key === 'glove' || key === 'power') {
+          const label = await page.evaluate(k =>
+            (k === 'glove' ? yard.spendChips.list[0] : yard.powerBtn).list.find(o => o.type === 'Text')?.text, key);
+          assert.ok(label?.includes(key.toUpperCase() + ' ON'), 'Boost must confirm on the button');
+        }
         const actual = await page.evaluate(() => window.picked());
         assert.deepEqual(actual, [key], `${touch ? 'touch' : 'mouse'} ${key} (${dx}, ${dy}) received ${JSON.stringify(actual)}`);
         count++;

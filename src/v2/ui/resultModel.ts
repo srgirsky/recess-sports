@@ -25,6 +25,9 @@ export interface ResultModel {
   homerId: string | null;
   /** Most strikeouts thrown, if anyone threw one. */
   strikeoutId: string | null;
+  /** Give the local team a place on the board even in a shutout. */
+  yourStarId?: string | null;
+  uniforms?: Record<string, number | undefined>;
   /**
    * The finished game's per-inning line, away then home per entry — the board
    * BB2026 ends every game on. Unlike the score rows above this is in
@@ -58,7 +61,8 @@ export interface ResultTeams {
 export function resultModel(
   result: GameResult,
   teams: ResultTeams,
-  rosterOrder: string[]
+  rosterOrder: string[],
+  yourIds: readonly string[] = []
 ): ResultModel {
   const youAreAway = teams.you === 'away';
   const yourRuns = youAreAway ? result.awayScore : result.homeScore;
@@ -69,6 +73,8 @@ export function resultModel(
   // definition the sticker album and the season awards use — so a kid who is
   // "MVP" here is MVP by the same arithmetic everywhere else in the product.
   const awards = computeAwards(result.lines, rosterOrder);
+  const own = computeAwards(result.lines, [...yourIds]);
+  const yourStarId = own.mvp ?? own.strikeoutKing ?? yourIds.find(id => result.lines[id]?.ab) ?? yourIds[0] ?? null;
 
   return {
     verdict: yourRuns > theirRuns ? 'win' : yourRuns < theirRuns ? 'loss' : 'tie',
@@ -78,6 +84,7 @@ export function resultModel(
     theirRuns,
     innings: result.innings,
     walkOff: result.walkOff,
+    yourStarId,
     mvpId: awards.mvp,
     homerId: awards.homerKing,
     strikeoutId: awards.strikeoutKing,

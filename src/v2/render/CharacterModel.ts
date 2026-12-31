@@ -349,9 +349,9 @@ export class CharacterModel implements KidView {
       case 'M_Accessory':
         material = makeToonMaterial({
           color:
-            source.userData.recessTeamAccent === true || !vertexPalette
-              ? trimHex(uniformIndex)
-              : 0xffffff,
+            source.userData.recessTeamAccent === true
+              ? jerseyHex(uniformIndex)
+              : !vertexPalette ? trimHex(uniformIndex) : 0xffffff,
           map,
           rimStrength: 0.22,
         });

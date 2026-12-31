@@ -15,7 +15,7 @@ try {
   // Keep resource use predictable on laptops and software WebGL runners.
   for (const [game, drive, width, height] of [['classic', classic, 960, 640], ['v2', three, 880, 480]]) {
     // Leave no stale evidence from a previous run, even on an early exit.
-    for (const label of ['failure', 'setup', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'result']) {
+    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'result']) {
       await rm(`${dir}/${game}-${label}.jpg`, { force: true });
     }
     const browser = await chromium.launch({ args: ['--mute-audio', game === 'classic' ? '--disable-webgl' : '--enable-unsafe-swiftshader'] });
@@ -83,6 +83,23 @@ async function classic(page, url, shot, trace) {
   await shot('lineup');
   await click(455, 585, 800);
   await expectScene('Game');
+  // Sprite poses used to restore street clothes after a catch. A single
+  // resolved catch also used to draw three competing verdicts.
+  await page.evaluate(() => {
+    window.quality = { inspected: 0, wrongJersey: 0, staleBatter: 0, stacked: 0 };
+    let half = game.half;
+    game.events.on('postupdate', () => {
+      if (half !== game.half && game.batterSprite?.active) quality.staleBatter++;
+      half = game.half;
+      for (const f of game.liveView.fielderSprites) {
+        quality.inspected++;
+        if (!f.img.texture.key.includes(':t')) quality.wrongJersey++;
+      }
+      const calls = game.children.list.filter(o => o.type === 'Text' && o.visible && o.alpha > 0.01 &&
+        ['CAUGHT!', 'CAUGHT IT!', 'OUT!'].includes(o.text));
+      if (calls.some(o => o.text.startsWith('CAUGHT')) && calls.length > 1) quality.stacked++;
+    });
+  });
   const team = await page.evaluate(() => game.playerTeam);
   assert.equal(team.length, 9);
   trace.push({ team });
@@ -113,6 +130,11 @@ async function classic(page, url, shot, trace) {
         }
         return [data.playerScore, data.aiScore];
       });
+      const quality = await page.evaluate(() => window.quality);
+      assert.ok(quality.inspected > 0, 'No Classic fielding poses inspected');
+      assert.equal(quality.wrongJersey, 0, 'A fielder lost the team jersey during play');
+      assert.equal(quality.staleBatter, 0, 'A batter stayed on screen across a half change');
+      assert.equal(quality.stacked, 0, 'Multiple calls for one catch');
       assert.deepEqual(scores, state.score, 'Classic result changed the score');
       assert.ok(queued, 'Classic needs one early extra-base opportunity');
       await click(190, 582, 800);
@@ -158,10 +180,21 @@ async function classic(page, url, shot, trace) {
       trace.push({ inning, pitch: chosen, timeout: !pitches });
       pitches++;
     } else if (state.phase === 'aiming') {
-      await pump(Math.max(0, 1150 - state.meter));
       const selected = await page.evaluate(() => game.selectedPitch?.kind);
-      await page.keyboard.press('Space');
-      await pump(300);
+      if (pitches === 1) {
+        // The first assist picks a pitch and the second releases it. A
+        // missing meter tap used to count as a deliberately wild throw.
+        await pump(Math.max(0, 1650 - state.meter));
+        assert.match(await page.evaluate(() => game.coach.label.text), /AUTO PITCH COMING/);
+        await pump(350);
+        assert.ok(await page.evaluate(() => game.children.list.some(c => c.text === 'AUTO PITCH!')),
+          'An automatic throw must announce itself');
+        await shot('auto');
+      } else {
+        await pump(Math.max(0, 1150 - state.meter));
+        await page.keyboard.press('Space');
+        await pump(300);
+      }
       assert.ok(selected, 'Must have a pitch before release');
       assert.equal(await page.evaluate(() => game.netMoundPlan?.kind), selected, 'Classic launch must match the selection');
     } else if (state.phase === 'pitching') {
@@ -210,6 +243,18 @@ async function three(page, url, shot, trace) {
   await shot('setup');
   const normal = await page.locator('.screen--team [data-skill="normal"]').boundingBox();
   assert.ok(normal && normal.y >= 0 && normal.y + normal.height <= 480, 'Difficulty must be visible before scrolling');
+  const covered = () => page.locator('.setup-page:not([hidden]) button').evaluateAll(buttons =>
+    buttons.filter(b => {
+      const r = b.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].some(y => !b.contains(document.elementFromPoint(r.x + r.width / 2, y)));
+    }).map(b => b.getAttribute('aria-label') || b.textContent));
+  assert.deepEqual(await covered(), [], 'A setup row is clipped behind the action bar');
+  await click('.setup-switch');
+  await ready('.team-row--venue button');
+  assert.deepEqual(await covered(), [], 'A park or order choice is clipped');
+  await shot('park');
+  await click('.setup-switch');
+  await ready('.screen--team [data-skill="normal"][aria-pressed="true"]');
   await click('.screen--team .btn--hero');
   await page.waitForFunction(() => !document.querySelector('.screen') && __spike.game.frame, null, { polling: 100 });
   await page.evaluate(() => {
@@ -248,6 +293,7 @@ async function three(page, url, shot, trace) {
     });
     if (state.end) {
       await shot('result');
+      assert.equal(await page.locator('.result-board .is-your-star').count(), 1, 'The player needs a highlight even after a loss');
       const rows = await page.locator('.result-board__row:not(.result-board__row--head)').evaluateAll(rows =>
         rows.map(row => [...row.children].slice(1).map(cell => cell.textContent === '–' ? 0 : Number(cell.textContent))));
       assert.equal(rows.length, 2);
@@ -279,7 +325,13 @@ async function three(page, url, shot, trace) {
         verbs.length = 0;
         return game.waitsForWalk;
       });
-      if (!bats) { assert.ok(!waits, 'Auto lineup opened with a walk-only batter'); await shot('batter'); }
+      if (!bats) {
+        assert.ok(!waits, 'Auto lineup opened with a walk-only batter');
+        assert.ok(await page.evaluate(() => game.heightGuide.visible &&
+          Math.abs(game.heightGuide.position.y - game.frame.pitch.crossing.y) < 1e-6),
+          'The batting cue must match the actual crossing height');
+        await shot('batter');
+      }
       await page.mouse.click(454, [251, 265, 272, 258, 278][bats % 5], { delay: bats ? 0 : 330 });
       assert.equal(await page.evaluate(() => verbs.filter(v => v === 'swing').length), waits ? 0 : 1, 'One swing per press');
       await page.evaluate(() => seek(f => f.phase !== 'pitch'));
@@ -295,7 +347,16 @@ async function three(page, url, shot, trace) {
       assert.equal(await page.locator('.pitch-card.is-picked').first().getAttribute('data-kind'), choice);
       if (!pitches) {
         await shot('pitch');
-        await page.evaluate(() => seek(() => game.deliveryStarted));
+        assert.ok(await page.evaluate(() => game.spreadGuide.visible && game.spreadGuide.scale.x > 0 &&
+          game.spreadGuide.position.equals(game.spotMarker.position)), 'Missing pitch spread');
+        await page.evaluate(() => {
+          seek(() => game.windupElapsed >= 6);
+          game.devPaint(1);
+        });
+        assert.match(await page.locator('body').innerText(), /AUTO PITCH IN/);
+        await page.evaluate(() => { seek(() => game.deliveryStarted); game.devPaint(1); });
+        assert.match(await page.locator('body').innerText(), /TIME’S UP · AUTO PITCH/);
+        await shot('auto');
       } else {
         await page.mouse.click(456, 268, { delay: pitches === 1 ? 330 : 0 });
         assert.equal(await page.evaluate(() => verbs.filter(v => v === 'pitch').length), 1);

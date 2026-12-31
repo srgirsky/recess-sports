@@ -40,7 +40,6 @@ import type { LobbyScreen } from './ui/screens/LobbyScreen';
 import { NoticeScreen } from './ui/screens/NoticeScreen';
 import type { OnlineMatch, OnlineHooks } from './net/OnlineMatch';
 import { VENUE_GEOMETRY } from './sim/field';
-import { TeamScreen } from './ui/screens/TeamScreen';
 import {
   TEAM_COLOR_NAMES,
   getTeamIdentity,
@@ -62,7 +61,6 @@ import { getGamesPlayed, readPickRates, recordGamePlayed } from '../systems/pick
 import { getAlbum, recordAlbumGame, recordTrophy } from '../systems/album';
 import type { GameResult } from './sim/game';
 import { clubhouseModel } from './ui/clubhouseModel';
-import { StrategyScreen } from './ui/screens/StrategyScreen';
 import {
   clearSeason,
   getSeason,
@@ -467,8 +465,11 @@ export class App {
   }
 
   /** One real strategy decision: the human batting order handed to the sim. */
-  private showStrategy(): void {
+  private async showStrategy(): Promise<void> {
     if (!this.rosters) return;
+    const room = await this.loadRoom('📋', 'BATTING ORDER', () => import('./ui/screens/StrategyScreen'));
+    if (!room || !this.rosters) return;
+    const { StrategyScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new StrategyScreen(
@@ -485,7 +486,10 @@ export class App {
   }
 
   /** Colours and a logo, which together are the team's spoken name. */
-  private showTeam(): void {
+  private async showTeam(): Promise<void> {
+    const room = await this.loadRoom('⚾', 'GAME SETUP', () => import('./ui/screens/TeamScreen'));
+    if (!room) return;
+    const { TeamScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new TeamScreen(
@@ -608,14 +612,16 @@ export class App {
     // nobody played over the PLAY button. If a screen is up, the game on the
     // canvas is scenery.
     if (this.router.showing) return;
+    const playerIds = this.rosters?.[this.game.humanSide] ?? [];
     const model = resultModel(
       result,
       { ...this.game.teams, you: this.game.humanSide },
-      [...ROSTER.map((c) => c.id), ...(this.customPlayer ? [this.customPlayer.id] : [])]
+      [...ROSTER.map((c) => c.id), ...(this.customPlayer ? [this.customPlayer.id] : [])],
+      this.activeMode === 'versus' || this.activeMode === 'watch' ? [] : playerIds
     );
+    model.uniforms = Object.fromEntries(Object.keys(result.lines).map(id => [id, this.game.uniformFor(id)]));
     // One completed v2 game advances the SAME sticker book v1 shows. Only the
     // human roster counts: CPU picks are neither votes nor earned stickers.
-    const playerIds = this.rosters?.[this.game.humanSide] ?? [];
     // An online game was drafted by a person too — it earns stickers like any
     // other drafted game, for the nine on THIS device's side.
     const isProgressGame =

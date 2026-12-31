@@ -18,6 +18,9 @@ import {
   PITCH_TRAVEL_MS,
   PITCH_METER_MS,
   PITCH_AUTO_THROW_MS,
+  PITCH_NOMINAL_ERROR_MS,
+  PITCH_SCATTER,
+  PITCH_TIMING,
   FLOW,
   INNINGS,
   MAX_EXTRA_INNINGS,
@@ -46,7 +49,7 @@ import {
   type AtBatResult,
 } from '../systems/atbat';
 import {
-  pitchBandFromError,
+  pitchRelease,
   resolveCpuPitch,
   resolveCpuPitchLocated,
   rollAiWildPitch,
@@ -80,7 +83,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, throwPrompt } from './ui/classicCues';
+import { bagName, batPrompt, missedPitch, pitchDriftTip, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -204,7 +207,6 @@ import {
 import {
   LIVE,
   RUN2,
-  CURSOR,
   JUICE,
   NET,
   PLATE_ZONE,
@@ -222,6 +224,8 @@ import { FONT, pill } from '../ui/theme';
 import { hitFromBox, row } from '../ui/layout';
 import { idleBob, squashHop, groundShadow, runCycle, poseSequence } from '../ui/anim';
 import { poseKey } from '../art/textureFactory';
+import { SWING_HINT } from './ui/actionHints';
+import { boostButton } from './ui/BoostButton';
 import { project, unproject, depthScale, groundScale } from '../art/projection';
 import {
   shadeInt,
@@ -636,6 +640,7 @@ export class GameScene extends Phaser.Scene {
   /** The taken pitch resting at its crossing spot (cleared by the next windup). */
   private restingBall?: Phaser.GameObjects.Container;
   private pitchReview?: Phaser.GameObjects.Graphics;
+  private pitchReviewTip = '';
   /** Where the last CPU-half pitch crossed — the resting ball's spot on a take. */
   private lastPlateBall?: { x: number; y: number };
   /** Per-kind flight dressing for the current pitch (scenes/ui/PitchFx.ts). */
@@ -867,6 +872,7 @@ export class GameScene extends Phaser.Scene {
   private batterSwingSeq?: { cancel(restore?: boolean): void };
   private pitcherWindupSeq?: { cancel(restore?: boolean): void };
   private batterIdle?: Phaser.Tweens.Tween;
+  private walkInCycle?: ReturnType<typeof runCycle>;
   private pitcherSprite?: Phaser.GameObjects.Image;
   private scoreboard!: Scoreboard;
   private announce!: Phaser.GameObjects.Text;
@@ -1834,6 +1840,7 @@ export class GameScene extends Phaser.Scene {
    * human the timers serve. Pure hardening; no solo behavior change.
    */
   private enterHalf(): void {
+    this.removeBatter();
     this.clearStealCue();
     this.clearRestingBall();
     this.defAlign = 'normal'; // the positioning pad resets every half
@@ -1971,6 +1978,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private gameOver(): void {
+    this.removeBatter();
     this.phase = 'ended';
     this.hostCast({ t: 'gameOver', hud: this.hudSnap() });
     this.setView('wide'); // the final beat plays out over the whole yard
@@ -2596,7 +2604,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.features.swingChoice) return;
     // The base five for everyone + this batter's signature card, BB2001-style
     // (signature abilities gate extra cards the way juice gates pitch cards).
-    const cards: CardDef[] = [
+    const cards: Array<CardDef & { id: SwingType }> = [
       { id: 'safe', icon: '🛡', label: 'SAFE' },
       { id: 'normal', icon: '🏏', label: 'NORMAL' },
       { id: 'big', icon: '💪', label: 'BIG SWING' },
@@ -2609,7 +2617,7 @@ export class GameScene extends Phaser.Scene {
       cards.push({ id: 'crazyBunt', icon: '🤪', label: 'CRAZY BUNT', gapBefore: true });
     }
     this.swingChips = makeCardStack(this, {
-      cards,
+      cards: cards.map(card => ({ ...card, tip: SWING_HINT[card.id] })),
       selectedId: this.swingType,
       moreFrom: 2,
       onSelect: (id) => {
@@ -2770,7 +2778,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * The newer juice spends, one chip each above the power button: batting
    * shows 💨 TURBO (next play's runners) + 🧢 RALLY (this half's swings);
-   * defense shows 🧤 GLOVE (next play error-proof). Armed = gold + pulsing.
+   * defense shows 🧤 GLOVE (next play error-proof). Armed = gold with a check mark.
    */
   private showSpendChips(): void {
     this.spendChips?.destroy();
@@ -2779,13 +2787,13 @@ export class GameScene extends Phaser.Scene {
     // Batting chips vs pitching chips follow the human's ROLE this half (and
     // so does the y-offset — the pitching stack sits above the relief chip).
     const humanBatting = this.localHumanBats();
-    const defs: Array<{ kind: 'turboLegs' | 'goldenGlove' | 'rallyCap'; label: string; armed: boolean; arm: () => void }> =
+    const defs: Array<{ kind: 'turboLegs' | 'goldenGlove' | 'rallyCap'; armed: boolean; arm: () => void }> =
       humanBatting
         ? [
-            { kind: 'turboLegs', label: '💨 TURBO', armed: this.armedTurbo, arm: () => (this.armedTurbo = true) },
-            { kind: 'rallyCap', label: '🧢 RALLY', armed: this.rallyCapOn, arm: () => (this.rallyCapOn = true) },
+            { kind: 'turboLegs', armed: this.armedTurbo, arm: () => (this.armedTurbo = true) },
+            { kind: 'rallyCap', armed: this.rallyCapOn, arm: () => (this.rallyCapOn = true) },
           ]
-        : [{ kind: 'goldenGlove', label: '🧤 GLOVE', armed: this.armedGlove, arm: () => (this.armedGlove = true) }];
+        : [{ kind: 'goldenGlove', armed: this.armedGlove, arm: () => (this.armedGlove = true) }];
     const root = this.add.container(0, 0).setDepth(94);
     let row = 0;
     for (const d of defs) {
@@ -2794,27 +2802,15 @@ export class GameScene extends Phaser.Scene {
       // when pitching), stacking upward.
       const y = HUD.SPEND_COL.ROW1_Y - (row + 1) * HUD.SPEND_COL.ROW_GAP;
       row += 1;
-      const { container } = pill(this, HUD.SPEND_COL.X, y, d.armed ? `${d.label}!` : d.label, {
-        fill: d.armed ? COLORS.gold : COLORS.cream,
-        fontSize: 16,
-        minW: 150,
+      const container = boostButton(this, y, d.kind, d.armed, () => {
+        if (!canSpend(this.deviceSeat().juice, d.kind)) return false;
+        this.deviceSeat().juice = spend(this.deviceSeat().juice, d.kind);
+        d.arm();
+        this.refreshJuiceMeter();
+        audio.pop();
+        if (d.kind === 'goldenGlove') audio.say('Glove on! Reach farther on the next play.', commentatorProfile('A'), 'flush');
+        return true;
       });
-      if (d.armed) {
-        this.tweens.add({ targets: container, scale: 1.06, duration: 340, yoyo: true, repeat: -1 });
-      } else {
-        hitFromBox(container);
-        container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
-          e.stopPropagation();
-          if (!canSpend(this.deviceSeat().juice, d.kind)) return;
-          this.deviceSeat().juice = spend(this.deviceSeat().juice, d.kind);
-          d.arm();
-          this.refreshJuiceMeter();
-          audio.pop();
-          const hue = d.kind === 'turboLegs' ? 0x4aa5e0 : d.kind === 'goldenGlove' ? 0x3fae6b : COLORS.red;
-          powerSwingFx(this, PLATE_VIEW.ZONE.CX, PLATE_VIEW.ZONE.CY, hue);
-          this.showSpendChips(); // restyle as armed
-        });
-      }
       root.add(container);
     }
     this.pinUI(root);
@@ -2826,31 +2822,15 @@ export class GameScene extends Phaser.Scene {
     this.powerBtn?.destroy();
     this.powerBtn = undefined;
     if (!this.armedPower && !canSpend(this.deviceSeat().juice, 'powerSwing')) return;
-    const { container } = pill(
-      this,
-      HUD.SPEND_COL.X,
-      HUD.SPEND_COL.ROW1_Y,
-      this.armedPower ? '💥 POWERED UP!' : '💥 POWER SWING',
-      { fill: this.armedPower ? COLORS.gold : COLORS.cream, fontSize: 18, minW: 170 }
-    );
-    container.setDepth(94);
-    this.pinUI(container);
-    if (!this.armedPower) {
-      hitFromBox(container);
-      container.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
-        e.stopPropagation();
-        if (this.armedPower || !canSpend(this.deviceSeat().juice, 'powerSwing')) return;
-        this.deviceSeat().juice = spend(this.deviceSeat().juice, 'powerSwing');
-        this.armedPower = true;
-        this.refreshJuiceMeter();
-        audio.pop();
-        powerSwingFx(this, PLATE_VIEW.ZONE.CX, PLATE_VIEW.ZONE.CY);
-        this.showPowerButton(); // restyle as armed
-      });
-    } else {
-      this.tweens.add({ targets: container, scale: 1.07, duration: 300, yoyo: true, repeat: -1 });
-    }
-    this.powerBtn = container;
+    const button = boostButton(this, HUD.SPEND_COL.ROW1_Y, 'powerSwing', this.armedPower, () => {
+      if (this.armedPower || !canSpend(this.deviceSeat().juice, 'powerSwing')) return false;
+      this.deviceSeat().juice = spend(this.deviceSeat().juice, 'powerSwing');
+      this.armedPower = true;
+      this.refreshJuiceMeter();
+      audio.pop();
+      return true;
+    });
+    this.powerBtn = this.pinUI(button.setDepth(94));
   }
 
   /**
@@ -2917,18 +2897,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** The aim reticle: sweet-spot ring + faint contact ring, pointer-driven.
-   *  Radii are plate-coord px, scaled up by the frontal zone mapping. */
+  /** Gold belongs to the pitch and white to timing. The blue dot is the
+   * player's only aiming mark, even during a power swing. */
   private showSwingCursor(): void {
     if (neverSwings(this.swinger())) return;
     this.swingCursor?.destroy();
-    const s = PLATE_VIEW.ZONE.SCALE;
-    const c = this.add.container(0, 0).setDepth(PLATE_VIEW.DEPTH + 6);
-    const outer = this.add.circle(0, 0, CURSOR.CONTACT_R * s).setStrokeStyle(2, COLORS.white, 0.35);
-    const inner = this.add.circle(0, 0, CURSOR.SWEET_R * s).setStrokeStyle(4, COLORS.gold, 0.95);
-    const dot = this.add.circle(0, 0, 4, COLORS.gold, 0.9);
-    c.add([outer, inner, dot]);
-    this.swingCursor = c;
+    const dot = this.add.circle(0, 0, 7, 0x52e7ff).setStrokeStyle(3, COLORS.ink);
+    this.swingCursor = this.add.container(0, 0, [dot]).setDepth(PLATE_VIEW.DEPTH + 6);
     this.positionSwingCursor();
   }
 
@@ -3759,9 +3734,12 @@ export class GameScene extends Phaser.Scene {
           }
         }
       } else if (this.phase === 'aiming' && !this.remoteActs()) {
-        text = this.features.pitchSelection
+        const late = this.time.now - this.meterStart > PITCH_METER_MS + PITCH_TIMING.WEAK;
+        text = late ? 'AUTO PITCH COMING!' : this.features.pitchSelection
           ? 'TAP AGAIN TO PITCH · MATCH THE RINGS' : 'TAP TO PITCH WHEN THE RINGS MEET';
         y = HUD.STRIP.TOP - 38;
+      } else if (this.pitchReview && this.viewMode === 'close') {
+        text = this.pitchReviewTip;
       } else if (this.phase === 'fielding' && !this.remoteActs() && this.livePlay) {
         const play = this.livePlay;
         y = HUD.STRIP.TOP - 38;
@@ -4011,7 +3989,7 @@ export class GameScene extends Phaser.Scene {
 
     // Chrome down + fielders trot home + runner-map rebuild — the view's job.
     this.charging = false;
-    this.runners = this.liveView.settlePlay({ baseIds: outcome.baseIds, outs: outcome.outs });
+    this.runners = this.liveView.settlePlay(outcome);
 
     // Rules layer: fold in outs/runs/bases.
     const applied = applyLivePlay(this.halfState, outcome);
@@ -4063,11 +4041,15 @@ export class GameScene extends Phaser.Scene {
         ? COLORS.gold
         : COLORS.white;
     const bigPlay = outcome.outs > 0 || applied.runsScored > 0;
-    this.flashAnnounce(
-      outcome.description,
-      color,
-      bigPlay ? FLOW.BIG_BANNER_HOLD_MS : FLOW.BANNER_HOLD_MS
-    );
+    // A simple fly out has one call at the catch point. A double play
+    // or scoring tag-up still needs its own result.
+    if (!outcome.flyCaught || outcome.outs >= 2 || applied.runsScored > 0) {
+      this.flashAnnounce(
+        outcome.description,
+        color,
+        bigPlay ? FLOW.BIG_BANNER_HOLD_MS : FLOW.BANNER_HOLD_MS
+      );
+    }
     this.refreshHud();
 
     // Walk-off: the HOME seat just took the lead in the bottom of the final
@@ -4363,7 +4345,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * The mound ring: shrinks onto the target over PITCH_METER_MS — press right
    * when it closes for a perfect pitch. An idle kid never stalls the game: a
-   * fallback auto-throw fires shortly after the moment (late = weak/wild).
+   * fallback throws the chosen pitch for them with ordinary timing.
    */
   private startPitchMeter(): void {
     this.phase = 'aiming';
@@ -4388,29 +4370,28 @@ export class GameScene extends Phaser.Scene {
       ease: 'Sine.in',
     });
     this.autoThrowTimer = this.time.delayedCall(PITCH_METER_MS + PITCH_AUTO_THROW_MS, () =>
-      this.onThrow()
+      this.onThrow(true)
     );
   }
 
-  private onThrow(): void {
+  private onThrow(idle = false): void {
     if (this.phase !== 'aiming' || this.threw) return;
     this.threw = true;
-    const error = this.time.now - this.meterStart - PITCH_METER_MS;
-    const band = pitchBandFromError(error);
+    const { band, error, automatic } = pitchRelease(idle ? undefined : this.time.now - this.meterStart);
     if (this.features.pitchSelection && this.selectedPitch) {
-      this.resolvePlayerPitchPlan(this.selectedPitch.kind, this.selectedPitch.target, band, error);
+      this.resolvePlayerPitchPlan(this.selectedPitch.kind, this.selectedPitch.target, band, error, automatic);
     } else {
-      this.resolvePlayerPitch(band);
+      this.resolvePlayerPitch(band, automatic);
     }
   }
 
   /** Public for the same headless/dev driving as resolvePlayerSwing. */
-  resolvePlayerPitch(band: PitchBand): void {
+  resolvePlayerPitch(band: PitchBand, automatic = false): void {
     this.phase = 'resolving';
     this.autoThrowTimer?.remove();
     this.autoThrowTimer = undefined;
     this.clearPitchVisuals();
-    this.showPitchFeedback(band);
+    this.showPitchFeedback(band, automatic);
     this.pitcherWindup();
     // Net guest: the meter resolved HERE — ship it; the host launches.
     if (this.matchType === 'net' && this.netRole === 'guest') {
@@ -4446,11 +4427,11 @@ export class GameScene extends Phaser.Scene {
   private lastPitchKind?: PitchKind;
 
   /** Public headless hook (main mode): resolve an aimed, typed pitch. */
-  resolvePlayerPitchPlan(kind: PitchKind, target: PlateLoc, band: PitchBand, errorMs?: number): void {
+  resolvePlayerPitchPlan(kind: PitchKind, target: PlateLoc, band: PitchBand, errorMs?: number, automatic = false): void {
+    const err = errorMs ?? PITCH_NOMINAL_ERROR_MS[band];
     // Net guest: the meter + aim resolved HERE — ship them; the host rolls
     // the location scatter and launches.
     if (this.matchType === 'net' && this.netRole === 'guest') {
-      const NOMINAL_NET: Record<PitchBand, number> = { perfect: 0, good: 110, weak: 205, wild: 320 };
       this.phase = 'resolving';
       this.autoThrowTimer?.remove();
       this.autoThrowTimer = undefined;
@@ -4458,9 +4439,9 @@ export class GameScene extends Phaser.Scene {
       this.pitchSelect?.destroy();
       this.pitchSelect = undefined;
       this.clearPitchVisuals();
-      this.showPitchFeedback(band);
+      this.showPitchFeedback(band, automatic);
       this.pitcherWindup();
-      this.guestSend({ t: 'pitchPlan', kind, target, band, errorMs: errorMs ?? NOMINAL_NET[band] });
+      this.guestSend({ t: 'pitchPlan', kind, target, band, errorMs: err });
       return;
     }
     // A kid throws only what is on her own menu: an auto-throw, a headless
@@ -4475,9 +4456,6 @@ export class GameScene extends Phaser.Scene {
       this.cpuStealFrom = this.stealIntent ? this.stealIntent.from : this.rollStealIntent();
     }
     this.stealIntent = undefined;
-    // Nominal meter error per band, for callers that only know the band.
-    const NOMINAL: Record<PitchBand, number> = { perfect: 0, good: 110, weak: 205, wild: 320 };
-    const err = errorMs ?? NOMINAL[band];
     this.phase = 'resolving';
     this.autoThrowTimer?.remove();
     this.autoThrowTimer = undefined;
@@ -4485,15 +4463,15 @@ export class GameScene extends Phaser.Scene {
     this.pitchSelect?.destroy(); // headless callers can skip the menu
     this.pitchSelect = undefined;
     this.clearPitchVisuals();
-    this.showPitchFeedback(band);
+    this.showPitchFeedback(band, automatic);
     this.pitcherWindup();
 
     // A tired arm throws with a sagged effective stat — more scatter.
     const fseat = this.fieldingSeat();
     if (this.features.fatigue) fseat.fatigue = drainPitch(fseat.fatigue, kind);
-    const armStat = this.features.fatigue
-      ? effectivePitching(withFamily(fseat.pitcher!, fseat.team).stats.pitching, fseat.fatigue)
-      : withFamily(fseat.pitcher!, fseat.team).stats.pitching;
+    const freshArm = withFamily(fseat.pitcher!, fseat.team).stats.pitching;
+    const armStat = this.features.fatigue ? effectivePitching(freshArm, fseat.fatigue) : freshArm;
+    const scatter = scatterMultFor(fseat.pitcher!);
     // Musa's wobbler works or it does not; Jay's first fastball of the half
     // is the Heater. Both are null/false, with no draw, for every other arm.
     const wobbler = rollWobbler(fseat.pitcher!, kind, () => Math.random());
@@ -4509,7 +4487,7 @@ export class GameScene extends Phaser.Scene {
           err,
           getPitchBaseMs(this.mode, 'pitching', this.tee),
           () => Math.random(),
-          scatterMultFor(fseat.pitcher!)
+          scatter
         ),
         fseat.pitcher!
       ),
@@ -4538,7 +4516,10 @@ export class GameScene extends Phaser.Scene {
     this.netMoundPlan = plan;
     this.netSwing = undefined; // a fresh pitch invalidates any stale swing
     this.hostCast({ t: 'pitchLaunch', wild: false, travelMs: plan.travelMs, plan, stealFrom: this.cpuStealFrom });
-    this.time.delayedCall(ANIM.WINDUP_MS, () => this.launchCpuPitchMain(plan, cpuPlan));
+    // A tired arm affects accuracy only below the scatter threshold.
+    const weakened = armStat < freshArm && armStat < PITCH_SCATTER.CONTROL_STAT;
+    const review = cpuPlan.isBall ? pitchDriftTip(err, automatic, scatter, weakened) : '';
+    this.time.delayedCall(ANIM.WINDUP_MS, () => this.launchCpuPitchMain(plan, cpuPlan, review));
   }
 
   /** A gold ring marks the requested spot. A taken pitch leaves the actual
@@ -4552,7 +4533,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The aimed pitch flies its curved path over the drawn zone, then settles. */
-  private launchCpuPitchMain(plan: PitchPlan, cpuPlan: CpuPitchPlan): void {
+  private launchCpuPitchMain(plan: PitchPlan, cpuPlan: CpuPitchPlan, review: string): void {
     audio.pitchWoosh();
     this.showPitchAim(plan.target);
     // The CPU batter flinches off inside pitches too (`swung` is a batting-
@@ -4610,6 +4591,7 @@ export class GameScene extends Phaser.Scene {
           this.zoneGfx = undefined;
         } else {
           this.pitchReview = this.zoneGfx;
+          this.pitchReviewTip = review;
           this.zoneGfx = undefined;
         }
         this.settleCpuPitch(cpuPlan, plan.actual);
@@ -5278,6 +5260,7 @@ export class GameScene extends Phaser.Scene {
 
   private netGuestGameOver(m: NetMsg & { t: 'gameOver' }): void {
     this.netApplyHud(m.hud);
+    this.removeBatter();
     this.phase = 'ended';
     this.setView('wide');
     this.time.delayedCall(400, () => {
@@ -5479,7 +5462,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private showPitchFeedback(band: PitchBand): void {
+  private showPitchFeedback(band: PitchBand, automatic: boolean): void {
     const map: Record<PitchBand, { label: string; color: number }> = {
       perfect: { label: 'GREAT TIMING!', color: COLORS.gold },
       good: { label: 'GOOD!', color: 0x3fae6b },
@@ -5488,15 +5471,26 @@ export class GameScene extends Phaser.Scene {
     };
     const f = map[band];
     const p = this.pitchCalloutPos();
-    floatingText(this, p.x, p.y, f.label, f.color, band === 'perfect' ? 36 : 30);
+    floatingText(this, p.x, p.y, automatic ? 'AUTO PITCH!' : f.label, f.color, band === 'perfect' ? 36 : 30);
   }
 
   // --- Little visual helpers ----------------------------------------------
-  private showBatter(char: Character, walkIn = false): void {
+  private removeBatter(): void {
+    this.walkInCycle?.stop(false);
+    this.walkInCycle = undefined;
     this.batterIdle?.stop();
     this.batterSwingSeq?.cancel(false); // stale swing timers must not re-pose the new sprite
     this.batterSwingSeq = undefined;
-    this.batterSprite?.destroy();
+    if (this.batterSprite) {
+      this.tweens.killTweensOf(this.batterSprite);
+      this.batterSprite.destroy();
+      this.batterSprite = undefined;
+    }
+    this.worldBatterId = '';
+  }
+
+  private showBatter(char: Character, walkIn = false): void {
+    this.removeBatter();
     this.worldBatterId = char.id;
 
     // The batting-stance pose has the bat baked in, drawn facing the pitch.
@@ -5514,15 +5508,16 @@ export class GameScene extends Phaser.Scene {
     if (walkIn) {
       // Jog to the plate with real run frames (facing left = flipX on).
       spr.setFlipX(true);
-      const cycle = runCycle(this, spr, char.id);
+      this.walkInCycle = runCycle(this, spr, char.id);
       this.tweens.add({
         targets: spr,
         x: targetX,
         duration: 460,
         ease: 'Sine.out',
         onComplete: () => {
-          cycle.stop(false);
           if (this.batterSprite !== spr) return;
+          this.walkInCycle?.stop(false);
+          this.walkInCycle = undefined;
           spr.setFlipX(false);
           spr.setTexture(poseKey(char.id, 'bat'));
           this.startBatterIdle(spr, s);
@@ -5556,6 +5551,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private fadeOutBatter(): void {
+    this.walkInCycle?.stop(false);
+    this.walkInCycle = undefined;
     this.batterIdle?.stop();
     this.batterSwingSeq?.cancel(false); // let the fade own the sprite
     this.batterSwingSeq = undefined;
@@ -5641,8 +5638,9 @@ export class GameScene extends Phaser.Scene {
       return unproject({ x: w.x, y: w.y });
     };
 
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointermove', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       if (this.spectator || this.remoteActs()) return; // net: don't fight the injected remote stream
+      if (this.swingCursor && over?.length) return; // selecting a boost keeps the previous aim
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;

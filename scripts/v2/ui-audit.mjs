@@ -634,6 +634,14 @@ const SCREENS = [
     mustSee: '.screen--team .swatch',
   },
   {
+    name: 'park and order',
+    reach: `(async () => {
+      document.querySelector('.screen--team .setup-switch')?.click();
+      return document.querySelector('.screen--team .btn--order')?.offsetWidth ? 'ok' : 'order unreachable';
+    })()`,
+    mustSee: '.team-row--venue .venuechip',
+  },
+  {
     name: 'strategy',
     reach: `(async () => {
       document.querySelector('.screen--team .btn--order')?.click();

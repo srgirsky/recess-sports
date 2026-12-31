@@ -90,6 +90,10 @@ export interface BeginPlayOpts {
 export class LivePlayView {
   private fielderSprites: LiveSprite[] = []; // parallel to assignment
   private liveRunnerSprites = new Map<string, LiveSprite>();
+  // A catch and the batter out are two sim events for one visible play.
+  // Pair the two event texts into one call, preserving the seeded draw order.
+  private catchCall?: Phaser.GameObjects.Text;
+  private catchIcon?: Phaser.GameObjects.Text;
   private liveBall?: Phaser.GameObjects.Arc;
   private liveBallShadow?: Phaser.GameObjects.Ellipse;
   private lastTrailAt = 0; // spawn gate for the live-ball streak dots
@@ -187,14 +191,15 @@ export class LivePlayView {
       case 'catch': {
         audio.pop();
         const bq = project(s.ball.pos);
-        floatingText(this.scene, bq.x, bq.y - 40, 'CAUGHT!', COLORS.gold, 30);
+        const x = Phaser.Math.Clamp(bq.x, 120, GAME_WIDTH - 120);
+        this.catchCall = floatingText(this.scene, x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
         if (s.mode === 'defense') audio.cheer();
         // The catcher's glove-up beat.
         const cspr = this.fielderSprites.find((f) => f.charId === e.fielder);
         if (cspr && cspr.img.active) {
           cspr.cycle?.stop(false);
           cspr.cycle = null;
-          reactPose(this.scene, cspr.img, e.fielder, 'catch', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: e.fielder });
+          reactPose(this.scene, cspr.img, e.fielder, 'catch', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: poseKey(cspr.charId, 'stand') });
         }
         break;
       }
@@ -262,7 +267,7 @@ export class LivePlayView {
           tspr.cycle?.stop(false);
           tspr.cycle = null;
           tspr.img.setFlipX(project(basePos(e.toBase)).x < tspr.container.x);
-          reactPose(this.scene, tspr.img, e.fielder!, 'throw', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: e.fielder! });
+          reactPose(this.scene, tspr.img, e.fielder!, 'throw', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: poseKey(tspr.charId, 'stand') });
         }
         break;
       }
@@ -279,17 +284,27 @@ export class LivePlayView {
           if (dst) rspr.img.setFlipX(dst.container.x < rspr.container.x);
           reactPose(this.scene, rspr.img, e.fielder!, 'throw', {
             holdMs: ANIM.ACTION_HOLD_MS,
-            restoreTo: e.fielder!,
+            restoreTo: poseKey(rspr.charId, 'stand'),
           });
         }
         break;
       }
       case 'out': {
-        const p = project(basePos(e.base));
-        floatingText(this.scene, p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+        const call = this.catchCall;
+        if (call?.active && s.runners.some(r => r.isBatter && r.charId === e.runner)) {
+          // The batter was retired by the catch itself, not at first.
+          this.catchIcon = floatingText(this.scene, call.x - call.width / 2 - 22, call.y, '🧤', COLORS.gold, 28);
+        } else {
+          const p = project(basePos(e.base));
+          this.catchIcon?.destroy();
+          this.catchIcon = undefined;
+          this.catchCall?.destroy();
+          this.catchCall = undefined;
+          floatingText(this.scene, p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+          if (s.mode === 'defense') audio.cheer();
+        }
         screenShake(this.scene, 4);
-        if (s.mode === 'defense') audio.cheer();
-        else audio.whiff();
+        if (s.mode === 'offense') audio.whiff();
         const spr = this.liveRunnerSprites.get(e.runner);
         if (spr) {
           spr.cycle?.stop(false);
@@ -504,7 +519,7 @@ export class LivePlayView {
     if (this.runPaths) {
       const g = this.runPaths.clear();
       const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
-      const prompt = pathPrompt(queued[0]?.to);
+      const prompt = pathPrompt(queued[0]?.to, s.runners);
       if (this.pathCue && this.pathCue.label.text !== prompt) {
         this.pathCue.setText(prompt, queued.length ? 0x8aff91 : COLORS.gold);
         row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
@@ -781,8 +796,16 @@ export class LivePlayView {
     g.fillRoundedRect(-w / 2, -12, w, 24, 12);
   }
 
-  settlePlay(outcome: { baseIds: Array<string | null>; outs: number }): Map<number, Phaser.GameObjects.Container> {
+  settlePlay(outcome: { baseIds: Array<string | null>; outs: number; runs?: number }): Map<number, Phaser.GameObjects.Container> {
     // Chrome down.
+    // A simple catch is already announced at the glove. Let the pair
+    // finish its own fade, even if the play settled on the catch frame.
+    if (outcome.runs) {
+      this.catchIcon?.destroy();
+      this.catchCall?.destroy();
+    }
+    this.catchCall = undefined;
+    this.catchIcon = undefined;
     this.hideBaseRings();
     this.nameBubble?.destroy();
     this.nameBubble = undefined;

@@ -14,6 +14,7 @@ import { nextAlignment, type Alignment } from '../../systems/alignment';
 import { plateToScreen } from '../../art/plateView';
 import { FONT, OUTLINE, pill } from '../../ui/theme';
 import { hitFromBox } from '../../ui/layout';
+import { PITCH_HINT } from './actionHints';
 import { pitchPrompt } from './classicCues';
 import { makeCardStack, type CardDef } from './EdgeCards';
 import * as audio from '../../systems/audio';
@@ -63,7 +64,7 @@ const ALIGN_Y = 196;
 /** …and the pickoff under that. */
 const PICKOFF_Y = 244;
 const ALIGN_LABEL: Record<Alignment, string> = {
-  normal: '🧤 NORMAL',
+  normal: '🧤 MOVE FIELDERS',
   in: '🧤 INFIELD IN',
   deep: '🧤 PLAY DEEP',
 };
@@ -143,7 +144,7 @@ export function showPitchSelect(
   // and an eighth would sit on it. The sky left of the prompt is free.
   if (opts.onWalk) {
     const onWalk = opts.onWalk;
-    const walk = pill(scene, WALK_X, 148, '🚶 WALK', { fill: COLORS.cream, fontSize: 18 });
+    const walk = pill(scene, WALK_X, 148, '🚶 WALK · Give 1st', { fill: COLORS.cream, fontSize: 16, maxW: 174 });
     walk.container.setDepth(90);
     hitFromBox(walk.container);
     walk.container.on(
@@ -166,7 +167,7 @@ export function showPitchSelect(
     const { onChange } = opts.alignment;
     let current = opts.alignment.current;
     // minW holds all three labels, so the measured hit box never changes.
-    const pad = pill(scene, WALK_X, ALIGN_Y, ALIGN_LABEL[current], { fill: COLORS.cream, fontSize: 18, minW: 148, maxW: 148 });
+    const pad = pill(scene, WALK_X, ALIGN_Y, ALIGN_LABEL[current], { fill: COLORS.cream, fontSize: 16, minW: 174, maxW: 174 });
     pad.container.setDepth(90);
     hitFromBox(pad.container);
     pad.container.on(
@@ -212,14 +213,15 @@ export function showPitchSelect(
   }
 
   // --- Pitch cards (right edge, base group + specials group) ---------------
-  const cards: CardDef[] = kinds.map((kind) => ({
-    id: kind,
-    ...cardParts(kind, opts.labelFor?.(kind)),
-  }));
+  const cards: CardDef[] = kinds.map((kind) => {
+    const label = opts.labelFor?.(kind);
+    return { id: kind, ...cardParts(kind, label), tip: label ? 'May wobble' : PITCH_HINT[kind] };
+  });
   opts.specials.forEach((sp, i) => {
     cards.push({
       id: sp.kind,
       ...cardParts(sp.kind),
+      tip: PITCH_HINT[sp.kind],
       sub: `⚡${sp.cost}`,
       locked: !sp.affordable,
       gapBefore: i === 0,

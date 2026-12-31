@@ -997,6 +997,22 @@ describe('live play: the cutoff relay (CPU defense)', () => {
     expect(bat.from).toBeGreaterThanOrEqual(2); // at least a double
   });
 
+  it('marks only a genuine automatic relay turn and clears the reason on a return tap', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 5 },
+      baseRunners: [], outs: 0, defense: DEFENSE, params: main,
+    });
+    const bat = s.runners[0];
+    for (let i = 0; i < 200 && !bat.autoAdvance; i++) stepLivePlay(s, {}, 50, main, () => 0.5);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([1, 2, 'relay']);
+    for (let i = 0; i < 4; ++i) stepLivePlay(s, {}, 50, main, () => 0.5);
+    stepLivePlay(s, { holdRunner: 'bat' }, 50, main, () => 0.5);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([2, 1, undefined]);
+    runPlay(s, main, () => ({}));
+    expect(bat.from).toBe(1);
+    expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, description: 'HIT! SAFE AT 1ST!' });
+  });
+
   it('never records an out on a relay leg', () => {
     // The safety argument, asserted rather than described: arriveThrow's
     // fielder branch returns before the runner loop, so outs cannot happen
@@ -1782,6 +1798,19 @@ describe('offensive runner decisions', () => {
     expect(s.phase).toBe('live');
     stepLivePlay(s, { sendRunner: 'lead' }, 50, params, () => 0.9);
     expect(s.runners[0].to).toBe(3);
+  });
+  it('distinguishes a deep loose ball from a manual send, a hold and a force', () => {
+    for (const input of [{}, { sendRunner: 'lead' }, { holdRunner: 'lead' }]) {
+      const s = play(2);
+      s.ball.phase = 'rolling';
+      s.ball.pos = { x: 380, y: 201 };
+      stepLivePlay(s, input, 50, params, () => 0.9);
+      expect(s.runners[0].to).toBe(input.holdRunner ? 2 : 3);
+      expect(s.runners[0].autoAdvance).toBe(input.sendRunner || input.holdRunner ? undefined : 'deep');
+      runPlay(s, params, () => ({}));
+      expect(s.runners[0].autoAdvance).toBeUndefined();
+    }
+    expect(play(1, 0, grounderToShort).runners[0].autoAdvance).toBeUndefined();
   });
   it('a hold cannot undo a force on the ground', () => {
     const s = play(1, 0, grounderToShort);

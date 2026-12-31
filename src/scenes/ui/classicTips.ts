@@ -52,7 +52,7 @@ export function classicTips(
   const waits = batter?.quirk === 'never_swings';
   const bunts = batter?.quirk === 'always_bunts';
   const swing: Tip = ['🏏 Swing', features.battingCursor && features.pitchSelection
-    ? 'Move your dot into the gold circle. Tap there when the white ring meets it.'
+    ? 'Move the blue dot into the gold circle. Tap there when the white ring meets it.'
     : 'Tap when the white ring meets the gold one. Let a red pitch go.'];
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
     ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
@@ -64,6 +64,9 @@ export function classicTips(
   if (role === 'bat' || role === 'run') {
     if (waits) tips.push(traitTip(batter)!, run);
     else tips.push(...(role === 'bat' ? [swing, run] : [run, swing]));
+    tips.push(['👟 Auto run', features.manualBaserunning
+      ? 'Runners must go if pushed by a teammate. A deep hit or long throw can send them one more base.'
+      : 'Runners go on their own when they must. A deep hit can send them one more base.']);
     if (features.swingChoice && !waits && !bunts) tips.push(
       ['🏏 Normal', 'Start with a regular swing. Tap More to try a different swing.'],
       ['🛡 Safe', 'Get more time to swing, but hit a little softer.'],
@@ -79,11 +82,13 @@ export function classicTips(
     );
   } else {
     tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
+    tips.push(['⚾ Auto pitch', 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);
     if (features.pitchSelection) tips.push(
+      ['🎯 Aim', 'Gold shows your aim. Early or late taps and wobbly arms can miss. The middle is safest.'],
       ['💨 Fast or 🐢 Slow', 'Try a fast pitch, then a slow one to fool the batter.'],
       ['🌙 Curve or 🌀 Screw', 'These pitches bend in opposite directions.'],
       ['🚶 Walk', 'Tap More, then Walk to give the batter first base.'],
-      ['🧤 Normal', 'Tap More, then Normal to move the fielders in or back.'],
+      ['🧤 Move fielders', 'Tap More, then Move Fielders to bring them in or send them back.'],
       ['👀 Pick off', 'Throw to a runner’s base before the pitch to catch a steal.']
     );
     if (features.dive) tips.push(['🧤 Dive', 'Tap quickly while chasing the ball to dive for it.']);

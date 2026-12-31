@@ -138,3 +138,12 @@ describe('the line score (round-2 re-audit #13)', () => {
     }
   });
 });
+
+it('spotlights a kid from the local side even when the opponent swept all the awards', () => {
+  const only = { ...GAMES[0], lines: { [ORDER[14]]: { ab: 2, h: 2, r: 1, hr: 1, k: 3 } } };
+  const model = resultModel(only, { ...TEAMS, you: 'away' }, ORDER, ORDER.slice(0, 9));
+  expect(model.mvpId).toBe(ORDER[14]);
+  expect(model.yourStarId).toBe(ORDER[0]);
+  expect(resultModel(only, { ...TEAMS, you: 'home' }, ORDER, ORDER.slice(9, 18)).yourStarId).toBe(ORDER[14]);
+  expect(resultModel(only, { ...TEAMS, you: 'away' }, ORDER).yourStarId).toBeNull();
+});

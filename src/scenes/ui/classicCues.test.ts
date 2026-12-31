@@ -4,7 +4,7 @@ import { ROSTER, getCharacter } from '../../data/characters';
 import { openingOrder } from '../../systems/lineup';
 import { getFeatures } from '../../systems/mode';
 import { neverSwings, zoneScaleFor } from '../../systems/quirks';
-import { batPrompt, missedPitch, pathPrompt, pitchPrompt, throwPrompt } from './classicCues';
+import { batPrompt, missedPitch, pathPrompt, pitchDriftTip, pitchPrompt, throwPrompt } from './classicCues';
 import { chasePrompt, classicTips, traitTip } from './classicTips';
 
 const main = getFeatures('main');
@@ -55,12 +55,12 @@ describe('Classic action prompts', () => {
     }
     const tips = classicTips('pitch', main, []).flat().join(' ');
     expect(tips).toContain('More, then Walk');
-    expect(tips).toContain('More, then Normal');
+    expect(tips).toContain('More, then Move Fielders');
     expect(tips).toMatch(/Tired pitchers.*Switch/);
   });
 
   it('keeps time visible during a lock explanation and never shows zero early', () => {
-    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE.*6s/);
+    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE.*AUTO IN 6s/);
     expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*1s/);
     expect(pitchPrompt(0)).toMatch(/1s/);
   });
@@ -73,6 +73,28 @@ describe('Classic action prompts', () => {
     expect(missedPitch({x: -35, y: 31}, scale)).toContain('left');
     expect(missedPitch({x: -5, y: 55}, 1)).toContain('low');
     expect(missedPitch({x: 50, y: -60}, 1)).toContain('high');
+  });
+
+  it('explains misses with an actionable tip without blaming an automatic pitch on a late tap', () => {
+    expect(pitchDriftTip(110, true, 1, false)).toMatch(/AUTO PITCH.*TAP/);
+    expect(pitchDriftTip(140, false, 1.6, false)).toMatch(/LATE TAP.*SOONER/);
+    expect(pitchDriftTip(-200, false, 1, false)).toMatch(/EARLY TAP.*WAIT/);
+    expect(pitchDriftTip(0, false, 1.6, false)).toContain('WOBBLY ARM');
+    expect(pitchDriftTip(0, false, 1, true)).toContain('TIRED ARM');
+    expect(pitchDriftTip(0, false, 1, false)).toContain('DRIFT');
+    for (const features of [main, kid]) {
+      expect(classicTips('pitch', features, []).flat().join(' ')).toContain('throws for you');
+      expect(classicTips('run', features, []).flat().join(' ')).toContain('deep hit');
+    }
+  });
+
+  it('explains an automatic turn, prioritizes explicit orders and only offers a free return bag', () => {
+    const turn = { from: 1, to: 2, done: null, returning: false, autoAdvance: 'relay' } as const;
+    expect(pathPrompt(undefined, [turn])).toMatch(/LONG THROW.*AUTO TO 2ND.*TAP 1ST TO RETURN/);
+    expect(pathPrompt(undefined, [{ ...turn, from: 2, to: 3, autoAdvance: 'deep' }])).toContain('DEEP HIT');
+    expect(pathPrompt(undefined, [turn, { ...turn, from: 0, to: 1 }])).not.toContain('RETURN');
+    expect(pathPrompt(2, [turn])).toContain('GOING TO 3RD');
+    expect(pathPrompt(undefined, [{ ...turn, done: 'out' }])).toBe(pathPrompt(undefined));
   });
 
   it('names the next leg and the bag that cancels the queued advance', () => {

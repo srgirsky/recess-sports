@@ -266,6 +266,19 @@ function applyReadability(refs: SceneRefs, frame: LiveFrame, view: FrameViewOpti
   }
 }
 
+/** A slide or dive belongs to one play. On a sparse render clock a kid
+ * can change sides before the old clip has finished. Even its crossfade
+ * would show the fielder horizontal above a perfectly ordinary post. */
+export function clearGroundPoses(refs: SceneRefs, protectedIds: ReadonlySet<string>): void {
+  for (const [id, dir] of refs.directors) {
+    if (protectedIds.has(id)) continue;
+    const clip = dir.playing;
+    if (clip === 'slide' || clip === 'getup' || clip === 'dive_left' || clip === 'dive_right') {
+      dir.seek('idle', 0);
+    }
+  }
+}
+
 /** A reaction or action gets to finish before an idle/locomotion loop replaces
  * it. Position still comes from the sim every tick; this protects motion only. */
 function holdsOneShot(dir: AnimationDirector | undefined): boolean {

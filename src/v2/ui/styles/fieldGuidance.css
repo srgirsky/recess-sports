@@ -1,0 +1,145 @@
+/* Keep the centre lane clear all the way to home. */
+#hud.is-live .sb {
+  grid-template-columns: minmax(0, 1fr) auto;
+  max-inline-size: 36vw;
+  justify-self: start;
+  margin-inline-start: var(--s3);
+  gap: var(--s2);
+  padding: var(--s2);
+}
+#hud.is-live .sb__middle, #hud.is-live .sb__diamond { display: none; }
+#hud.is-live .sb-side__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+  #hud.is-live .sb { grid-template-columns: minmax(0, 1fr); }
+  #hud.is-live .sb__counts { display: none; }
+}
+#hud.is-live .control-hint {
+  position: absolute;
+  grid-area: auto;
+  top: var(--s2);
+  left: calc(var(--tap-min) + var(--s4));
+  max-width: min(38vw, 22rem);
+}
+
+#hud.is-live.hint-right .control-hint {
+  left: auto;
+  right: calc(var(--tap-min) + var(--s4));
+}
+.field-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+body:is(.screen-open, .replay, .inning-break) .field-overlay,
+.field-overlay [hidden], .field-throws[hidden], .field-button[hidden] { display: none; }
+
+.field-player, .field-ball, .field-landing {
+  position: absolute;
+  translate: -50% -50%;
+  border: 2px solid var(--ink);
+  box-shadow: 0 0 0 2px white, 0 3px 4px #14202e80;
+  border-radius: 999px;
+}
+.field-player {
+  translate: -50% -100%;
+  color: var(--ink);
+  background: var(--gold);
+  font-size: max(12px, .86rem);
+  font-weight: 700;
+  padding: .14rem .6rem;
+  white-space: nowrap;
+}
+.field-player::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 7px);
+  border: 7px solid transparent;
+  border-top-color: var(--ink);
+}
+.field-player.is-below { translate: -50% 0; }
+.field-player.is-below::after { top: -14px; rotate: 180deg; }
+.field-ball {
+  width: 16px;
+  height: 16px;
+  background: white;
+  box-shadow: 0 0 0 3px var(--gold), 0 3px 4px #14202e80;
+}
+.field-ball::before {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-inline: 1.5px dashed var(--red);
+  border-radius: 50%;
+  rotate: 30deg;
+}
+.field-ball.is-outside::after, .field-path::after {
+  content: '';
+  position: absolute;
+  border: 7px solid transparent;
+  border-left-color: var(--ink);
+  left: 100%;
+  top: 50%;
+  translate: 0 -50%;
+}
+.field-landing {
+  width: max(36px, 2.6rem);
+  height: max(21px, 1.5rem);
+  border: 3px dashed var(--ink);
+  background: #ffce3a80;
+  border-radius: 50%;
+}
+.field-path {
+  position: absolute;
+  border-top: 3px dashed white;
+  transform-origin: left center;
+  filter: drop-shadow(0 1px 1px var(--ink));
+}
+.field-path::after { border-left-color: white; }
+
+.field-throws {
+  position: absolute;
+  right: max(var(--s3), env(safe-area-inset-right));
+  bottom: max(var(--s3), env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-areas: '. second .' 'third . first' '. home .';
+  grid-template-columns: repeat(3, var(--tap-min));
+  grid-template-rows: repeat(3, var(--tap-min));
+}
+.field-throws::before {
+  content: '';
+  position: absolute;
+  inset: 26%;
+  rotate: 45deg;
+  border: 3px solid white;
+  background: #14202e88;
+}
+.field-button {
+  position: relative;
+  border: var(--stroke) solid var(--ink);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--cream);
+  box-shadow: 0 .2rem 0 var(--ink);
+  font: 700 .86rem var(--font);
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.field-button[aria-pressed=true] { background: #5dff7a; }
+.field-button:active { background: var(--gold); }
+.field-button:disabled { opacity: .68; }
+.field-button:nth-child(1) { grid-area: first; }
+.field-button:nth-child(2) { grid-area: second; }
+.field-button:nth-child(3) { grid-area: third; }
+.field-button:nth-child(4) { grid-area: home; }
+.field-button.field-dive {
+  position: absolute;
+  grid-area: auto;
+  left: max(var(--s3), env(safe-area-inset-left));
+  bottom: 6.4rem;
+  min-width: 5rem;
+  border-radius: 999px;
+  background: var(--gold);
+}

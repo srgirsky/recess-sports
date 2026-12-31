@@ -43,6 +43,13 @@ including behavior seen only with a clock driver or a simulated device.
 | 32 | 3D | Throw Fast with the bases empty, then with a runner aboard. The same tap still selects Fast. Pick Off is a separate target. Repeat on short landscape. |
 | 33 | 3D | Follow the ball from release past a helmet. Check a deep drive on a phone-sized screen, including a throw near the outside of the expanded ring. |
 | 34 | 3D | Browse several cards in a row, time the CPU turn in real seconds, and verify the candidate faces the camera above Pick Me. Start T-Ball from the title without a draft vote. |
+| 35 | Classic | Let the pitch meter expire. Check the warning, selected kind, pitch location and automatic release. Compare a late manual miss and a tired arm. |
+| 36 | Classic | Buy Power and Glove. Try the first visible frame, a repeat tap and a locked choice. Check energy, button text, and a clear batting target. |
+| 37 | Classic | Follow a deep hit and a relay. Verify the automatic runner prompt and tap to return. Check the fielder’s shirt through catch and throw, one catch call and a clear plate when the half changes. |
+| 38 | 3D | Track a grounder and a deep fly. Follow the named fielder and landing mark. Tap all four fixed bases on separate plays, including before pickup. Compare selection, release, follow-up throws and the actual out. Try grass, drag and Dive separately. |
+| 39 | 3D | Compare gold arrows with actual pitch height, green bat alignment, timing and the call. Try a hidden pitch, a walk-only batter and All-Star. Compare pitch spread on a steady and wild arm, then allow a timeout. |
+| 40 | 3D | Change the team and park in a short window. Confirm whole rows and preserved selections. Check both cuffs, the plate and scoreboard on a live play and the local team’s highlight after a loss. |
+| 41 | Both | Change halves after a slide or catch. Inspect old poses, batters, uniforms and callouts. Compare both games’ prompts with the real actions taken after a delayed input. |
 
 ## Fresh-player pass
 

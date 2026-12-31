@@ -378,9 +378,7 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
   // A wobbler that worked has the crazy ball's FLIGHT and Musa's own aim: the
   // wildness is what a spent crazy ball buys, and his was free. Kwame's and
   // Dev's releases miss by more, on the same two draws.
-  const kindMult = isSpecialPitch(plan.kind) && !wobbler ? SPECIAL_PITCHES[plan.kind].scatterMult : 1;
-  const scatterMult = spec.story ? kindMult * storyScatterMult(spec.pitcher) : kindMult;
-  const scatterRad = (pitchScatterFt(spec.pitcher.stats.pitching) * scatterMult) / MOUND_DIST;
+  const scatterRad = releaseScatterFt(spec.pitcher, plan.kind, !!spec.story, wobbler) / MOUND_DIST;
   const released = releaseFrom(plan2, miss.bell() * scatterRad, miss.bell() * scatterRad);
 
   const flown = flyToPlate(released);
@@ -551,4 +549,11 @@ export function cpuSwingAtSec(inFlight: PitchInFlight, spec: PitchSpec, rng: Rng
  */
 export function pitchAndSwing(spec: PitchSpec, rng: Rng): PitchResult {
   return resolvePitch(throwPitch(spec, rng), spec, rng);
+}
+
+/** A one-sigma release error at plate distance. The aim preview never
+ * samples the throw. Movement in flight can still carry it past the ring. */
+export function releaseScatterFt(pitcher: Character, kind: PitchKind, stories: boolean, wobbler = false): number {
+  const kindMult = isSpecialPitch(kind) && !wobbler ? SPECIAL_PITCHES[kind].scatterMult : 1;
+  return pitchScatterFt(pitcher.stats.pitching) * (stories ? kindMult * storyScatterMult(pitcher) : kindMult);
 }

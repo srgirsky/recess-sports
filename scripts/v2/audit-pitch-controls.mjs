@@ -123,6 +123,46 @@ try {
     });
     assert.deepEqual(hit, [true, true], 'Fast should stay put when Pick Off appears at ' + width + '×' + height);
   }
+  // Freeze an actual loose ball. The camera and all throw buttons must
+  // stay still while the player chooses. Grass alone is never a dive.
+  await page.setViewportSize({ width: 880, height: 480 });
+  await page.goto(server.resolvedUrls.local[0] + 'v2/?play=1&seed=yard-playtest&proxy=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__spike?.frame, null, { polling: 100, timeout: 60000 });
+  await page.evaluate(() => {
+    const g = __spike;
+    g.devPaint(1);
+    for (let i = 0; i < 30000; i++) {
+      const f = g.devStepFixedClock(1);
+      if (f?.phase !== 'live' || !f.play || g.liveControl !== 'field' ||
+          f.play.elapsedSec < 0.2 || f.play.heldBy !== null || f.play.throw || f.play.trace.leftPark) continue;
+      g.devPaint(1);
+      if (document.querySelector('.field-throws:not([hidden])') && document.querySelector('.field-landing:not([hidden])')) return;
+    }
+    throw new Error('No fieldable ball in the 3D control replay');
+  });
+  const positions = () => page.locator('.field-throws button').evaluateAll(nodes => nodes.map(n => {
+    const r = n.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  }));
+  const targets = await positions();
+  assert.equal(targets.length, 4);
+  assert.ok(await page.locator('.field-player:visible').innerText(), 'Identify the fielder under control');
+  const camera = () => page.evaluate(() => __spike.camera.matrixWorld.toArray());
+  const before = await camera();
+  for (const [i, target] of targets.entries()) {
+    await page.touchscreen.tap(...target);
+    assert.equal(await page.evaluate(() => __spike.earlyThrow), i + 1, 'Touch should select the requested base');
+  }
+  await page.touchscreen.tap(670, 110);
+  assert.ok(!await page.evaluate(() => __spike.inputs.dive), 'An off-target tap must not trigger a dive');
+  await page.evaluate(() => __spike.devPaint(3));
+  assert.deepEqual(await positions(), targets);
+  assert.deepEqual(await camera(), before, 'Fielding camera changed during the decision');
+  const dive = await page.locator('.field-dive').boundingBox();
+  assert.ok(dive);
+  await page.mouse.click(dive.x + dive.width / 2, dive.y + dive.height / 2);
+  assert.ok(await page.evaluate(() => __spike.inputs.dive), 'The dedicated dive button should work');
+  console.log('3D fielding, landing marker, fixed throw controls and Dive passed.');
   assert.deepEqual(errors, []);
   console.log(count + ' 3D pitch selections passed, including pause, delivery and timeout checks.');
 } finally {

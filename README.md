@@ -46,14 +46,24 @@ can still play, but saves and preferences may disappear on reload.
 - On the 3D title screen, **Play** opens the draft. **T-Ball** goes straight
   to Game Setup with two automatic teams. You can still choose the difficulty,
   lineup, park and team colors. Automatic teams skip the draft vote tally.
+  In setup use **Park & Order** for the field, day or night, and batting order.
+  **Team** returns to colors, logos, difficulty and innings.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
   rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
-  starts a coached inning. Team colors under the players match the score and
+  starts a coached inning. Team cuffs and the markers under players match the score and
   matchup cards. When the camera pulls back, the base rings and the area
   you can tap grow together. Pick Off appears beside the pitches
   or below them on tall phones.
+- In solo 3D games through Normal, the gold arrows show the height to hit.
+  Move the bat until it turns green, then tap as the ball arrives. On touch,
+  tap at that height. Hidden pitches keep their surprise. When pitching, a
+  larger pink ring means more uncertainty. If you let the clock run out the
+  pitcher throws for you.
+- On defense in 3D, follow the highlighted ball to the landing marker. Drag
+  to help the named fielder. Pick a base on the field or the fixed diamond
+  before the pickup to queue a throw. **Dive** is a separate button.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
   On the lineup screen, select two names to swap batting order or two
@@ -65,6 +75,9 @@ can still play, but saves and preferences may disappear on reload.
 - Classic fielders chase the ball on their own. Drag to help the highlighted
   kid and watch for **You’re steering**. Once the fielder has the ball, hold
   a base and release in the green. A team-colored oval marks each runner.
+  An automatic advance tells you why the runner is going. If you miss the
+  second pitching tap, your pitcher uses ordinary timing. Boost buttons
+  explain what they do and show when they are on.
 
 ### 3D review flags
 
@@ -168,7 +181,10 @@ Use Node 22.18+ and install the test browser once with `npx playwright install c
 `npm run audit:games` runs just the two browser games, from title to results,
 with a fresh profile per game. It uses stepped clocks, Canvas for Classic
 and proxy players for 3D. It checks selected pitches against delivery,
-runner commands and cancellation, scores and restart behavior. Inspect
+runner commands and cancellation, scores and restart behavior. It also checks
+shirt changes, half-inning cleanup, auto pitches, setup pages, batting cues
+and the player's highlight. The controls audit checks the field camera, all
+four base buttons, drag safety and the separate Dive action. Inspect
 `.art-review/game-replays/` locally or the `game-replays` CI artifact.
 The separate batting and draft audits cover the delivered character models.
 
