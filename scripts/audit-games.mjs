@@ -50,10 +50,14 @@ async function classic(page, url, shot, trace) {
     const g = window.__game;
     g.loop.sleep();
     g.loop.smoothStep = false;
-    let now = Date.now(), clock = Math.max(performance.now(), g.loop.lastTime);
+    // Phaser also samples the wall clock. Fractional remainders can put
+    // the last frame of a shake on different ticks, changing the draws
+    // available to the next at-bat. Keep both clocks on whole milliseconds.
+    let now = Date.now(), clock = Math.ceil(Math.max(performance.now(), g.loop.lastTime));
     Date.now = () => now;
     const draw = g.scene.render;
     window.pump = ms => {
+      ms = Math.ceil(ms);
       while (ms > 0) {
         const step = Math.min(40, ms);
         now += step;
