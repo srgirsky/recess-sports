@@ -847,6 +847,10 @@ async function main() {
       // The renderer sizes its drawing buffer on resize, not on a CSS change,
       // so the shrink above only takes effect once it is told to look again.
       await page.evaluate('window.dispatchEvent(new Event("resize"))');
+      // Play the long game for stamina and juice. A regulation two-inning
+      // win can finish before a pitcher tires or a side earns a spend.
+      // Drive the same roster and seed, including the normal starter arm.
+      await page.evaluate(() => window.__spike.newGame('audit', undefined, undefined, 6));
       // Bare play uses short names. A real team adds a colour and an article,
       // which used to push the base diamond past the right edge on phones.
       await page.evaluate(() => window.__spike.setTeamNames({
