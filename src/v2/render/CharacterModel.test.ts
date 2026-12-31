@@ -95,6 +95,20 @@ beforeAll(async () => {
 });
 
 describe('a delivered model becomes a playable character', () => {
+  it('faces the draft lens after restoring a previous field rotation', () => {
+    for (const kid of [new CharacterModel(ID, gltf, character.visual), new ProxyCharacter(character.visual)]) {
+      kid.setFacing(Math.PI);
+      const previous = kid.root.quaternion.clone();
+      kid.setFacing(0);
+      // Restoring a half-turn through a quaternion can give Euler angles
+      // (π,0,π). Updating only y after that reverses the next preview.
+      kid.root.quaternion.copy(previous);
+      kid.setFacing(Math.PI);
+      expect(kid.root.getWorldDirection(kid.root.position.clone()).z).toBeCloseTo(-1);
+      kid.dispose();
+    }
+  });
+
   it('reads all three LOD nodes and appends the proxy as LOD3', () => {
     // §5: "the proxies ... serve as LOD3 and as the fallback when a model fails
     // to load". Both halves are the same object, which is why the far-distance

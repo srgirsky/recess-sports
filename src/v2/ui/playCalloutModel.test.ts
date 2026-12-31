@@ -130,6 +130,13 @@ describe('swing guidance uses the timing window of the actual pitch', () => {
     expect(playCalloutFor(event(e), 1)?.detail).toBe('CHECK AIM');
     expect(playCalloutFor(event({ ...e, kind: 'foulTip' }), 1)?.detail).toBe('ON TIME');
   });
+  it('tells a player which way to move the bat, only when timing was within reach', () => {
+    const miss = (timingErrorSec: number) => event({ t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec });
+    expect(playCalloutFor(miss(.048), 1, 1, .8)?.detail).toBe('↑ AIM HIGHER');
+    expect(playCalloutFor(miss(-.074), 1, 1, -.8)?.detail).toBe('↓ AIM LOWER');
+    expect(playCalloutFor(miss(-.35), 1, 1, .8)?.detail).toBe('EARLY');
+    expect(playCalloutFor(miss(.35), 1, 1, -.8)?.detail).toBe('LATE');
+  });
   it('uses the wider bunt window and the narrower power swing window', () => {
     const miss = (timingErrorSec: number) => event({ t: 'pitch', kind: 'swingingStrike', strikes: 0, timingErrorSec });
     expect(playCalloutFor(miss(0.3), 1, BAT.BUNT_WINDOW_MULT)?.detail).toBe('CHECK AIM');

@@ -35,7 +35,7 @@ import { Coach } from './ui/coachModel';
 import { Router } from './ui/Router';
 import { TitleScreen } from './ui/screens/TitleScreen';
 import { PauseScreen } from './ui/screens/PauseScreen';
-import { DraftScreen } from './ui/screens/DraftScreen';
+import type { DraftScreen as DraftView } from './ui/screens/DraftScreen';
 import type { LobbyScreen } from './ui/screens/LobbyScreen';
 import { NoticeScreen } from './ui/screens/NoticeScreen';
 import type { OnlineMatch, OnlineHooks } from './net/OnlineMatch';
@@ -433,7 +433,10 @@ export class App {
    * than mean the greedy value function. `draftSession.ts` owns that rule and a
    * test asserts the exact set of ids counted.
    */
-  private showDraft(): void {
+  private async showDraft(): Promise<void> {
+    const room = await this.loadRoom('⚾', 'PICK YOUR TEAM', () => import('./ui/screens/DraftScreen'));
+    if (!room) return;
+    const { DraftScreen } = room;
     this.activeMode = this.seasonDraft ? 'season' : 'pickup';
     this.game.setControlMode('both');
     this.game.setScreenCue('DEEP');
@@ -673,14 +676,15 @@ export class App {
   private async showLobby(): Promise<void> {
     this.leaveOnline();
     const room = await this.loadRoom('⚾', 'PLAY A FRIEND', () => Promise.all([
-      import('./ui/screens/LobbyScreen'), import('./net/OnlineMatch'),
+      import('./ui/screens/LobbyScreen'), import('./net/OnlineMatch'), import('./ui/screens/DraftScreen'),
     ]));
     if (!room) return;
-    const [{ LobbyScreen }, { OnlineMatch }] = room;
+    // Have the board ready before a friend can send the first pick.
+    const [{ LobbyScreen }, { OnlineMatch }, { DraftScreen }] = room;
     this.game.setScreenCue('PLAY');
     const lobby = new LobbyScreen(
-      () => void this.openMatch(OnlineMatch).host(),
-      (code) => void this.openMatch(OnlineMatch).join(code),
+      () => void this.openMatch(OnlineMatch, DraftScreen).host(),
+      (code) => void this.openMatch(OnlineMatch, DraftScreen).join(code),
       () => {
         this.leaveOnline();
         this.showModes();
@@ -691,7 +695,7 @@ export class App {
   }
 
   /** A fresh room object, carrying this device's colours and table rules. */
-  private openMatch(Match: typeof OnlineMatch): OnlineMatch {
+  private openMatch(Match: typeof OnlineMatch, DraftScreen: typeof DraftView): OnlineMatch {
     this.match?.leave();
     const hooks: OnlineHooks = {
       onLobby: (state) => {
@@ -705,7 +709,7 @@ export class App {
           lobby.showFailed(state.why);
         }
       },
-      onDraft: () => this.showOnlineDraft(),
+      onDraft: () => this.showOnlineDraft(DraftScreen),
       onStart: (start) => void this.playOnline(start.rosters),
       onPause: (paused) => this.friendPaused(paused),
       onStatus: (status) => {
@@ -717,7 +721,7 @@ export class App {
       onRematch: (vote) => {
         if (vote.agreed) {
           this.match?.beginDraft();
-          this.showOnlineDraft();
+          this.showOnlineDraft(DraftScreen);
         } else {
           this.onlineResult?.setAgain(vote.waitingOnThem ? '🔍  WAITING…' : '🔁  PLAY AGAIN!');
         }
@@ -738,7 +742,7 @@ export class App {
    * vote, and only THIS device's taps: the friend's picks were counted on the
    * friend's device (`draftSession.pickByFriend`).
    */
-  private showOnlineDraft(): void {
+  private showOnlineDraft(DraftScreen: typeof DraftView): void {
     const match = this.match;
     if (!match) return;
     this.lobby = null;

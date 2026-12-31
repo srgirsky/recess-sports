@@ -46,7 +46,9 @@ can still play, but saves and preferences may disappear on reload.
 - On the 3D title screen, **Play** opens the draft. **T-Ball** goes straight
   to Game Setup with two automatic teams. You can still choose the difficulty,
   lineup, park and team colors. Automatic teams skip the draft vote tally.
-  In setup use **Park & Order** for the field, day or night, and batting order.
+  In both drafts, pick Winnie yourself if you want to try her walk-only
+  challenge. Auto leaves her off your team unless you already picked her.
+  In 3D setup use **Park & Order** for the field, day or night, and batting order.
   **Team** returns to colors, logos, difficulty and innings.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
@@ -78,7 +80,9 @@ can still play, but saves and preferences may disappear on reload.
   kid and watch for **You’re steering**. Once the fielder has the ball, hold
   a base and release in the green. A team-colored oval marks each runner.
   An automatic advance tells you why the runner is going. If you miss the
-  second pitching tap, your pitcher uses ordinary timing. Boost buttons
+  second pitching tap, your pitcher uses ordinary timing. For a manual
+  release, tap when the meter turns green. The white ring keeps shrinking
+  after it passes the target. Boost buttons
   explain what they do and show when they are on.
 - Aim to swing when the rings meet in Classic. A tap a little before or
   after that instant still counts. Tap during an instant replay to skip it.

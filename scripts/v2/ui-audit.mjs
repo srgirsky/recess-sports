@@ -587,7 +587,8 @@ const SCREENS = [
       document.querySelector('.screen--modes .mode-back')?.click();
       await new Promise((r) => setTimeout(r, 100));
       document.querySelector('.screen--title .btn')?.click();
-      await new Promise((r) => setTimeout(r, 300));
+      for (let n = 0; n < 120 && !document.querySelector('.screen--draft .kid'); n++)
+        await new Promise((r) => setTimeout(r, 100));
       const cards = document.querySelectorAll('.kid').length;
       const captains = document.querySelectorAll('.draft-slot.is-filled').length;
       return cards === 29 && captains === 1 ? 'ok' : 'no 29-kid board plus custom captain';
@@ -610,7 +611,8 @@ const SCREENS = [
       if (document.querySelector('.screen--team')) return 'ok';
       if (!document.querySelector('.screen--draft')) {
         document.querySelector('.screen--title .btn')?.click();
-        await new Promise((r) => setTimeout(r, 300));
+        for (let n = 0; n < 120 && !document.querySelector('.screen--draft .kid'); n++)
+          await new Promise((r) => setTimeout(r, 100));
       }
       for (let i = 0; i < 10 && document.querySelector('.screen--draft'); i++) {
         if (document.querySelector('.screen--draft .btn--hero:not(.is-hidden)')) break;

@@ -63,10 +63,8 @@ const RUNNER_H = KID_SIZE.RUNNER_H; // runner sprite height
 export interface LivePlayViewDeps {
   /** The shared mound sprite — owned by the scene's pitch ceremony. */
   pitcherSprite: () => Phaser.GameObjects.Image | undefined;
-  /** Scene-owned throw-charge input state; the view only DRAWS from it. */
-  charge: () => { active: boolean; start: number; errors: boolean };
-  /** pinUI — route a HUD object (the GO banner) onto the UI camera. */
-  pin: (o: Phaser.GameObjects.Container) => void;
+  /** Route screen-space prompts and the throw meter onto the UI camera. */
+  pin: (o: Phaser.GameObjects.Container | Phaser.GameObjects.Graphics) => void;
   /** Venue look, for the carom burst color. */
   look: VenueDef['look'];
   wakeSkyline: (hitX: number) => void;
@@ -527,7 +525,7 @@ export class LivePlayView {
     if (this.runPaths) {
       const g = this.runPaths.clear();
       const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
-      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2);
+      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2, s.flyCaught || !!this.catchCall);
       if (this.pathCue && this.pathCue.label.text !== prompt) {
         this.pathCue.setText(prompt, queued.length ? 0x8aff91 : COLORS.gold);
         row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
@@ -674,32 +672,31 @@ export class LivePlayView {
         this.landingRing.setPosition(lq.x, lq.y);
       }
     }
+  }
 
-    // Throw-charge meter over the carrier.
-    const charge = this.deps.charge();
-    this.chargeMeter?.setVisible(charge.active);
-    if (charge.active && this.chargeMeter && s.ball.phase === 'held' && s.ball.heldBy !== null) {
-      const holder = { pos: project(s.fielders[s.ball.heldBy].pos) };
-      // Clamp hard: a tiny/negative width makes fillRoundedRect paint garbage.
-      const p = Phaser.Math.Clamp((this.scene.time.now - charge.start) / LIVE.THROW_METER_MS, 0, 1);
-      const g = this.chargeMeter;
-      g.clear();
-      g.setPosition(Phaser.Math.Clamp(holder.pos.x, 60, GAME_WIDTH - 60), Math.max(24, holder.pos.y - 76));
-      g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(-55, -10, 110, 20, 8);
-      // The marker travels over a fixed green band. When Oopsies are
-      // disabled, the full-power end is safe too.
-      const end = charge.errors ? LIVE.THROW_WARNING : 1;
-      g.fillStyle(0x8aff91, 1).fillRect(100 * LIVE.THROW_GREEN - 50, -6, 100 * (end - LIVE.THROW_GREEN), 12);
-      if (charge.errors) {
-        g.fillStyle(COLORS.gold, 1).fillRect(100 * end - 50, -6, 100 * (1 - end), 12);
-        g.fillStyle(COLORS.red, 1).fillRect(100 * ERRORS.OVERCHARGE_START - 50, -6, 100 * (1 - ERRORS.OVERCHARGE_START), 12);
-      }
-      const over = charge.errors && p >= ERRORS.OVERCHARGE_START;
-      g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(-55, -10, 110, 20, 8);
-      const cursor = 100 * p - 50;
-      g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -14, 10, 28, 4);
-      g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -12, 6, 24, 3);
+  /** Preview the release band alongside the instructions before a press.
+   * Keep it fixed in the HUD while charging, clear of every fielder's face. */
+  showThrowMeter(power: number, errors: boolean, y: number): void {
+    if (!this.chargeMeter) {
+      this.chargeMeter = this.scene.add.graphics().setDepth(95);
+      this.deps.pin(this.chargeMeter);
     }
+    const g = this.chargeMeter.clear().setPosition(HUD.SPEND_COL.X, y);
+    const p = Phaser.Math.Clamp(power, 0, 1);
+    g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(-55, -10, 110, 20, 8);
+    // The marker travels over a fixed green band. When Oopsies are
+    // disabled, the full-power end is safe too.
+    const end = errors ? LIVE.THROW_WARNING : 1;
+    g.fillStyle(0x8aff91, 1).fillRect(100 * LIVE.THROW_GREEN - 50, -6, 100 * (end - LIVE.THROW_GREEN), 12);
+    if (errors) {
+      g.fillStyle(COLORS.gold, 1).fillRect(100 * end - 50, -6, 100 * (1 - end), 12);
+      g.fillStyle(COLORS.red, 1).fillRect(100 * ERRORS.OVERCHARGE_START - 50, -6, 100 * (1 - ERRORS.OVERCHARGE_START), 12);
+    }
+    const over = errors && p >= ERRORS.OVERCHARGE_START;
+    g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(-55, -10, 110, 20, 8);
+    const cursor = 100 * p - 50;
+    g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -14, 10, 28, 4);
+    g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -12, 6, 24, 3);
   }
 
   /** Direct placement + run-cycle bookkeeping for one sim-owned kid.
@@ -741,13 +738,6 @@ export class LivePlayView {
     this.baseRings = [];
   }
 
-  /** Charge started. Re-aim on drag without rebuilding the meter. */
-  beginCharge(chargeBase: 1 | 2 | 3 | 4): void {
-    this.chargeMeter?.destroy();
-    this.chargeMeter = this.scene.add.graphics().setDepth(60);
-    this.aimCharge(chargeBase);
-  }
-
   aimCharge(chargeBase: 1 | 2 | 3 | 4): void {
     this.baseRings.forEach((r, i) => r.setStrokeStyle(
       i + 1 === chargeBase ? 9 : 5, i + 1 === chargeBase ? 0x8aff91 : COLORS.gold, 0.95
@@ -773,8 +763,7 @@ export class LivePlayView {
 
   /** Charge cancelled (pause, half boundary): meter down, rings back to gold. */
   cancelCharge(): void {
-    this.chargeMeter?.destroy();
-    this.chargeMeter = undefined;
+    this.releaseCharge();
     this.baseRings.forEach((r) => r.setStrokeStyle(5, COLORS.gold, 0.9));
   }
 
@@ -839,8 +828,7 @@ export class LivePlayView {
     this.steerCapsule = undefined;
     this.landingRing?.destroy();
     this.landingRing = undefined;
-    this.chargeMeter?.destroy();
-    this.chargeMeter = undefined;
+    this.releaseCharge();
     this.runPaths?.destroy();
     this.runPaths = undefined;
     this.goBanner?.destroy();

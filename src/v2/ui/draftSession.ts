@@ -29,6 +29,7 @@ import {
   type DraftState,
 } from '../../systems/draft';
 import { recordPick } from '../../systems/picklog';
+import { neverSwings } from '../sim/quirks';
 import { CUSTOM_PLAYER_ID } from '../../data/characters';
 
 export type { DraftState };
@@ -117,7 +118,7 @@ export function completeDraft(state: DraftState, rng: () => number): DraftState 
     // keeps its actual slot, but is not a roster lookup or a vote; recommend
     // a complete supporting team from the authored pool.
     const candidates = { ...next, playerTeam: next.playerTeam.filter(id => id !== CUSTOM_PLAYER_ID) };
-    const picked = applyPick(next, chooseBestPick(candidates, rng));
+    const picked = applyPick(next, chooseBestPick(candidates, rng, next.turn === 'player' ? neverSwings : undefined));
     if (picked === next) break;
     next = picked;
   }

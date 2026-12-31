@@ -1,4 +1,4 @@
-import type { ModeFeatures } from '../../config';
+import { FLOW, type ModeFeatures } from '../../config';
 import type { Character, Quirk } from '../../data/types';
 import { QUIRK_LABEL } from '../../data/quirkLabels';
 
@@ -57,7 +57,7 @@ export function classicTips(
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
     ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
     : 'Tap when the white ring meets the gold one.'];
-  const field: Tip = ['🧤 Field and throw', 'Drag to help your fielder. With the ball, hold a base and let go in the green.'];
+  const field: Tip = ['🧤 Field and throw', 'Drag to help your fielder. With the ball, hold a base and let go in the green. With Oopsies on, a throw can still go wide.'];
   const run: Tip = ['👟 Run', features.manualBaserunning
     ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
     : 'Tap to run to the next base.'];
@@ -82,7 +82,9 @@ export function classicTips(
     );
   } else {
     tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
-    tips.push(['⚾ Auto pitch', 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);
+    tips.push(['⚾ Auto pitch', features.pitchSelection
+      ? `Each pitch gets ${FLOW.PITCH_CLOCK_MS / 1000} seconds to aim. At zero we aim for the middle. Miss the tap? Your pitcher throws for you.`
+      : 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);
     if (features.pitchSelection) tips.push(
       ['🎯 Aim', 'Gold shows your aim. Early or late taps and wobbly arms can miss. The middle is safest.'],
       ['💨 Fast or 🐢 Slow', 'Try a fast pitch, then a slow one to fool the batter.'],

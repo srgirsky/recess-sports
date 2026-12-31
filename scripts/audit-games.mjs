@@ -106,6 +106,11 @@ async function classic(page, url, shot, trace) {
   });
   const team = await page.evaluate(() => game.playerTeam);
   assert.equal(team.length, 9);
+  assert.ok(await page.evaluate(async () => {
+    const { neverSwings } = await import('/src/systems/quirks.ts');
+    const { getCharacter } = await import('/src/data/characters.ts');
+    return !game.playerTeam.some(id => neverSwings(getCharacter(id)));
+  }), 'Auto assigned a batter who cannot swing');
   trace.push({ team });
   let bats = 0, pitches = 0, plays = 0, inning = 0, queued = false, inPlay = false;
   for (let i = 0; i < 2200; i++) {
@@ -276,6 +281,9 @@ async function three(page, url, shot, trace) {
   await page.waitForFunction(() => !document.querySelector('.screen') && __spike.game.frame, null, { polling: 100 });
   await page.evaluate(() => {
     window.game = __spike.game;
+    game.devPaint(1);
+    if (!game.callouts.root.textContent.includes('PLAY BALL') || game.frame.phase !== 'windup')
+      throw Error('The first delivery needs a visible introduction');
     window.verbs = [];
     game.onInput(verb => verbs.push(verb));
     window.seek = stop => {

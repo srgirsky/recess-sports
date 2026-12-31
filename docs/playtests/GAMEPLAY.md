@@ -61,6 +61,10 @@ including behavior seen only with a clock driver or a simulated device.
 | 50 | 3D | Finish on a third out and a walk-off. Look for GAME OVER on the last play and the scorecard directly after the call. Compare a tied third out that continues into extras. |
 | 51 | Classic | Compare well-timed contact on a hit and an out. Send a slow batter toward second on a drive to the wall. Compare a Cannon throw with an ordinary relay, including the first-base call and replay. |
 | 52 | 3D | Let a steal finish during an at-bat. Check the pitch controls and timer wait for the camera to return to the plate. Cancel a steal on a foul and make sure the next pitch is available. |
+| 53 | Classic | Tap before, during and after ring contact on the pitch meter. Check a paused meter, Auto and a change of pitch type. The visible green period must agree with the timing grade. |
+| 54 | Both | Fill all open spots. Auto leaves walk-only players for a manual pick. Repeat after picking Winnie and make sure she stays on the team. Check the 3D draft faces and both ends of the card strip. |
+| 55 | Classic | Check the first throw instruction before and during the hold. Try a fly with empty bases, one with a tag-up available and one for the third out. Compare the decision window and check for stale hints. |
+| 56 | 3D | Watch the first delivery and its opening cue. Swing too high, too low and late. Check the response. Arm Bunt, walk, then check the next batter and a rematch. |
 
 ## Fresh-player pass
 

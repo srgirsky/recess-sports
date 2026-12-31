@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect } from 'vitest';
-import { LIVE, ERRORS } from '../config';
+import { LIVE, ERRORS, RUN2 } from '../config';
 import type { Character } from '../data/types';
 import { resolveContact, type Launch } from './atbat';
 import { resolveLiveParams, type LiveParams } from './mode';
@@ -635,6 +635,37 @@ describe('live play: stat-driven fielders & errors', () => {
 describe('live play: manual baserunning (main mode)', () => {
   const main = resolveLiveParams('main');
   const kid = resolveLiveParams('kid');
+
+  it('ends on the catch with empty bases or when the catch is the third out', () => {
+    for (const outs of [0, 1, 2]) {
+      const play = startLivePlay({
+        mode: 'offense',
+        launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false },
+        batter: { charId: 'bat', speed: 5 },
+        baseRunners: outs === 2 ? [{ base: 3, charId: 'r3', speed: 7 }] : [],
+        outs, defense: DEFENSE, params: main,
+      });
+      const { s } = runPlay(play, main, () => ({}), () => 0.9);
+      expect(s.flyCaught).toBe(true);
+      expect(s.elapsed).toBe(s.catchAt);
+      expect(s.events.map(e => e.t)).toContain('catch');
+      expect(finishLivePlay(s).outs).toBe(1);
+    }
+  });
+
+  it('keeps the whole decision window when someone on third could still tag up', () => {
+    const play = startLivePlay({
+      mode: 'offense',
+      launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false },
+      batter: { charId: 'bat', speed: 5 },
+      baseRunners: [{ base: 3, charId: 'r3', speed: 7 }],
+      outs: 1, defense: DEFENSE, params: main,
+    });
+    const { s } = runPlay(play, main, () => ({}), () => 0.9);
+    expect(s.flyCaught).toBe(true);
+    expect(s.elapsed - s.catchAt).toBeGreaterThanOrEqual(RUN2.SAC_WINDOW_MS);
+    expect(finishLivePlay(s).baseIds[2]).toBe('r3');
+  });
 
   it('tag-up and score: a deep caught fly becomes a sac fly', () => {
     let s = startLivePlay({

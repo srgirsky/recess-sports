@@ -29,6 +29,7 @@ import {
 } from '../config';
 import { createCrowd, stepCrowd, type CrowdKidInit, type CrowdState } from '../systems/crowd';
 import { getMode } from '../systems/mode';
+import { neverSwings } from '../systems/quirks';
 import { ROSTER, getCharacter } from '../data/characters';
 import type { Character } from '../data/types';
 import {
@@ -1418,7 +1419,7 @@ export class SchoolyardScene extends Phaser.Scene {
   private autoStep(): void {
     if (this.phase !== 'auto' || isDraftComplete(this.state)) return;
     const forPlayer = this.state.turn === 'player';
-    const id = chooseBestPick(this.state, () => Math.random());
+    const id = chooseBestPick(this.state, () => Math.random(), forPlayer || this.passplay ? neverSwings : undefined);
     this.state = applyPick(this.state, id);
     // NO recordPick — auto picks aren't human preference (see picklog.ts).
     this.refreshStatus();

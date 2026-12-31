@@ -85,6 +85,7 @@ export class DraftScreen implements Screen {
   private state: DraftState;
   private root!: HTMLElement;
   private board!: HTMLElement;
+  private sizing?: ResizeObserver;
   private spotlight!: HTMLElement;
   private slots!: HTMLElement;
   private status!: HTMLElement;
@@ -141,6 +142,14 @@ export class DraftScreen implements Screen {
 
     this.slots = el('div', 'draft-slots');
     this.board = el('div', 'draft-board');
+    // Fit complete cards between the arrows. The short landscape layout
+    // uses two vertical columns and does not read this property.
+    this.sizing = new ResizeObserver(([entry]) => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const n = Math.max(1, Math.round(entry.contentRect.width / (6.2 * rem)));
+      this.board.style.setProperty('--cards', String(n));
+    });
+    this.sizing.observe(this.board);
     for (const id of this.state.pool) this.board.appendChild(this.card(id));
     this.spotlight = el('aside', 'draft-preview');
     const workbench = el('div', 'draft-workbench');
@@ -150,7 +159,7 @@ export class DraftScreen implements Screen {
     const page = (direction: number) => {
       const vertical = getComputedStyle(this.board).gridAutoFlow === 'row';
       const size = vertical ? this.board.clientHeight : this.board.clientWidth;
-      // Leave a little overlap so the last partially visible kid is easy to find.
+      // Keep one familiar card visible between pages.
       const distance = direction * size * 0.82;
       this.board.scrollBy(vertical ? { top: distance } : { left: distance });
     };
@@ -173,6 +182,7 @@ export class DraftScreen implements Screen {
   }
 
   unmount(): void {
+    this.sizing?.disconnect();
     this.unhear?.();
     this.unhear = null;
     if (this.readyTimer !== null) clearTimeout(this.readyTimer);

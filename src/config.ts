@@ -187,6 +187,8 @@ export const FLOW = {
   RUN_SETTLE_PAD_MS: 994,
   /** Live play resolved -> next batter steps in. */
   AFTER_LIVE_PLAY_MS: 3179,
+  /** Plain fly outs have only the floating catch call (940ms), no result banner. */
+  AFTER_CATCH_MS: 1000,
   /** New batter announced -> the first pitch (player half). */
   NEW_BATTER_MS: 1490,
   /** CPU batter jogs in -> your pitch turn begins. */
@@ -419,6 +421,8 @@ export const PLATE_VIEW = {
   BALL: { SCALE_FROM: 0.5, SCALE_TO: 2.2 },
   /** Kid-mode timing-ring radius on the frontal zone. */
   RING_R: 40,
+  /** Radius and opening scale of the mound-side release ring. */
+  METER_RING: { R: 26, START_SCALE: 3.2 },
 };
 
 /**

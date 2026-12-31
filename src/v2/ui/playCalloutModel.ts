@@ -74,13 +74,19 @@ export interface PlayCalloutModel {
   detail: string | null;
 }
 
-function timingDetail(errorSec: number | null, travelSec: number, windowMult: number, miss = false): string | null {
+function timingDetail(errorSec: number | null, travelSec: number, windowMult: number, miss = false, undercut = 0): string | null {
   if (errorSec === null) return null;
   // A pitch can pass above or below a perfectly timed swing. Give the
   // player a useful correction instead of grading a millisecond as late.
   if (travelSec > 0) {
     const quality = timingQuality(errorSec, travelSec, windowMult);
-    if (miss && quality > 0) return 'CHECK AIM';
+    if (miss && quality > 0) {
+      // Only a player's swing carries a measured height. A mistimed
+      // swing fails before the barrel test, even if both were off.
+      if (undercut > 0) return '↑ AIM HIGHER';
+      if (undercut < 0) return '↓ AIM LOWER';
+      return 'CHECK AIM';
+    }
     if (quality === 1) return 'ON TIME';
   }
   if (errorSec < 0) return 'EARLY';
@@ -88,7 +94,7 @@ function timingDetail(errorSec: number | null, travelSec: number, windowMult: nu
   return 'ON TIME';
 }
 
-export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1): PlayCalloutModel | null {
+export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1, undercut = 0): PlayCalloutModel | null {
   if (e.t === 'pitch') {
     switch (e.kind) {
       case 'ball':
@@ -103,7 +109,7 @@ export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1): Play
         return {
           kind: 'strike',
           label: e.strikes === 2 ? 'STRIKEOUT!' : 'STRIKE',
-          detail: timingDetail(e.timingErrorSec, travelSec, windowMult, true),
+          detail: timingDetail(e.timingErrorSec, travelSec, windowMult, true, undercut),
         };
       case 'foulTip':
         return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec, windowMult) };

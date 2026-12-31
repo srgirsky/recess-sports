@@ -4023,3 +4023,18 @@ the inspection card leaves the benches visible, uniform changes apply to
 the lineup portraits, and good timing and a successful hit get separate
 feedback. A Cannon throw identifies the fielder who can beat a runner
 even from the wall.
+
+### The visible timing window
+
+The sixth blind session finished both games and found that the Classic
+pitch meter froze on the target long after a tap would be late. The ring
+now travels through the target and shows when to tap. The throw meter
+is visible before the hold. Empty-base catches no longer reserve time for
+a tag-up. When a runner can tag, the decision window stays open.
+
+In both drafts Auto leaves a walk-only turn to a deliberate pick. The CPU
+can still select Winnie. In 3D a saved field rotation had turned some
+candidates away from the camera. Preserving their original angles keeps
+the card and the next field view consistent. The first solo delivery
+follows a Play Ball cue, a height miss gives a direction, and Bunt clears
+when the plate appearance ends.

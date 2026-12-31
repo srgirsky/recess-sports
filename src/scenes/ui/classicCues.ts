@@ -1,14 +1,28 @@
 // Instructions are derived from what the player can do in the current phase.
 // The simulation owns the outcome. These also serve the phone and guest HUD.
-import { ERRORS, LIVE, PITCH_TIMING, PLATE_ZONE } from '../../config';
+import { ERRORS, LIVE, PITCH_METER_MS, PITCH_TIMING, PLATE_VIEW, PLATE_ZONE } from '../../config';
 import type { SwingBand } from '../../systems/atbat';
 import type { RunnerState } from '../../systems/liveplay';
+import { pitchRelease } from '../../systems/pitch';
 import type { PlateLoc } from '../../systems/pitchkind';
 
 export function pitchPrompt(seconds: number, lockedCost?: number, zoneScale = 1): string {
   const guide = zoneScale < 1 ? 'SMALL ZONE · TRY THE MIDDLE' : 'PICK A PITCH · TAP A SQUARE';
   const action = lockedCost ? `🔒 NEED ${lockedCost} JUICE · TRY A FREE PITCH` : guide;
-  return `${action} · AUTO IN ${Math.max(1, Math.ceil(seconds))}s`;
+  return `${action}\nAUTO AIM AT CENTER IN ${Math.max(1, Math.ceil(seconds))}s`;
+}
+
+// Evaluate the same release clock for the ring, its cue and a real tap.
+// Continue through the target instead of pinning a late ring at perfect.
+export function moundCue(elapsed: number, picked: boolean) {
+  const { band, error } = pitchRelease(elapsed);
+  const ready = band === 'perfect' || band === 'good';
+  const late = error > 0 && !ready;
+  const scale = Math.max(0, 1 - (PLATE_VIEW.METER_RING.START_SCALE - 1) *
+    Math.sin(Math.PI / 2 * error / PITCH_METER_MS));
+  const prompt = ready ? 'TAP NOW!' : late ? 'AUTO PITCH COMING!' : picked
+    ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
+  return { scale, ready, late, prompt };
 }
 
 // Describe the crossing. The scoreboard separately calls the ball.
@@ -56,9 +70,12 @@ export const bagName = (base: number): string => ['HOME', '1ST', '2ND', '3RD', '
 
 type PathRunner = Pick<RunnerState, 'from' | 'to' | 'autoAdvance' | 'done' | 'returning' | 'tagging' | 'startBase' | 'queued'>;
 
-export function pathPrompt(next: number | undefined, runners: readonly PathRunner[] = [], flyRisk = false): string {
+export function pathPrompt(next: number | undefined, runners: readonly PathRunner[] = [], flyRisk = false, caught = false): string {
   const tagging = runners.find(r => !r.done && r.tagging);
   if (tagging) return `CAUGHT! RUN BACK TO ${bagName(tagging.startBase)}`;
+  if (caught && runners.some(r => !r.done && r.from > 0 && r.from === r.to)) {
+    return 'TAG UP · TAP A PATH TO RUN OR WAIT TO STAY';
+  }
   if (flyRisk && runners.some(r => !r.done && r.startBase > 0 && !r.returning)) {
     const off = runners.find(r => !r.done && r.startBase > 0 && r.to > r.startBase);
     return off && off.from === off.startBase && !off.queued &&

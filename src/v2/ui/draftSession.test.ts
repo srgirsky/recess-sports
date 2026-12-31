@@ -227,6 +227,15 @@ describe('introducing an auto-drafted walk-only batter', () => {
   const waits = ROSTER.find(c => c.quirk === 'never_swings')!.id;
   const others = ALL.filter(id => id !== waits);
   const team = Object.freeze([others[0], waits, others[1]]);
+  it('leaves waiting for a walk to an explicit choice and respects that choice', () => {
+    for (const roll of [0, .5, .99]) {
+      const draft = startDraft(ALL);
+      expect(completeDraft(draft, () => roll).playerTeam).not.toContain(waits);
+      const chosen = pickByHuman(draft, waits, () => {});
+      expect(completeDraft(chosen, () => roll).playerTeam).toContain(waits);
+    }
+  });
+
   it('shows the exception even when it was not the last pick', () => {
     expect(autoPickSpotlight(team, 1, id => id === waits)).toBe(waits);
   });

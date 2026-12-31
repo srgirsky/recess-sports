@@ -117,7 +117,8 @@ export function showPitchSelect(
   const prompt = scene.add
     .text(GAME_WIDTH / 2, 148, pitchPrompt(FLOW.PITCH_CLOCK_MS / 1000, undefined, opts.zoneScale), {
       fontFamily: FONT,
-      fontSize: '24px',
+      fontSize: '22px',
+      align: 'center',
       color: '#ffffff',
       stroke: '#26333f',
       strokeThickness: 6,
@@ -125,15 +126,24 @@ export function showPitchSelect(
     })
     .setOrigin(0.5)
     .setDepth(90);
+  // One continuous clock per pitch. Choosing another card keeps the same
+  // deadline and the highlighted pitch is aimed down the middle at zero.
+  const rail = opts.pin(scene.add.graphics().setDepth(90));
   const countdown = (seconds: number) => {
+    const fraction = Phaser.Math.Clamp(seconds * 1000 / FLOW.PITCH_CLOCK_MS, 0, 1);
+    const width = 264;
+    const x = (GAME_WIDTH - width) / 2;
+    rail.clear().fillStyle(COLORS.ink).fillRoundedRect(x - 2, 180, width + 4, 10, 5);
+    rail.fillStyle(COLORS.gold).fillRect(x, 182, width * fraction, 6);
     const text = pitchPrompt(seconds, lockedCost, opts.zoneScale);
     if (text !== prompt.text) {
       prompt.setText(text);
       prompt.setScale(Math.min(1, 530 / prompt.width));
     }
   };
+  countdown(FLOW.PITCH_CLOCK_MS / 1000);
   opts.pin(prompt);
-  objs.push(prompt);
+  objs.push(prompt, rail);
 
   // Leave the steal warning and the four everyday pitches visible. Keep
   // tactics and special pitches under the same More control.

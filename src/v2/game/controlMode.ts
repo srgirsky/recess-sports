@@ -3,6 +3,11 @@
 
 export type PlayerControlMode = 'both' | 'batting' | 'pitching' | 'watch' | 'versus' | 'home';
 
+/** Only a solo player facing a CPU delivery needs time to get ready. */
+export function openingBeat(mode: PlayerControlMode, online: boolean): boolean {
+  return !online && (mode === 'both' || mode === 'batting');
+}
+
 /**
  * PASS AND PLAY (`versus`): two people, one device. Player 1 bats the top and
  * pitches the bottom; Player 2 the reverse — so in EVERY half one person bats

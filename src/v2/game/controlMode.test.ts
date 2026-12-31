@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { controlHint, controlsAt, humanSideOf, playerOf, type PlayerControlMode } from './controlMode';
+import { controlHint, controlsAt, humanSideOf, openingBeat, playerOf, type PlayerControlMode } from './controlMode';
 
 describe('focused game controls', () => {
+  it('opens with a beat only when a solo batter faces the CPU', () => {
+    for (const mode of ['both', 'batting', 'pitching', 'versus', 'home', 'watch'] as const) {
+      expect(openingBeat(mode, false)).toBe(controlsAt(mode, 'top').bat && !controlsAt(mode, 'top').pitch);
+      expect(openingBeat(mode, true)).toBe(false);
+    }
+  });
   it('confirms a queued throw and stops asking for another tap', () => {
     expect(controlHint('both', 'bottom', 'pitch', 'Lu')).toContain('TAP TO THROW');
     expect(controlHint('both', 'bottom', 'pitch', 'Lu', true)).toBe('✅ THROW READY!');

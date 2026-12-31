@@ -1688,12 +1688,13 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
         }
       }
     }
-    // Main mode: hold a caught fly open long enough to send a tagged-up
-    // runner — otherwise the sac-fly window would slam shut instantly.
+    // The sac-fly decision belongs to a runner on base. With only the
+    // retired batter (or after the last tag out), there is no one to send.
     if (
       params.manualBaserunning &&
       s.flyCaught &&
       s.mode === 'offense' &&
+      s.runners.some(r => !r.isBatter && r.done === null) &&
       s.elapsed - s.catchAt < RUN2.SAC_WINDOW_MS
     ) {
       return;

@@ -21,7 +21,6 @@ import {
   PITCH_AUTO_THROW_MS,
   PITCH_NOMINAL_ERROR_MS,
   PITCH_SCATTER,
-  PITCH_TIMING,
   FLOW,
   INNINGS,
   MAX_EXTRA_INNINGS,
@@ -85,7 +84,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, pitchDriftTip, swingCue, throwPrompt } from './ui/classicCues';
+import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, swingCue, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -654,6 +653,7 @@ export class GameScene extends Phaser.Scene {
   private pitchFx?: PitchFx;
   private ballShadow?: Phaser.GameObjects.Ellipse;
   private ringShrink?: Phaser.GameObjects.Arc;
+  private ringOutline?: Phaser.GameObjects.Arc;
   private ringTarget?: Phaser.GameObjects.Arc;
   private trailTimer?: Phaser.Time.TimerEvent;
   private pitchStart = 0;
@@ -672,7 +672,9 @@ export class GameScene extends Phaser.Scene {
 
   // defense half (the player pitches)
   private cpuBatter!: Character;
-  private meterStart = 0;
+  // The timer pauses with the scene. Keep the headless clock probe aligned
+  // with the visible ring, including after opening Help mid-meter.
+  get meterStart(): number { return this.time.now - (this.autoThrowTimer?.getElapsed() ?? 0); }
   private threw = false;
   private autoThrowTimer?: Phaser.Time.TimerEvent;
   /** Main mode: the pitch kind + aim chosen before the meter starts. */
@@ -1116,11 +1118,6 @@ export class GameScene extends Phaser.Scene {
     this.rig = new BattingView(this, this.venue.look);
     this.liveView = new LivePlayView(this, {
       pitcherSprite: () => this.pitcherSprite,
-      charge: () => ({
-        active: this.charging && !(this.livePlay && canCarryTo(this.livePlay, this.chargeBase)),
-        start: this.chargeStart,
-        errors: this.throwErrorRisk(),
-      }),
       pin: (o) => this.pinUI(o),
       look: this.venue.look,
       wakeSkyline: this.wakeSkyline,
@@ -2346,10 +2343,7 @@ export class GameScene extends Phaser.Scene {
     // pitch the shrink ring turns red: the "let it go" cue.
     if (SHOW_TIMING_RING && !neverSwings(this.swinger())) {
       const rc = plateToScreen({ x: 0, y: 0 });
-      this.ringTarget = this.add
-        .circle(rc.x, rc.y, PLATE_VIEW.RING_R)
-        .setStrokeStyle(4, COLORS.gold)
-        .setDepth(PLATE_VIEW.DEPTH + 4);
+      this.showSwingTarget(rc);
       this.ringShrink = this.add
         .circle(rc.x, rc.y, PLATE_VIEW.RING_R)
         .setStrokeStyle(5, wild ? COLORS.red : COLORS.white)
@@ -2553,10 +2547,7 @@ export class GameScene extends Phaser.Scene {
     const bendScale = PLATE_VIEW.ZONE.SCALE; // flight bend is plate-coord px
 
     if (SHOW_TIMING_RING && !neverSwings(this.swinger())) {
-      this.ringTarget = this.add
-        .circle(end.x, end.y, PLATE_VIEW.RING_R)
-        .setStrokeStyle(4, COLORS.gold)
-        .setDepth(PLATE_VIEW.DEPTH + 4);
+      this.showSwingTarget(end);
       this.ringShrink = this.add
         .circle(end.x, end.y, PLATE_VIEW.RING_R)
         .setStrokeStyle(5, COLORS.white)
@@ -2956,6 +2947,15 @@ export class GameScene extends Phaser.Scene {
     this.callIt('crazyPitch', {}, 2);
   }
 
+  private showSwingTarget(at: Vec): void {
+    // On inside pitches, the tan bat and chalk can blend into the gold stroke.
+    // Contrast on both edges keeps the target legible over every stance.
+    this.ringOutline = this.add.circle(at.x, at.y, PLATE_VIEW.RING_R)
+      .setStrokeStyle(9, COLORS.ink).setDepth(PLATE_VIEW.DEPTH + 3);
+    this.ringTarget = this.add.circle(at.x, at.y, PLATE_VIEW.RING_R)
+      .setStrokeStyle(4, COLORS.gold).setDepth(PLATE_VIEW.DEPTH + 4);
+  }
+
   private positionSwingCursor(): void {
     if (!this.swingCursor) return;
     const p = plateToScreen(this.cursorPlate());
@@ -2980,6 +2980,8 @@ export class GameScene extends Phaser.Scene {
     this.ringShrink = undefined;
     this.ringTarget?.destroy();
     this.ringTarget = undefined;
+    this.ringOutline?.destroy();
+    this.ringOutline = undefined;
     this.zoneGfx?.destroy();
     this.zoneGfx = undefined;
     this.swingCursor?.destroy();
@@ -3747,6 +3749,7 @@ export class GameScene extends Phaser.Scene {
     this.spendChips?.setVisible(!this.livePlay && !this.reliefOverlay);
     let text = '';
     let y = 146;
+    let throwPower: number | undefined;
     this.demoHand.setVisible(false);
     if (!this.spectator && !this.replaying && !this.stealTap) {
       if (this.localHumanBats() && (this.batterIntro || this.phase === 'pitching')) {
@@ -3768,9 +3771,10 @@ export class GameScene extends Phaser.Scene {
           }
         }
       } else if (this.phase === 'aiming' && !this.remoteActs()) {
-        const late = this.time.now - this.meterStart > PITCH_METER_MS + PITCH_TIMING.WEAK;
-        text = late ? 'AUTO PITCH COMING!' : this.features.pitchSelection
-          ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
+        const cue = moundCue(this.autoThrowTimer?.getElapsed() ?? 0, this.features.pitchSelection);
+        this.ringShrink?.setScale(cue.scale).setStrokeStyle(5, cue.ready ? BALL_GREEN : COLORS.white);
+        this.ringTarget?.setAlpha(cue.late ? 0.35 : 1);
+        text = cue.prompt;
         y = HUD.STRIP.TOP - 38;
       } else if (this.pitchReview && this.viewMode === 'close') {
         text = this.pitchReviewTip;
@@ -3786,10 +3790,11 @@ export class GameScene extends Phaser.Scene {
             text = this.charging ? `LET GO TO RUN TO ${bagName(target)}` : play.carryTo
               ? `RUNNING TO ${bagName(target)}!` : `TAP ${bagName(target)} TO RUN THERE`;
           } else if (this.charging) {
-            const power = (this.time.now - this.chargeStart) / LIVE.THROW_METER_MS;
-            text = `${bagName(this.chargeBase)} · ${throwPrompt(power, this.throwErrorRisk())}`;
+            throwPower = (this.time.now - this.chargeStart) / LIVE.THROW_METER_MS;
+            text = `${bagName(this.chargeBase)} · ${throwPrompt(throwPower, this.throwErrorRisk())}`;
           } else {
-            text = `HOLD A BASE · RELEASE TO THROW → ${bagName(target)}`;
+            throwPower = 0;
+            text = `HOLD A BASE · LET GO IN GREEN → ${bagName(target)}`;
           }
         } else if (play.ball.phase === 'flight' || play.ball.phase === 'rolling') {
           const fielder = getCharacter(play.fielders[play.active].charId);
@@ -3798,6 +3803,8 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+    if (throwPower === undefined) this.liveView.releaseCharge();
+    else this.liveView.showThrowMeter(throwPower, this.throwErrorRisk(), y);
     const chip = this.coach;
     chip.container.setVisible(!!text);
     if (text && (text !== chip.label.text || this.coachY !== y)) {
@@ -4095,7 +4102,8 @@ export class GameScene extends Phaser.Scene {
     const bigPlay = outcome.outs > 0 || applied.runsScored > 0;
     // A simple fly out has one call at the catch point. A double play
     // or scoring tag-up still needs its own result.
-    if (!outcome.flyCaught || outcome.outs >= 2 || applied.runsScored > 0) {
+    const plainCatch = outcome.flyCaught && outcome.outs === 1 && applied.runsScored === 0;
+    if (!plainCatch) {
       this.flashAnnounce(
         outcome.description,
         color,
@@ -4121,7 +4129,7 @@ export class GameScene extends Phaser.Scene {
       hud: this.hudSnap(),
       next: isHalfOver(this.halfState) ? 'half' : 'batter',
     });
-    this.time.delayedCall(FLOW.AFTER_LIVE_PLAY_MS, () => {
+    this.time.delayedCall(plainCatch ? FLOW.AFTER_CATCH_MS : FLOW.AFTER_LIVE_PLAY_MS, () => {
       batSeat.lineupIdx += 1;
       if (isHalfOver(this.halfState)) {
         this.endHalf();
@@ -4402,25 +4410,18 @@ export class GameScene extends Phaser.Scene {
   private startPitchMeter(): void {
     this.phase = 'aiming';
     this.threw = false;
-    this.meterStart = this.time.now;
     if (this.selectedPitch) this.showPitchAim(this.selectedPitch.target);
     // The throw meter rings the rig's distant pitcher (your kid on the hill).
     const rp = this.rig.releasePoint;
     this.ringTarget = this.add
-      .circle(rp.x, rp.y, 26)
+      .circle(rp.x, rp.y, PLATE_VIEW.METER_RING.R)
       .setStrokeStyle(4, COLORS.gold)
       .setDepth(PLATE_VIEW.DEPTH + 4);
     this.ringShrink = this.add
-      .circle(rp.x, rp.y, 26)
+      .circle(rp.x, rp.y, PLATE_VIEW.METER_RING.R)
       .setStrokeStyle(5, COLORS.white)
       .setDepth(PLATE_VIEW.DEPTH + 5);
-    this.ringShrink.setScale(3.2);
-    this.tweens.add({
-      targets: this.ringShrink,
-      scale: 1,
-      duration: PITCH_METER_MS,
-      ease: 'Sine.in',
-    });
+    this.ringShrink.setScale(PLATE_VIEW.METER_RING.START_SCALE);
     this.autoThrowTimer = this.time.delayedCall(PITCH_METER_MS + PITCH_AUTO_THROW_MS, () =>
       this.onThrow(true)
     );
@@ -4429,7 +4430,7 @@ export class GameScene extends Phaser.Scene {
   private onThrow(idle = false): void {
     if (this.phase !== 'aiming' || this.threw) return;
     this.threw = true;
-    const { band, error, automatic } = pitchRelease(idle ? undefined : this.time.now - this.meterStart);
+    const { band, error, automatic } = pitchRelease(idle ? undefined : this.autoThrowTimer?.getElapsed() ?? 0);
     if (this.features.pitchSelection && this.selectedPitch) {
       this.resolvePlayerPitchPlan(this.selectedPitch.kind, this.selectedPitch.target, band, error, automatic);
     } else {
@@ -5117,10 +5118,7 @@ export class GameScene extends Phaser.Scene {
     const endPt = m.plan ? plateToScreen(m.plan.actual) : plateToScreen({ x: m.wild ? 60 : 0, y: 0 });
     if (SHOW_TIMING_RING && !neverSwings(this.swinger())) {
       const rc = m.plan ? endPt : plateToScreen({ x: 0, y: 0 });
-      this.ringTarget = this.add
-        .circle(rc.x, rc.y, PLATE_VIEW.RING_R)
-        .setStrokeStyle(4, COLORS.gold)
-        .setDepth(PLATE_VIEW.DEPTH + 4);
+      this.showSwingTarget(rc);
       this.ringShrink = this.add
         .circle(rc.x, rc.y, PLATE_VIEW.RING_R)
         .setStrokeStyle(5, m.wild && !m.plan ? COLORS.red : COLORS.white)
@@ -5817,7 +5815,7 @@ export class GameScene extends Phaser.Scene {
     this.charging = true;
     this.chargeStart = this.time.now;
     this.chargeBase = this.nearestBaseTo(this.lastPointer);
-    this.liveView.beginCharge(this.chargeBase);
+    this.liveView.aimCharge(this.chargeBase);
   }
 
   private releaseThrow(): void {

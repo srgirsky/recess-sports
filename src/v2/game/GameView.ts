@@ -54,7 +54,7 @@ import {
   Vector2,
   Vector3,
   type AnimationClip,
-  type Quaternion,
+  type Euler,
   type Object3D,
 } from 'three';
 import { Renderer } from '../render/Renderer';
@@ -119,7 +119,7 @@ import {
 } from '../render/replayCues';
 import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from '../sim/game';
 import { parseFeatures, type Features } from '../sim/features';
-import { ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
+import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
 import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
 import { fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
@@ -166,7 +166,7 @@ import { MatchupTally } from '../ui/matchupModel';
 import { PlayCallouts } from '../ui/PlayCallouts';
 import { CALLOUT_TOTAL_MS } from '../ui/playCalloutModel';
 import { scoreboardModel, type ScoreboardTeams } from '../ui/scoreboardModel';
-import { controlHint, controlsAt, humanSideOf, type PlayerControlMode } from './controlMode';
+import { controlHint, controlsAt, humanSideOf, openingBeat, type PlayerControlMode } from './controlMode';
 import type { Cue, OnlineSeat } from '../net/OnlineSeat';
 import { NET_GRACE_SEC, otherSide, roleOf } from '../net/inputWire';
 import { configureCharacterPortraits } from '../render/characterPortrait';
@@ -433,7 +433,7 @@ export class GameView {
   private buntEl: HTMLButtonElement | null = null;
   /** Squared around for the next pitch. Persists across pitches until toggled off. */
   private buntArmed = false;
-  private buntFor = '';
+  private buntForced = false;
   /** The column the three right-edge stickers stack in (STEAL, BUNT, THROW!). */
   private edgeChipsEl: HTMLElement | null = null;
   /** STEAL: a person batting sends the lead runner on the next pitch (`PlayInputs.steal`). */
@@ -535,7 +535,7 @@ export class GameView {
   private last = 0;
   /** Real seconds spent on the current pitch, so the ball can be drawn flying. */
   private pitchElapsed = 0;
-  /** Real seconds still to wait on a `between` beat. */
+  /** Seconds left on the opening or between-batter beat. */
   private wait = 0;
   /**
    * A play that just ended, still being painted.
@@ -1205,8 +1205,8 @@ export class GameView {
   /** Square around, or back to a full swing. Only while the person bats. */
   private toggleBunt(): void {
     const f = this.frame;
-    if (!f || this.waitsForWalk || !controlsAt(this.controlMode, f.half).bat) return;
-    if (f.phase !== 'windup' && f.phase !== 'between' && f.phase !== 'pitch') return;
+    if (!f || this.waitsForWalk || this.buntForced || !controlsAt(this.controlMode, f.half).bat) return;
+    if (f.phase !== 'windup' && f.phase !== 'pitch') return;
     if (f.phase === 'pitch' && this.inputs.swing) return;
     this.buntArmed = !this.buntArmed;
     this.tapped('bunt');
@@ -1914,7 +1914,14 @@ export class GameView {
     this.stealRun = null;
     this.pickoffRun = null;
     this.heldPickoff = null;
+    this.buntArmed = false;
+    // One game-clock beat before the CPU starts the first delivery.
+    // The other modes either wait for a pitcher already or play hands-free.
     this.wait = 0;
+    if (!this.screenCue && openingBeat(this.controlMode, !!net)) {
+      this.wait = CALLOUT_TOTAL_MS / 1000;
+      this.callouts.show({ kind: 'story', label: 'PLAY BALL!', detail: 'YOU BAT FIRST' });
+    }
     this.hold = null;
     this.paEvent = null;
     this.pendingReaction = null;
@@ -1966,7 +1973,9 @@ export class GameView {
       this.swingWindowMult = this.inputs.swing?.bunt ? BAT.BUNT_WINDOW_MULT
         : this.armedSpends.has('powerSwing') ? JUICE.POWER_WINDOW_MULT : 1;
     }
-    this.callouts.onEvent(e, this.pitchTravelSec, this.swingWindowMult, fielder);
+    // Read the committed barrel height before advance() clears this pitch.
+    const gap = this.inputs.swing && this.pitchCrossing ? this.pitchCrossing.y - this.inputs.swing.aimHeightFt : 0;
+    this.callouts.onEvent(e, this.pitchTravelSec, this.swingWindowMult, fielder, gap);
     if (e.t === 'pitch') {
       if (e.kind !== 'inPlay') this.revealCrossing();
       if (e.kind === 'foulTip') this.foulStreak++;
@@ -2345,12 +2354,10 @@ export class GameView {
       const travel = this.frame.pitch?.travelSec ?? 1;
       this.refs.directors.get(this.frame.batterId)?.play('bunt', { rate: 22 / 30 / travel, restart: true });
     }
-    // A new batter swings away until the person squares around again.
-    if (this.frame.phase === 'windup' && this.frame.batterId !== this.buntFor) {
-      this.buntFor = this.frame.batterId;
-      this.buntArmed = false;
-    }
     if (this.frame.phase === 'windup') {
+      // The always-bunts story has already made this choice in the sim.
+      this.buntForced = this.storiesOn && this.humanBats && alwaysBunts(this.character(this.frame.batterId));
+      if (this.buntForced) this.buntArmed = true;
       // A special is bought per pitch, so it is picked per pitch: the card
       // falls back to the fastball on every fresh windup rather than
       // re-spending the meter until it is empty.
@@ -2363,9 +2370,11 @@ export class GameView {
       // The CPU has no picker to wait for; its visible delivery is the wait.
       // Online there is no CPU: whoever is not pitching here is watching the
       // other kid choose, and `pump` starts the delivery when they have.
-      if (!this.onTheMound && !net && !this.stealRun) this.beginPitchDelivery();
+      if (!this.onTheMound && !net && !this.stealRun && this.wait <= 0) this.beginPitchDelivery();
     }
     if (this.frame.phase === 'between') {
+      // Between is the end of a plate appearance, including a walk.
+      this.buntArmed = false;
       this.wait = this.frame.outs >= 3 && !finalHalf(this.frame, this.regulation)
         ? HALF_BREAK_SEC : BETWEEN_SEC;
       // A catch or a throw-in holds on screen before the between beat; a foul
@@ -2597,13 +2606,13 @@ export class GameView {
 
     const saved = new Map<
       string,
-      { visible: boolean; position: Vector3; quaternion: Quaternion }
+      { visible: boolean; position: Vector3; rotation: Euler }
     >();
     for (const [id, view] of this.refs.kids) {
       saved.set(id, {
         visible: view.root.visible,
         position: view.root.position.clone(),
-        quaternion: view.root.quaternion.clone(),
+        rotation: view.root.rotation.clone(),
       });
       view.root.visible = false;
     }
@@ -2677,7 +2686,9 @@ export class GameView {
         if (!view) continue;
         view.root.visible = state.visible;
         view.root.position.copy(state.position);
-        view.root.quaternion.copy(state.quaternion);
+        // Preserve the full yaw for the field and replay snapshots. A
+        // quaternion round trip can put a half-turn on the other two axes.
+        view.root.rotation.copy(state.rotation);
       }
     }
   }
@@ -3015,6 +3026,10 @@ export class GameView {
       return;
     }
     if (this.frame.phase === 'windup') {
+      if (this.wait > 0) {
+        this.wait -= step;
+        return;
+      }
       // A throw over in the air: play it out before the clock or a pitch.
       if (this.pickoffRun) {
         this.advancePickoffRun(step);
@@ -3541,6 +3556,8 @@ export class GameView {
           hint = '🚶 WINNIE WAITS · 4 BALLS → 1ST';
         } else if (this.inputs.swing) {
           hint = '';
+        } else if (this.buntArmed && controls.bat && !controls.pitch && frame.phase === 'windup') {
+          hint = this.buntForced ? '🤏 ALWAYS BUNTS' : '🤏 BUNT ON · TAP BUNT TO CANCEL';
         } else if (this.guideBat) {
           hint = this.widePitch ? '✋ WIDE · LET IT GO'
             : this.timingRingOn ? '🏏 AIM AT ARROWS · TAP AS RING CLOSES' : '🏏 MATCH ARROWS · TAP AS BALL ARRIVES';
@@ -3594,9 +3611,11 @@ export class GameView {
       }
     }
     if (this.buntEl) {
-      const beat = frame.phase === 'windup' || frame.phase === 'between' || (frame.phase === 'pitch' && !this.inputs.swing);
+      const beat = frame.phase === 'windup' || (frame.phase === 'pitch' && !this.inputs.swing);
       this.buntEl.hidden = !(controls.bat && !this.waitsForWalk && beat && frame.outs < 3);
+      this.buntEl.disabled = this.buntForced;
       this.buntEl.classList.toggle('is-picked', this.buntArmed);
+      this.buntEl.setAttribute('aria-pressed', String(this.buntArmed));
     }
     if (this.stealEl) {
       const beat = frame.phase === 'windup' || frame.phase === 'between';

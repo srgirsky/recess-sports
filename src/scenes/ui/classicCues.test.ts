@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ERRORS, LIVE } from '../../config';
+import { ERRORS, LIVE, PITCH_AUTO_THROW_MS, PITCH_METER_MS, PLATE_VIEW } from '../../config';
 import { ROSTER, getCharacter } from '../../data/characters';
 import { openingOrder } from '../../systems/lineup';
 import { getFeatures } from '../../systems/mode';
+import { pitchRelease } from '../../systems/pitch';
 import { neverSwings, zoneScaleFor } from '../../systems/quirks';
-import { batPrompt, missedPitch, pathPrompt, pitchDriftTip, pitchPrompt, swingCue, throwPrompt } from './classicCues';
+import { batPrompt, missedPitch, moundCue, pathPrompt, pitchDriftTip, pitchPrompt, swingCue, throwPrompt } from './classicCues';
 import { chasePrompt, classicTips, traitTip } from './classicTips';
 
 const main = getFeatures('main');
@@ -59,15 +60,34 @@ describe('Classic action prompts', () => {
     expect(tips).toMatch(/Tired pitchers.*Switch/);
   });
 
+  it('matches the release grade for every frame, through the late side and idle assist', () => {
+    let prior = PLATE_VIEW.METER_RING.START_SCALE;
+    for (let elapsed = 0; elapsed <= PITCH_METER_MS + PITCH_AUTO_THROW_MS; ++elapsed) {
+      const { scale, ready, prompt } = moundCue(elapsed, true);
+      const { band } = pitchRelease(elapsed);
+      expect(scale).toBeLessThanOrEqual(prior);
+      expect(ready).toBe(band === 'perfect' || band === 'good');
+      expect(prompt === 'TAP NOW!').toBe(ready);
+      // Even counting both stroke widths, touching rings never mean WILD.
+      const separation = PLATE_VIEW.METER_RING.R * Math.abs(scale - 1);
+      if (separation <= (4 + scale * 5) / 2) expect(band).toBe('perfect');
+      prior = scale;
+    }
+    expect(moundCue(PITCH_METER_MS, false).scale).toBe(1);
+    expect(moundCue(PITCH_METER_MS + 450, true)).toMatchObject({ scale: 0, late: true, prompt: 'AUTO PITCH COMING!' });
+    expect(moundCue(0, false).prompt).not.toContain('AGAIN');
+    expect(moundCue(0, true).prompt).toContain('AGAIN');
+  });
+
   it('keeps time visible during a lock explanation and never shows zero early', () => {
-    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE.*AUTO IN 6s/);
-    expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*1s/);
+    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE\nAUTO AIM AT CENTER IN 6s/);
+    expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*\nAUTO AIM AT CENTER IN 1s/);
     expect(pitchPrompt(0)).toMatch(/1s/);
   });
 
   it('explains the small zone and which edge the actual pitch missed', () => {
     const scale = zoneScaleFor(winnie);
-    expect(pitchPrompt(9, undefined, scale)).toMatch(/SMALL ZONE.*MIDDLE.*9s/);
+    expect(pitchPrompt(9, undefined, scale)).toMatch(/SMALL ZONE.*MIDDLE\nAUTO AIM AT CENTER IN 9s/);
     expect(pitchPrompt(9, 30, scale)).toContain('30 JUICE');
     expect(missedPitch({x: 33, y: 25}, scale)).toContain('right');
     expect(missedPitch({x: -35, y: 31}, scale)).toContain('left');
@@ -101,6 +121,8 @@ describe('Classic action prompts', () => {
     const onSecond = { startBase: 2, from: 2, to: 2, done: null, returning: false } as const;
     const sent = { ...onSecond, to: 3 } as const;
     expect(pathPrompt(undefined, [onSecond], true)).toContain('WAIT FOR THE CATCH');
+    expect(pathPrompt(undefined, [onSecond], false, true)).toMatch(/TAG UP.*TAP A PATH/);
+    expect(pathPrompt(undefined, [{ ...onSecond, done: 'out' }], false, true)).not.toContain('TAG UP');
     expect(pathPrompt(undefined, [sent], true)).toContain('TAP 2ND TO GO BACK');
     expect(pathPrompt(undefined, [{ ...onSecond, tagging: true, from: 3 }])).toContain('RUN BACK TO 2ND');
     expect(pathPrompt(undefined, [onSecond], false)).not.toContain('WAIT');

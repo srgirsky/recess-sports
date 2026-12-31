@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import type { SimEvent } from '../sim/game';
-import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor } from './playCalloutModel';
+import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor, type PlayCalloutModel } from './playCalloutModel';
 
 export class PlayCallouts {
   readonly root = document.createElement('div');
@@ -31,13 +31,16 @@ export class PlayCallouts {
     host.appendChild(this.root);
   }
 
-  onEvent(e: SimEvent, travelSec: number, windowMult: number, fielder?: string): void {
-    const model = playCalloutFor(e, travelSec, windowMult);
+  onEvent(e: SimEvent, travelSec: number, windowMult: number, fielder?: string, undercut = 0): void {
+    const model = playCalloutFor(e, travelSec, windowMult, undercut);
     if (!model) return;
+    if (e.t === 'story' && e.beat === 'wrongBase' && fielder) model.detail = `${fielder.toUpperCase()} MIXED IT UP`;
+    this.show(model);
+  }
+
+  show(model: PlayCalloutModel): void {
     this.label.textContent = model.label;
-    const detail = e.t === 'story' && e.beat === 'wrongBase' && fielder
-      ? `${fielder.toUpperCase()} MIXED IT UP`
-      : model.detail;
+    const detail = model.detail;
     this.detail.textContent = detail ?? '';
     this.detail.classList.toggle('is-empty', detail === null);
     this.root.className = `play-callout is-${model.kind} is-open`;

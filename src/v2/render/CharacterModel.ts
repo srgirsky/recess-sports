@@ -269,7 +269,7 @@ export class CharacterModel implements KidView {
   }
 
   setFacing(radians: number): void {
-    this.root.rotation.y = radians;
+    this.root.rotation.set(0, radians, 0);
   }
 
   /** Point every body material at an atlas cell. No-op with no `face_atlas`. */
