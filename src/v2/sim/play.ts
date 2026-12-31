@@ -771,6 +771,12 @@ function assignCover(s: PlayState): void {
 
 // --- Fielders ---------------------------------------------------------------
 
+/** The fielder resumes the chase once a held landing marker goes stale.
+ * A fresh pointer always takes control, even before its first sim tick. */
+export function steeringActive(drag: PlayState['drag'], pointer: Vec2, target: Vec2): boolean {
+  return !drag?.onMarker || pointer.x !== drag.x || pointer.z !== drag.z || dist(pointer, target) <= reachFt();
+}
+
 function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): void {
   const ballP = { x: s.ball.p.x, z: s.ball.p.z };
   const useMarker = s.humanRunning === false || inputs.pointer !== undefined;
@@ -800,11 +806,10 @@ function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): voi
         // past. Once that marker moves out of reach, resume the chase.
         // An unrelated destination stays literal, and moving a finger
         // gives a fresh command, even if it returns to the old marker.
-        const onMarker = dist(pointer, target) <= reachFt();
         if (pointer.x !== s.drag?.x || pointer.z !== s.drag.z) {
-          s.drag = { x: pointer.x, z: pointer.z, onMarker };
+          s.drag = { x: pointer.x, z: pointer.z, onMarker: dist(pointer, target) <= reachFt() };
         }
-        if (!s.drag.onMarker || onMarker) target = clampToField(s.geo, pointer);
+        if (steeringActive(s.drag, pointer, target)) target = clampToField(s.geo, pointer);
       }
     } else if (i === s.heldBy) {
       target = route?.carry ? basePos(route.base) : s.queuedThrow ? f.p : carrierTarget(s, f);

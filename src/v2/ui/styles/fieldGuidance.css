@@ -80,6 +80,33 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
   padding: .14rem .6rem;
   white-space: nowrap;
 }
+.field-player.is-steering { background: #65f7ff; }
+.field-steer {
+  position: absolute;
+  translate: -50% -50%;
+  width: 46px;
+  height: 46px;
+  border: 4px solid #65f7ff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink);
+}
+.field-steer-path {
+  position: absolute;
+  height: 4px;
+  translate: 0 -50%;
+  background: #65f7ff;
+  transform-origin: left center;
+  filter: drop-shadow(0 1px 1px var(--ink)) drop-shadow(0 -1px 1px var(--ink));
+}
+.field-steer-path::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  translate: -2px -50%;
+  border: 8px solid transparent;
+  border-left-color: #65f7ff;
+}
 .field-player::after {
   content: '';
   position: absolute;

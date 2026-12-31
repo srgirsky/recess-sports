@@ -160,8 +160,8 @@ export type SimEvent =
        * The plate appearance is DONE. Mirrors the `stats` pushes at the same
        * two sites — an observer restatement, never a second source of truth:
        * `result: 'hit'` iff a `{t:'hit'}` stat was pushed, `'choice'` for a fielder's
-       * choice (reached on a teammate's force), `'k'|'out'` iff an
-       * `{t:'atBat'}` ended with the batter retired, `'walk'` for a free pass
+       * choice (reached on a teammate's force), `'k'|'out'` when the
+       * batter was retired without a hit, `'walk'` for a free pass
        * (a walk is not an official at-bat). The HUD's today-lines read this;
        * `GameResult` does not carry events, so the golden fingerprints hold.
        */
@@ -169,6 +169,8 @@ export type SimEvent =
       batterId: string;
       pitcherId: string;
       result: 'k' | 'walk' | 'hit' | 'choice' | 'out';
+      /** Keep the hit in the box and react to the out on the next leg. */
+      outAdvancing?: true;
     }
   | {
       /**
@@ -1044,7 +1046,7 @@ function* playAtBatLive(
     if (args.story !== null && wasMoonshot(args.batter, result.launch)) {
       onEvent?.({ t: 'story', kidId: args.batter.id, beat: 'moonshot' });
     }
-    const out: { outcome: PlayOutcome | null; scored: string[]; overFence?: boolean } = { outcome: null, scored: [] };
+    const out: PlayReport = { outcome: null, scored: [] };
     yield* runPlayLive(
       {
         launch: result.launch,
@@ -1090,7 +1092,7 @@ function* playAtBatLive(
     }
 
     tally.ballsInPlay += 1;
-    const hit = hitTypeOf(outcome, scored, args.batter.id);
+    const hit = hitTypeOf(outcome, scored, args.batter.id, out.lastSafe);
     onEvent?.({
       t: 'contact',
       launch: result.launch,
@@ -1127,7 +1129,8 @@ function* playAtBatLive(
       t: 'pa',
       batterId: args.batter.id,
       pitcherId: args.pitcher.id,
-      result: outcome.batterOut ? 'out' : hit === 'out' ? 'choice' : 'hit',
+      result: hit !== 'out' ? 'hit' : outcome.batterOut ? 'out' : 'choice',
+      ...(hit !== 'out' && outcome.batterOut ? { outAdvancing: true as const } : {}),
     });
     // ★ RUN ATTRIBUTION COMES OFF THE PLAY, NOT THE FOLD. `applyLivePlay`
     // returns a count of runs and drops `baseIds` entirely, so a run folded
@@ -1181,13 +1184,15 @@ function applyWalk(
  * Both count toward `tally.homeRuns`. The contact event separately tells the
  * display whether the ball stayed in the park.
  */
-function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string): HitType {
+function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string, lastSafe?: 1 | 2 | 3): HitType {
   if (scored.includes(batterId)) return 'HR';
   // A fielder's choice is an at-bat without a hit even if the batter
   // reaches first. A teammate tagged stretching an extra base is different.
-  if (outcome.batterOut || outcome.retirements.some(out => out.forced)) return 'out';
-  const at = outcome.baseIds.indexOf(batterId);
-  return at === 0 ? '1B' : at === 1 ? '2B' : at === 2 ? '3B' : 'out';
+  if (outcome.flyCaught || outcome.retirements.some(out => out.forced)) return 'out';
+  // A tag on the extra leg removes the batter from baseIds. Use the last
+  // safe touch then, even on a third out. The tag still ends the play.
+  const base = outcome.batterOut ? lastSafe : outcome.baseIds.indexOf(batterId) + 1;
+  return base === 1 ? '1B' : base === 2 ? '2B' : base === 3 ? '3B' : 'out';
 }
 
 /**
@@ -1359,11 +1364,18 @@ function liveVerbs(inputs: PlayInputs, assist: { bats: boolean; pitches: boolean
     : { sendRunner: inputs.sendRunner, queueRunner: inputs.queueRunner, holdRunner: inputs.holdRunner };
 }
 
+interface PlayReport {
+  outcome: PlayOutcome | null;
+  scored: string[];
+  overFence?: boolean;
+  lastSafe?: 1 | 2 | 3;
+}
+
 function* runPlayLive(
   spec: Parameters<typeof beginPlay>[0],
   rng: Rng,
   frame: LiveFrame,
-  out: { outcome: PlayOutcome | null; scored: string[]; overFence?: boolean },
+  out: PlayReport,
   /** The person's role this half, or null when no side is a person's. */
   assist: { bats: boolean; pitches: boolean } | null,
   onEvent?: (e: SimEvent) => void
@@ -1379,6 +1391,7 @@ function* runPlayLive(
     stepPlay(s, dt, inputs);
     for (const e of s.events) {
       if (e.t === 'score') out.scored.push(e.runner);
+      else if (e.t === 'safe' && e.runner === s.batterId) out.lastSafe = e.base;
       // Roya's throw went somewhere: named the tick it leaves her hand.
       else if (e.t === 'stray') onEvent?.({ t: 'story', kidId: e.fielder, beat: 'wrongBase', toBase: e.toBase });
     }

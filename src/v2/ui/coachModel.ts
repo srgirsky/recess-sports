@@ -22,7 +22,7 @@ export const COACH_LINES: Readonly<Record<CoachVerb, string>> = Object.freeze({
   bat: 'Tap at the height of the ball as it reaches the plate!',
   walk: 'Winnie waits for a walk. Four balls send her to first!',
   aim: 'Move the yellow bat up or down to meet the ball!',
-  field: 'Your team chases the ball. Drag to steer. Tap a base to throw!',
+  field: 'Drag on the field to steer. Let go to chase the ball. Tap a base to throw!',
   run: 'Tap the path to run. Tap the old base to stay or turn back.',
   throw: 'He is running! Tap to throw him out!',
 });

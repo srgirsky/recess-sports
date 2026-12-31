@@ -1,6 +1,6 @@
 import { runnerOrder } from '../../ui/basepaths';
-import { basePos, type Vec2 } from '../sim/field';
-import { extraBaseRisk, baseIsOpen, isForced, isCatchableFly, type PlayState } from '../sim/play';
+import { basePos, clampToField, type Vec2 } from '../sim/field';
+import { extraBaseRisk, baseIsOpen, isForced, isCatchableFly, steeringActive, type PlayState } from '../sim/play';
 import { chaseTarget } from '../sim/fielders';
 import { showRunningTargets } from './playGuidance';
 import './styles/fieldGuidance.css';
@@ -16,6 +16,15 @@ export function fieldTarget(play: PlayState): Vec2 | null {
   const fly = isCatchableFly(play);
   if (fly && play.trace.landing) return play.trace.landing;
   return play.chase ? chaseTarget(play.trace, play.ball.p, play.chase, false) : play.trace.settle;
+}
+
+/** The destination the active kid will actually pursue. A guest may lack
+ * the host's field geometry or the history of a held marker. */
+export function steeringTarget(play: PlayState, pointer?: Vec2): Vec2 | null {
+  if (!pointer) return null;
+  const target = fieldTarget(play);
+  if (!target || !steeringActive(play.drag, pointer, target)) return null;
+  return play.geo ? clampToField(play.geo, pointer) : pointer;
 }
 
 function marker(parent: HTMLElement, name: string): HTMLElement {
@@ -66,6 +75,9 @@ const BAGS = ['1ST', '2ND', '3RD', 'HOME'];
 export class FieldGuidance {
   private readonly layer = document.createElement('div');
   private readonly line = marker(this.layer, 'field-path');
+  private readonly arrow = marker(this.layer, 'field-steer-path');
+  private readonly destination = marker(this.layer, 'field-steer');
+  private origin: Point | null = null;
   private readonly landing = marker(this.layer, 'field-landing');
   private readonly name = marker(this.layer, 'field-player');
   private readonly ball = marker(this.layer, 'field-ball');
@@ -97,7 +109,27 @@ export class FieldGuidance {
     this.hide();
   }
 
+  /** Pointer events can arrive before the next paint. Start at the last
+   * visible pair of feet and refresh both ends on every camera update. */
+  steer(to: Point | null): void {
+    const from = this.origin;
+    this.name.classList.toggle('is-steering', !!from && !!to);
+    this.destination.hidden = this.arrow.hidden = !from || !to;
+    if (!from || !to) return;
+    place(this.destination, to);
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    this.arrow.hidden = length < 36;
+    if (!this.arrow.hidden) {
+      place(this.arrow, from);
+      this.arrow.style.width = length - 32 + 'px';
+      this.arrow.style.rotate = Math.atan2(dy, dx) + 'rad';
+    }
+  }
+
   hide(): void {
+    this.origin = null;
+    this.steer(null);
     this.hud.classList.remove('is-live', 'hint-right');
     this.layer.hidden = this.diamond.hidden = this.dive.hidden = true;
   }
@@ -119,7 +151,7 @@ export class FieldGuidance {
 
   paint(
     play: PlayState, project: Project, ball: Point, width: number, height: number,
-    fielder: string | null, selected: Bag | undefined
+    fielder: string | null, selected: Bag | undefined, steering: Vec2 | null
   ): void {
     const available = showRunningTargets(play) && !play.trace.leftPark;
     const field = !!fielder && available;
@@ -163,6 +195,8 @@ export class FieldGuidance {
     const active = play.fielders[play.active];
     const focus = target ?? active?.p;
     this.hud.classList.toggle('hint-right', !!focus && focus.x < 0);
+    this.origin = target && active ? project(active.p) : null;
+    this.steer(steering && project(steering));
     this.name.hidden = !field || !active || !!play.throw;
     if (!this.name.hidden) {
       const at = project(active.p);

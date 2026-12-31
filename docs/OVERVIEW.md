@@ -4102,3 +4102,24 @@ catch or relay. The rings now follow possession, and the timing message
 stays above the infield. A tap on Power in the first frame of a pitch
 could also count as a swing. The scene checks newly drawn boosts with
 Phaser’s hit test until the regular input list catches up.
+
+On the eleventh blind pass, a wild Classic relay let the defense
+recover and retire a runner it would have conceded on a clean throw.
+Both outcomes now protect the same runners up to their current bags.
+Another base or a reversal gives the defense a new play. The Classic
+pitcher now returns to the projected mound, the batter clears on
+contact and the fielder label moves away from runners and throw rings.
+
+Looking up that play in the box score exposed a separate issue in
+both games. A runner tagged trying for an extra base lost the hit
+already earned. The box now credits the last safe bag and the play
+still records the out. A 3D replay across all 63 regression games
+isolated the change to hit credit and its plate appearance events.
+The test harness counts tags after hits separately so the original
+defensive and batting comparisons can still be checked.
+
+The 3D fielder moved when dragged, but the player could barely see
+which kid was responding. A blue target and arrow now show where
+the active fielder is going. On a steal the defense can still tap
+during the pitch. The call, sound and scoreboard wait for the runner
+to arrive or be tagged, and the next pitch waits for the call to clear.

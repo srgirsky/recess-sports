@@ -121,7 +121,7 @@ import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, SWEET_UNDERCUT_FT, type Skill } from '../sim/assist';
-import { FieldGuidance, runnerButton, type Bag } from '../ui/FieldGuidance';
+import { FieldGuidance, runnerButton, steeringTarget, type Bag } from '../ui/FieldGuidance';
 import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { pitchPreview } from '../sim/atbat';
@@ -243,7 +243,7 @@ const BETWEEN_SEC = 2.55;
 const HALF_BREAK_SEC = 4.5;
 /** The sim's own tick. Never the render delta — see the header. */
 const SIM_HZ = 60;
-/** A runner tagged out stealing sulks this long past where he would have arrived before he leaves the field. */
+/** Hold on a pickoff tag before the runner leaves the field. */
 const STEAL_OUT_LINGER_SEC = 1.6;
 /** How far along the basepath the tag gets him: short of the bag, not on it. */
 const STEAL_TAG_FRAC = 0.82;
@@ -480,6 +480,7 @@ export class GameView {
     runnerSec: number;
     elapsedSec: number;
     result: 'safe' | 'out' | null;
+    pending?: Extract<SimEvent, { t: 'steal' }>;
   } | null = null;
   /** The SHIFT chip (`features.shifts`): cycles the person's alignment while they field. */
   private shiftEl: HTMLButtonElement | null = null;
@@ -819,6 +820,7 @@ export class GameView {
   }
 
   private releasePress(): void {
+    if (this.press?.dragged) this.fieldGuidance?.steer(null);
     this.press = null;
     delete this.inputs.pointer;
   }
@@ -894,6 +896,7 @@ export class GameView {
     const at = this.toField(e);
     if (at) {
       this.inputs.pointer = at;
+      this.fieldGuidance?.steer({ x: e.offsetX, y: e.offsetY });
       this.tapped(this.press.dragged ? 'steer' : 'pointer');
       this.press.dragged = true;
     }
@@ -1081,7 +1084,7 @@ export class GameView {
   /**
    * Carry the throw over on the view's clock. The held event is delivered
    * when the ball reaches the bag — callout, sound, booth and tally all at
-   * once, the way a steal's event lands with the pitch — and the run is
+   * once, the way a steal's event lands at the bag — and the run is
    * dropped once he is back on his bag or has sulked long enough. A third
    * out made this way ends the half without a pitch, so the sim is advanced
    * for the person rather than waiting on a tap for a pitch nobody throws.
@@ -1162,23 +1165,25 @@ export class GameView {
     return { base: run.base, frac: (run.elapsedSec - RUN.PICKOFF_MOVE_SEC) / fly };
   }
 
-  /** The race resolved: a runner cut down sulks where the tag got him; one who made it cheers on arrival. */
-  private onStealResolved(e: Extract<SimEvent, { t: 'steal' }>): void {
-    if (this.stealRun?.runnerId !== e.runnerId) return;
-    this.stealRun.result = e.safe ? 'safe' : 'out';
-    if (!e.safe) this.refs.directors.get(e.runnerId)?.playReaction(false, { restart: true });
-  }
-
-  /** Carry the run on the view's clock; drop it once he is on the bag or has sulked long enough. */
+  /** As with a pickoff, call the play when the runner reaches the tag
+   * or the bag. The sim already knows the result when the pitch ends. */
   private advanceStealRun(step: number): void {
     const run = this.stealRun!;
     run.elapsedSec += step;
-    const arrived = run.elapsedSec >= run.runnerSec;
-    if (run.result === 'safe' && arrived) {
-      this.refs.directors.get(run.runnerId)?.playReaction(true, { restart: true });
+    if (!run.result) return;
+    const safe = run.result === 'safe';
+    const arrival = run.runnerSec * (safe ? 1 : STEAL_TAG_FRAC);
+    if (run.elapsedSec < arrival) return;
+    if (run.pending) {
+      const event = run.pending;
+      run.pending = undefined;
+      this.fanOutSimEvent(event);
+      this.refs.directors.get(run.runnerId)?.playReaction(safe, { restart: true });
+    }
+    // Keep the full call off the next pitcher's target.
+    if (run.elapsedSec >= arrival + CALLOUT_TOTAL_MS / 1000) {
       this.stealRun = null;
-    } else if (run.result === 'out' && run.elapsedSec >= run.runnerSec + STEAL_OUT_LINGER_SEC) {
-      this.stealRun = null;
+      if (this.frame) this.showOnly(this.frame);
     }
   }
 
@@ -1985,6 +1990,11 @@ export class GameView {
       this.heldPickoff = e;
       return;
     }
+    if (e.t === 'steal' && this.stealRun?.runnerId === e.runnerId && !this.stealRun.result) {
+      this.stealRun.result = e.safe ? 'safe' : 'out';
+      this.stealRun.pending = e;
+      return;
+    }
     this.matchupTally.onEvent(e);
     const fielder = e.t === 'story' && e.beat === 'wrongBase' ? this.character(e.kidId).name.split(' ')[0] : undefined;
     if (fielder && e.t === 'story' && e.toBase) this.wrongBaseCall = wrongBaseHint(fielder, e.toBase);
@@ -2003,7 +2013,6 @@ export class GameView {
     if (e.t === 'contact' && e.foul) this.foulStreak++;
     if (e.t === 'pa') this.foulStreak = 0;
     if (e.t === 'pa') this.reactToPlateAppearance(e);
-    if (e.t === 'steal') this.onStealResolved(e);
     // ★ THE SKY AGREES WITH A NIGHT HOMER. Render-side chrome reacting
     // to the same event the booth calls; the sim never knows.
     if (e.t === 'contact' && e.hit === 'HR' && !e.foul && this.night) this.queueFireworks();
@@ -2037,7 +2046,7 @@ export class GameView {
     const e = this.paEvent;
     if (!e) return;
     this.paEvent = null;
-    const batterWon = e.result === 'hit' || e.result === 'walk';
+    const batterWon = (e.result === 'hit' && !e.outAdvancing) || e.result === 'walk';
     const pitcherCaught = this.hold?.play.events.some((event) =>
       event.t === 'catch' && event.fielder === e.pitcherId
     );
@@ -3033,7 +3042,7 @@ export class GameView {
     if (this.stealRun) this.advanceStealRun(step);
     // The next windup can immediately follow a stolen base mid-count.
     // The field camera cannot aim a pitch. Give both players the full clock.
-    if (this.stealRun && this.frame.phase === 'windup') return;
+    if (this.stealRun && (this.frame.phase === 'windup' || this.frame.phase === 'between')) return;
     if (this.hold) {
       // The finished play stays on screen; the between beat has not started.
       this.hold.sec -= step;
@@ -3529,6 +3538,7 @@ export class GameView {
   private paintHud(frame: LiveFrame): void {
     const final = gameDecided(frame, this.regulation);
     const controls = controlsAt(this.controlMode, frame.half);
+    const steering = controls.field && frame.play ? steeringTarget(frame.play, this.inputs.pointer) : null;
     const pitch = frame.phase === 'pitch' && this.refs.ball.visible && this.refs.pitchMarker?.visible && !this.blind;
     if ((pitch || (this.liveControl && frame.play)) && !this.screenCue && !this.replay) {
       const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
@@ -3543,7 +3553,7 @@ export class GameView {
         const active = frame.play.fielders[frame.play.active];
         const name = active && controls.field ? this.character(active.charId).name.split(' ')[0] : null;
         this.fieldGuidance?.paint(frame.play, project, ball, width, height, name,
-          this.earlyThrow ?? this.inputs.throwTo?.base ?? frame.play.queuedThrow);
+          this.earlyThrow ?? this.inputs.throwTo?.base ?? frame.play.queuedThrow, steering);
       }
     } else this.fieldGuidance?.hide();
     if (this.controlHintEl) {
@@ -3591,7 +3601,9 @@ export class GameView {
           hint = frame.play.phase === 'live' && !frame.play.homeRun && !frame.play.foul && (controls.run || controls.field)
             ? '👀 WATCH THE FOUL LINE' : '';
         } else if (frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
-        else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
+        else if (controls.field && this.inputs.pointer && frame.play.heldBy === null) {
+          hint = steering ? '🧤 STEERING · LIFT FOR AUTO CHASE' : '🧤 AUTO CHASE · MOVE TO STEER';
+        } else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
         else if (controls.run && runner) hint = queuedRunHint(runner.to);
         else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;
         else if (route) hint = route;
@@ -3619,7 +3631,8 @@ export class GameView {
         for (const fn of this.hintTap) fn(hint);
       }
     }
-    this.board.update(
+    // A stolen base or an out must not appear on the board before the call.
+    if (!this.stealRun?.pending) this.board.update(
       scoreboardModel(
         frame,
         this.teamNames,
@@ -3628,7 +3641,7 @@ export class GameView {
         final || this.controlMode === 'versus' ? null : controls.bat ? 'bat' : controls.pitch ? 'pitch' : null
       )
     );
-    this.inningBreak.update(frame, this.callouts.visible);
+    this.inningBreak.update(frame, this.callouts.visible || !!this.stealRun);
     this.matchup.update(
       frame.batterId,
       frame.pitcherId,

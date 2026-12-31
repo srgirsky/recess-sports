@@ -66,6 +66,9 @@ describe('★ every event the sim can emit makes a sound', () => {
     const mixed = EVENTS.filter(e => e.t === 'contact' && e.hit !== 'out' && e.play?.outs.length);
     expect(mixed.length).toBeGreaterThan(0);
     for (const e of mixed) expect(announceFor(e)?.kind).toBe('outRace');
+    const tags = EVENTS.filter(e => e.t === 'pa' && e.outAdvancing);
+    expect(tags.length).toBeGreaterThan(0);
+    for (const e of tags) expect(cuesForEvent(e)).toEqual(['pop']);
   });
 
   it('★ leaves no pitch and no contact silent', () => {

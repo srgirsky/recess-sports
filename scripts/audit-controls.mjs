@@ -151,6 +151,53 @@ try {
     if (state === 'spent') assert.match(press.label, /NEED MORE JUICE/);
   }
 
+  // Frozen at contact, so a delayed fade cannot hide a duplicate batter.
+  // Put a runner on each foul line where the fielder's name trails their feet.
+  const field = await page.evaluate(async () => {
+    const { project, unproject } = await import('/src/art/projection.ts');
+    const { MOUND, SECOND } = await import('/src/systems/geometry.ts');
+    const { getCharacter } = await import('/src/data/characters.ts');
+    const s = atPlate, view = s.liveView;
+    s.cpuBatter = getCharacter(s.playerTeam[0]);
+    s.showBatter(s.cpuBatter);
+    const atBat = s.batterSprite;
+    s.beginLivePlay('defense', {
+      type: 'grounder', landing: { x: 600, y: 375 }, hangMs: 0, rollSpeed: 180, homer: false,
+    });
+    const play = s.livePlay;
+    const runner = view.liveRunnerSprites.get(s.cpuBatter.id).container;
+    const clear = ['1B', '3B'].map((position, i) => {
+      const side = i ? -1 : 1;
+      play.active = play.fielders.findIndex(f => f.position === position);
+      play.fielders[play.active].pos = unproject({ x: 480 + side * 142, y: 284 });
+      play.runners[0].pos = unproject({ x: 480 + side * 120, y: 342 });
+      play.ball.pos = unproject({ x: 480 + side * 96, y: 323 });
+      play.ball.phase = 'rolling';
+      play.ball.heldBy = null;
+      view.render(play);
+      const tag = view.nameBubble;
+      const clearOf = b => {
+        const a = tag.getBounds();
+        return tag.visible && (a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+      };
+      if (!clearOf(runner.getBounds())) return false;
+      play.ball.phase = 'held';
+      play.ball.heldBy = play.active;
+      view.render(play);
+      view.showBaseRings();
+      return clearOf(runner.getBounds()) && view.baseRings.every(r => clearOf(r.getBounds()));
+    });
+    const bag = project(SECOND);
+    const rings = view.baseRings.map((r, i) => i === 1
+      ? r.x === bag.x && r.y === bag.y && r.height < r.width / 2
+      : r.height === r.width);
+    view.settlePlay({ outs: 1, baseIds: [] });
+    const spot = project(MOUND);
+    return { clear, rings, duplicate: atBat.active, mound: s.pitcherSprite.x === spot.x && s.pitcherSprite.y === spot.y };
+  });
+  assert.deepEqual(field, { clear: [true, true], rings: [true, true, true, true], duplicate: false, mound: true },
+    'Keep the fielder name clear, replace the batter immediately and return to the projected mound');
+
   // Reset the yard before the stationary fixture. This also drops all
   // per-kid timers without relying on the order of the last preview.
   await page.reload();

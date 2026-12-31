@@ -106,7 +106,7 @@ export function cuesForEvent(e: SimEvent): Cue[] {
   if (e.t === 'pa') {
     switch (e.result) {
       case 'hit':
-        return ['cheer'];
+        return e.outAdvancing ? ['pop'] : ['cheer'];
       case 'choice':
       case 'out':
         return ['pop'];

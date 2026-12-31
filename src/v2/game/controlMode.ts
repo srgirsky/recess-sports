@@ -79,7 +79,7 @@ export function controlHint(
     if (phase === 'pitch' && stealing) return `🚨 ${field}: ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
     if (phase === 'pitch' && eyesClosed) return `🙈 ${bat}: YAZ · EYES CLOSED · AIM ↕ & TAP`;
     if (phase === 'pitch') return `🏏 ${bat}: AIM ↕ · TAP AS BALL ARRIVES`;
-    if (phase === 'live') return `🧤 ${field}: DRAG TO STEER · TAP A BASE TO THROW`;
+    if (phase === 'live') return `🧤 ${field}: DRAG ON FIELD · TAP BASE TO THROW`;
     return '';
   }
   if (phase === 'windup' && controls.pitch) return '👆 AIM AT THE BOX · TAP TO PITCH';
@@ -90,7 +90,7 @@ export function controlHint(
   if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL · AIM ↕';
   if (phase === 'pitch' && controls.field && stealing) return `🚨 ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
   if (phase === 'pitch' && controls.bat) return '🏏 AIM ↕ · TAP AS BALL ARRIVES';
-  if (phase === 'live' && controls.field) return '🧤 DRAG TO STEER · TAP A BASE TO THROW';
+  if (phase === 'live' && controls.field) return '🧤 DRAG ON FIELD · TAP BASE TO THROW';
   if (phase === 'live' && controls.run) return '👟 TAP A BASE OR PATH TO RUN';
   return '';
 }

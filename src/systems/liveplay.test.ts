@@ -1114,6 +1114,62 @@ describe('live play: the cutoff relay (CPU defense)', () => {
     expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, description: 'HIT! SAFE AT 1ST!' });
   });
 
+  it.each([false, true])('protects an automatic double, then contests a third-base send (wild relay: %s)', wild => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [], outs: 1, defense: DEFENSE, params: main,
+    });
+    const bat = s.runners.find(r => r.isBatter)!;
+    // Miss only the final throw back to the mound. A quick recovery used
+    // to let the CPU tag the auto-runner it would concede on a clean throw.
+    const rng = () => wild && s.relay?.legs === 1 && !s.relay.delivered ? 0 : 0.5;
+    let missed = false;
+    for (let i = 0; i < 200 && !s.relay?.delivered; ++i) {
+      stepLivePlay(s, {}, 40, main, rng);
+      missed ||= s.events.some(e => e.t === 'error' && e.kind === 'wild');
+    }
+    expect(missed).toBe(wild);
+    expect(s.relay?.committed).toEqual([{ id: 'bat', to: 2 }]);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([1, 2, 'relay']);
+    stepLivePlay(s, { queueRunner: 'bat' }, 40, main, rng);
+    const { events } = runPlay(s, main, () => ({}), rng, 40);
+    expect(events).toContainEqual({ t: 'safe', runner: 'bat', base: 2 });
+    expect(events).toContainEqual({ t: 'out', runner: 'bat', base: 3 });
+    expect(finishLivePlay(s)).toMatchObject({ batterOut: true, hitBases: 2, outs: 1 });
+    expect(s.relay?.committed).toEqual([]);
+  });
+
+  it('lets both automatic runners finish when the final relay goes wild', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [{ base: 2, charId: 'lead', speed: 6 }], outs: 1, defense: DEFENSE, params: main,
+    });
+    const { events } = runPlay(s, main, () => ({}),
+      () => s.relay?.legs === 1 && !s.relay.delivered ? 0 : 0.5, 40);
+    expect(events).toContainEqual(expect.objectContaining({ t: 'error', kind: 'wild' }));
+    expect(events.some(e => e.t === 'throw')).toBe(false);
+    expect(finishLivePlay(s)).toMatchObject({ outs: 0, baseIds: [null, 'bat', 'lead'] });
+  });
+
+  it('resumes the tag chase if a runner reverses away from the conceded bag', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [], outs: 0, defense: DEFENSE, params: main,
+    });
+    const step = (inputs: LiveInputs = {}) => stepLivePlay(s, inputs, 40, main, () => 0.5);
+    for (let i = 0; i < 200 && !s.relay?.delivered; ++i) step();
+    expect(s.relay?.committed).toEqual([{ id: 'bat', to: 2 }]);
+    const carrier = s.fielders[s.ball.heldBy!];
+    const before = { ...carrier.pos };
+    step({ holdRunner: 'bat' });
+    expect(s.runners[0].to).toBe(1);
+    expect(carrier.pos).toEqual(before);
+    step();
+    expect(carrier.pos).not.toEqual(before);
+    runPlay(s, main, () => ({}));
+    expect(s.relay?.committed).toEqual([]);
+  });
+
   it('never records an out on a relay leg', () => {
     // The safety argument, asserted rather than described: arriveThrow's
     // fielder branch returns before the runner loop, so outs cannot happen

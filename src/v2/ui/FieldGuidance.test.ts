@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PlayState } from '../sim/play';
-import { ballEdge, fieldTarget, runnerButton } from './FieldGuidance';
+import { ballEdge, fieldTarget, runnerButton, steeringTarget } from './FieldGuidance';
 
 it('tracks an offscreen pitch across the top edge and clears on its return', () => {
   for (const [width, height] of [[740, 320], [880, 480], [390, 844]]) {
@@ -28,6 +28,25 @@ it('marks the first landing, then the ground intercept, then clears at pickup', 
   expect(fieldTarget(play)).toEqual(play.ball.p);
   play.heldBy = 0;
   expect(fieldTarget(play)).toBeNull();
+});
+
+it('shows the current drag, then drops a stale marker as the chase takes over', () => {
+  const pointer = { x: 0, z: 50 };
+  const play = {
+    heldBy: null, landedAtSec: null, trace: { apexFt: 18, landing: pointer, settle: { x: 0, z: 100 } },
+    chase: { point: { x: 0, z: 78 } }, ball: { p: { x: 0, z: 10 } },
+    drag: { ...pointer, onMarker: true },
+  } as PlayState;
+  expect(steeringTarget(play, pointer)).toEqual(pointer);
+  play.landedAtSec = 1;
+  expect(steeringTarget(play, pointer)).toBeNull();
+  const moved = { x: 6, z: 50 };
+  expect(steeringTarget(play, moved)).toEqual(moved);
+  play.drag!.onMarker = false;
+  expect(steeringTarget(play, pointer)).toEqual(pointer);
+  expect(steeringTarget(play, undefined)).toBeNull();
+  play.heldBy = 1;
+  expect(steeringTarget(play, pointer)).toBeNull();
 });
 
 it('has a target for a remote frame without a chase election, never for a foul or a throw', () => {

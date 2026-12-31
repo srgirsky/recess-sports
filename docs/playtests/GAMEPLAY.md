@@ -81,6 +81,11 @@ including behavior seen only with a clock driver or a simulated device.
 | 70 | Classic | Catch a fly, pick up a grounder and receive a throw. Check four rings with the suggested bag highlighted immediately, no rings in flight and timing text clear of the infield. Hold second and release in green. |
 | 71 | Classic | Tap Power at the instant a pitch starts and again a frame later in a separate run. Check one charge and no swing or aim change. Check insufficient juice, disabled and hidden controls too. |
 | 72 | 3D | Watch a catchable fly with the bases empty and with a runner at second. Check the wait hint and orange Risk button. Let the ball drop. If a cutoff wins, both runners should hold even after a long chase. Tap to override. |
+| 73 | Classic | Compare a clean relay with a missed cutoff on the same gap hit. Both runners finish their automatic advances safely. A turn back or a new try for third reopens the play. |
+| 74 | Both | Get tagged stretching a hit. Check the hit, out and empty bag together. Contrast a force on a teammate or a caught fly after a provisional touch. Neither earns a hit. |
+| 75 | Classic | Check the pitcher’s feet on the mound after a play and on a homer. Watch the batting pose clear on contact and the fielder label stay clear of runners and targets. |
+| 76 | 3D | Drag with a finger or mouse. The blue target follows the pointer and the arrow starts at the selected fielder. Check a handoff, a moving intercept and release to auto-chase. |
+| 77 | 3D | Replay a close steal with and without an early throw. Check the button, Ready confirmation, tag or arrival before the call, one outcome and a clear pitch target afterward. |
 
 ## Fresh-player pass
 

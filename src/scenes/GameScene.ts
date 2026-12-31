@@ -3312,7 +3312,7 @@ export class GameScene extends Phaser.Scene {
     if (applied.movements.length > 0) {
       this.setView('wide'); // runners moving — show the bases
       runDelay = this.animateBaserunning(applied.movements, prevBatter);
-      this.fadeOutBatter();
+      this.removeBatter();
     }
 
     if (applied.runsScored > 0) {
@@ -3709,7 +3709,7 @@ export class GameScene extends Phaser.Scene {
 
     // Sprite setup is the view's job: it wraps the settled runner tokens, adds
     // the batter's fresh token, and raises the ball/marker/rings/GO chrome.
-    this.fadeOutBatter();
+    this.removeBatter();
     const batterToken = this.makeRunner(batterChar);
     const firstPlay = mode === 'defense' ? this.firstFieldPlay : this.firstRunPlay;
     if (mode === 'defense') this.firstFieldPlay = false;
@@ -5104,7 +5104,7 @@ export class GameScene extends Phaser.Scene {
     if (m.movements.length > 0 && prevBatter) {
       this.setView('wide');
       this.animateBaserunning(m.movements, prevBatter);
-      this.fadeOutBatter();
+      this.removeBatter();
     }
     this.netApplyHud(m.hud);
     this.flashAnnounce(
@@ -5245,7 +5245,7 @@ export class GameScene extends Phaser.Scene {
     this.pendingQueue = undefined;
     this.charging = false;
     const guestActs = !this.remoteActs();
-    this.fadeOutBatter();
+    this.removeBatter();
     const batterToken = this.makeRunner(getCharacter(m.batter.charId));
     const firstPlay = m.mode === 'defense' ? this.firstFieldPlay : this.firstRunPlay;
     if (m.mode === 'defense') this.firstFieldPlay = false;
@@ -5444,7 +5444,7 @@ export class GameScene extends Phaser.Scene {
     if (applied.movements.length > 0) {
       this.setView('wide'); // runners moving — show the bases
       runDelay = this.animateBaserunning(applied.movements, prevBatter);
-      this.fadeOutBatter();
+      this.removeBatter();
     }
 
     if (applied.runsScored > 0) audio.cheer();
@@ -5538,6 +5538,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // --- Little visual helpers ----------------------------------------------
+  /** Replace the stance immediately when the same kid appears as a runner. */
   private removeBatter(): void {
     this.walkInCycle?.stop(false);
     this.walkInCycle = undefined;
@@ -5613,18 +5614,6 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private fadeOutBatter(): void {
-    this.walkInCycle?.stop(false);
-    this.walkInCycle = undefined;
-    this.batterIdle?.stop();
-    this.batterSwingSeq?.cancel(false); // let the fade own the sprite
-    this.batterSwingSeq = undefined;
-    if (!this.batterSprite) return;
-    const s = this.batterSprite;
-    this.batterSprite = undefined;
-    this.tweens.add({ targets: s, alpha: 0, y: s.y - 8, duration: 300, delay: 90, onComplete: () => s.destroy() });
-  }
-
   /**
    * The swing, both views: a real frame sequence (load stance → swingMid at
    * the contact moment → swingFollow held, then back to the stance) with a
@@ -5671,12 +5660,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private flashAnnounce(text: string, color: number, hold = FLOW.BANNER_HOLD_MS): void {
-    this.announce.setText(text);
+    // Reserve the row above for the swing grade. Fit the entire call to
+    // the banner even for a second line of runs or a long player name.
+    this.announce.setLineSpacing(-10).setText(text);
+    const { W, H } = HUD.ANNOUNCER;
+    const scale = Math.min(1, (W - 24) / this.announce.width, H / this.announce.height);
     this.announce.setColor('#' + color.toString(16).padStart(6, '0'));
-    this.announce.setScale(0.6);
+    this.announce.setScale(scale * 0.6);
     this.announce.setAlpha(1);
     this.announceBg.setAlpha(0.55);
-    this.tweens.add({ targets: this.announce, scale: 1, duration: 180, ease: 'Back.out' });
+    this.tweens.add({ targets: this.announce, scale, duration: 180, ease: 'Back.out' });
     this.tweens.add({ targets: [this.announce, this.announceBg], alpha: 0, delay: hold, duration: 250 });
   }
 

@@ -26,7 +26,6 @@ import {
 import type { VenueDef } from '../../data/venues';
 import {
   HOME,
-  MOUND,
   basePos,
   dist,
   DEFAULT_GEOMETRY,
@@ -42,6 +41,7 @@ import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/
 import { screenShake, burst, floatingText } from '../../ui/effects';
 import { pathPrompt } from './classicCues';
 import { row } from '../../ui/layout';
+import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
 import { getCharacter } from '../../data/characters';
 import * as audio from '../../systems/audio';
@@ -101,6 +101,7 @@ export class LivePlayView {
   private nameBubble?: Phaser.GameObjects.Container;
   private nameBubbleBg?: Phaser.GameObjects.Graphics;
   private nameBubbleText?: Phaser.GameObjects.Text;
+  private nameAnchor: Vec = { x: 0, y: 0 };
   private nameBubbleFor = -1; // fielder index the bubble currently names
   private activeGlow?: Phaser.GameObjects.Ellipse;
   /** Gold chevron bobbing over the controlled fielder (bob tween on the child). */
@@ -109,7 +110,7 @@ export class LivePlayView {
   private steerCapsule?: Phaser.GameObjects.Graphics;
   /** Landing-preview ring, visible while a hit hangs in the air. */
   private landingRing?: Phaser.GameObjects.Arc;
-  private baseRings: Phaser.GameObjects.Arc[] = [];
+  private baseRings: Array<Phaser.GameObjects.Arc | Phaser.GameObjects.Ellipse> = [];
   private chargeMeter?: Phaser.GameObjects.Graphics;
   private runPaths?: Phaser.GameObjects.Graphics;
   private pathCue?: ReturnType<typeof pill>;
@@ -629,13 +630,7 @@ export class LivePlayView {
       const chaserSpr = s.active === 0 ? this.deps.pitcherSprite() : this.fielderSpriteAt(s.active)?.img;
       const headY = cq.y - (chaserSpr?.displayHeight ?? 60) - 14;
       this.chevron?.setPosition(cq.x, headY);
-      // The name bubble LERPS after the kid — the lag is the Backyard charm.
-      if (this.nameBubble) {
-        this.setBubbleName(s);
-        const M = FX.LIVE_MARKER;
-        this.nameBubble.x += (cq.x - this.nameBubble.x) * M.NAME.LAG;
-        this.nameBubble.y += (cq.y + M.NAME.DY - this.nameBubble.y) * M.NAME.LAG;
-      }
+      this.placeFielderName(s, cq, headY);
     }
 
     // The Backyard steering capsule: your fielder → where the ball will be
@@ -728,12 +723,20 @@ export class LivePlayView {
     spr.container.setPosition(x, y);
   }
 
+  /** Second sits behind the pitcher's head in this projection. Flatten its
+   * glow and release pulse only. Input still uses the logical bag locations. */
+  private baseRing(base: number, radius: number) {
+    const p = project(basePos(base));
+    return base === 2
+      ? this.scene.add.ellipse(p.x, p.y, 2 * radius, 0.85 * radius)
+      : this.scene.add.circle(p.x, p.y, radius);
+  }
+
   /** Four fat glowing rings — throw targets while you hold the ball. */
   showBaseRings(): void {
     if (this.baseRings.length > 0) return;
     ([1, 2, 3, 4] as const).forEach((base) => {
-      const p = project(basePos(base));
-      const ring = this.scene.add.circle(p.x, p.y, 30).setStrokeStyle(5, COLORS.gold, 0.9).setDepth(24);
+      const ring = this.baseRing(base, 30).setStrokeStyle(5, COLORS.gold, 0.9).setDepth(24);
       this.scene.tweens.add({ targets: ring, scale: 1.25, alpha: 0.5, duration: 430, yoyo: true, repeat: -1 });
       this.baseRings.push(ring);
     });
@@ -753,8 +756,7 @@ export class LivePlayView {
   /** A quick tap can start and release between paints. Echo the original
    *  target even if the fielder sends it to another bag a tick later. */
   markThrowAim(base: 1 | 2 | 3 | 4): void {
-    const p = project(basePos(base));
-    const pulse = this.scene.add.circle(p.x, p.y, 19).setStrokeStyle(6, 0x8aff91).setDepth(45);
+    const pulse = this.baseRing(base, 19).setStrokeStyle(6, 0x8aff91).setDepth(45);
     this.scene.tweens.add({
       targets: pulse, scale: 1.9, alpha: 0, duration: 420, ease: 'Quad.in',
       onComplete: () => pulse.destroy(),
@@ -790,11 +792,47 @@ export class LivePlayView {
     }
   }
 
-  /**
-   * The play settled: chrome down, fielders trot home, and the runner-token
-   * map is rebuilt from where the sim left everyone. Returns the next
-   * base→token map for the scene's `runners`.
-   */
+  /** Follow the kid, but keep the name out of the runner's path. Lag the
+   * anchor alone so a detour around a runner won't send the label drifting. */
+  private placeFielderName(s: LivePlayState, feet: Vec, headY: number): void {
+    const bubble = this.nameBubble;
+    if (!bubble || !this.nameBubbleText) return;
+    const { DY, LAG } = FX.LIVE_MARKER.NAME;
+    const anchor = this.nameAnchor;
+    // Snap to a newly elected chaser instead of naming the previous kid.
+    const lag = s.active === this.nameBubbleFor ? LAG : 1;
+    anchor.x += (feet.x - anchor.x) * lag;
+    anchor.y += (feet.y + DY - anchor.y) * lag;
+    this.setBubbleName(s);
+    const w = this.nameBubbleText.width + 18;
+    const obstacles: Box[] = [];
+    for (const { container } of this.liveRunnerSprites.values()) {
+      if (!container.active || !container.visible) continue;
+      const r = container.getBounds();
+      obstacles.push({ x: r.centerX, y: r.centerY, w: r.width + 8, h: r.height + 8 });
+    }
+    if (this.liveBall) {
+      const { x, y, displayWidth } = this.liveBall;
+      obstacles.push({ x, y, w: displayWidth + 8, h: displayWidth + 8 });
+    }
+    // Reserve the whole pulsing ring even on the first held frame, before
+    // the local coach has created the targets.
+    if (s.ball.phase === 'held') {
+      for (const base of [1, 2, 3, 4]) {
+        obstacles.push({ ...project(basePos(base)), w: 86, h: 86 });
+      }
+    }
+    // Prefer the foul side when a runner is arriving at first or third.
+    const side = (feet.x < GAME_WIDTH / 2 ? -1 : 1) * (w / 2 + 40);
+    const spot = [anchor, { x: feet.x + side, y: feet.y + DY },
+      { x: feet.x + side, y: feet.y + 2 * DY }, { x: feet.x - side, y: feet.y + DY },
+      { x: feet.x, y: headY - 24 }]
+      .find(({ x, y }) => x > w / 2 && x < GAME_WIDTH - w / 2 && y > 60 && y < HUD.STRIP.TOP - 78 &&
+        !obstacles.some(other => overlaps({ x, y, w, h: 24 }, other)));
+    bubble.setVisible(!!spot);
+    if (spot) bubble.setPosition(spot.x, spot.y);
+  }
+
   /** Re-label the bubble when steering hops to a different fielder. */
   private setBubbleName(s: LivePlayState): void {
     if (s.active === this.nameBubbleFor || !this.nameBubbleText || !this.nameBubbleBg) return;
@@ -804,10 +842,15 @@ export class LivePlayView {
     const w = this.nameBubbleText.width + 18;
     const g = this.nameBubbleBg;
     g.clear();
-    g.fillStyle(0x2e5aa8, 0.5);
+    g.fillStyle(0x203b6b, 0.94);
     g.fillRoundedRect(-w / 2, -12, w, 24, 12);
   }
 
+  /**
+   * The play settled: chrome down, fielders trot home, and the runner-token
+   * map is rebuilt from where the sim left everyone. Returns the next
+   * base→token map for the scene's `runners`.
+   */
   settlePlay(outcome: { baseIds: Array<string | null>; outs: number; runs?: number }): Map<number, Phaser.GameObjects.Container> {
     this.liveCalls.length = 0;
     // Chrome down.
@@ -881,7 +924,7 @@ export class LivePlayView {
       if (i === 0) {
         const pitcher = this.deps.pitcherSprite();
         if (pitcher) {
-          pitcher.setPosition(MOUND.x, MOUND.y);
+          pitcher.setPosition(home.x, home.y);
           idleBob(this.scene, pitcher, { amp: 4, dur: 1100 });
         }
         return;

@@ -515,10 +515,14 @@ describe('★ the pin — today, in bands a retune has to come and move', () => 
     // scope. See `sim.retuneTargets.whyBABIPDIDNOTREACHITSTARGET`.
     // The old measure included fielder's choices. Preserve its exact band
     // to detect changes in the defense, then pin the narrower scoring rule.
-    const survival = r.babip + slice.fieldersChoices / (slice.battedFair - slice.byHit.HR);
+    const balls = slice.battedFair - slice.byHit.HR;
+    const hitsKept = r.babip - slice.outsAdvancing / balls;
+    const survival = hitsKept + slice.fieldersChoices / balls;
     near(survival, 0.624, 0.08, 'batter survival on balls in play');
     expect(survival).toBeGreaterThan(0.5);
     expect(slice.fieldersChoices).toBeGreaterThan(0);
-    near(r.babip, 0.475, 0.04, 'BABIP excluding fielder’s choices');
+    near(hitsKept, 0.475, 0.04, 'hits with batter still safe, excluding choices');
+    expect(slice.outsAdvancing).toBeGreaterThan(0);
+    near(r.babip, 0.549, 0.04, 'BABIP including hits followed by a tag');
   });
 });

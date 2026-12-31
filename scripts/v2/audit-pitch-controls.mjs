@@ -182,6 +182,24 @@ try {
   const targets = await positions();
   assert.equal(targets.length, 4);
   assert.ok(await page.locator('.field-player:visible').innerText(), 'Identify the fielder under control');
+  // A registered pointer alone is invisible. The ring must follow a drag
+  // immediately, including before the fielder's own reaction time elapses.
+  await page.mouse.move(440, 245);
+  await page.mouse.down();
+  for (const [x, y] of [[538, 201], [325, 206]]) {
+    await page.mouse.move(x, y);
+    const destination = await page.locator('.field-steer').boundingBox();
+    assert.ok(destination && Math.abs(destination.x + destination.width / 2 - x) < 1 &&
+      Math.abs(destination.y + destination.height / 2 - y) < 1, 'Show the steer destination beneath the pointer');
+  }
+  assert.ok(await page.locator('.field-steer-path').isVisible(), 'Connect the active kid to the drag target');
+  await page.evaluate(() => __spike.devPaint(1));
+  assert.match(await page.locator('.control-hint').innerText(), /LIFT FOR AUTO CHASE/);
+  assert.ok(await page.locator('.field-landing').isVisible(), 'Keep the ball marker during steering');
+  await page.mouse.up();
+  assert.ok(await page.locator('.field-steer').isHidden(), 'Release must restore automatic pursuit');
+  await page.evaluate(() => __spike.devPaint(1));
+  assert.match(await page.locator('.control-hint').innerText(), /DRAG ON FIELD/);
   const camera = () => page.evaluate(() => __spike.camera.matrixWorld.toArray());
   const before = await camera();
   for (const [i, target] of targets.entries()) {
@@ -198,6 +216,38 @@ try {
   await page.mouse.click(dive.x + dive.width / 2, dive.y + dive.height / 2);
   assert.ok(await page.evaluate(() => __spike.inputs.dive), 'The dedicated dive button should work');
   console.log('3D fielding, landing marker, fixed throw controls and Dive passed.');
+  // Identical pitch, opposing steal results. Before the fix the call and
+  // reaction fired at pitch close, with Guri barely a third of the way.
+  await page.goto(server.resolvedUrls.local[0] + 'v2/?play=1&seed=steal-21&proxy=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__spike?.frame, null, { polling: 100, timeout: 60000 });
+  for (const tap of [false, true]) {
+    await page.evaluate(async tap => {
+      const g = window.__spike;
+      if (tap) await g.newGame('steal-21');
+      window.steals = [];
+      if (!tap) g.onSimEvent(e => { if (e.t === 'steal') window.steals.push(e.safe); });
+      for (let i = 0; i < 70000; i++) {
+        const f = g.devStepFixedClock(1);
+        if (f?.phase === 'pitch' && f.half === 'bottom' && f.steal && g.pitchElapsed >= 0.4) {
+          g.devPaint(1);
+          return;
+        }
+      }
+      throw Error('Missing steal attempt');
+    }, tap);
+    const target = await page.locator('.throw-chip').boundingBox();
+    assert.ok(target && target.width >= 44 && target.height >= 44);
+    if (tap) await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+    const calls = await page.evaluate(() => {
+      const g = window.__spike;
+      g.devStepFixedClock(90);
+      const early = window.steals.length;
+      g.devStepFixedClock(300);
+      return { early, results: window.steals };
+    });
+    assert.deepEqual(calls, { early: 0, results: [!tap] }, 'Call the steal only at the tag or bag');
+  }
+  console.log('3D steal, throw-down and call timing passed.');
   assert.deepEqual(errors, []);
   console.log(count + ' 3D pitch selections passed, including pause, delivery and timeout checks.');
 } finally {
