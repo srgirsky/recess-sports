@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveFrame } from '../sim/game';
 import type { PlayState } from '../sim/play';
-import { fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
+import { wrongBaseHint, stealHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
 
 describe('only suggest a possible next action', () => {
   const last = { inning: 2, half: 'top' as const, homeScore: 2, awayScore: 1, outs: 3 };
@@ -50,6 +50,14 @@ describe('only suggest a possible next action', () => {
     expect(flyRunHint({ ...play, outsBefore: 2 })).toBe('');
     expect(flyRunHint({ ...play, landedAtSec: 1 })).toBe('');
     expect(flyRunHint({ ...play, flyCaught: true })).toBe('');
+  });
+
+  it('names actual throws, and explains the steal before the pitch', () => {
+    expect(wrongBaseHint('Roya', 4)).toContain('ROYA THREW HOME');
+    expect(wrongBaseHint('Roya', 1)).toContain('ROYA THREW TO 1ST');
+    expect(stealHint([true, false, false])).toMatch(/2ND.*HIT/);
+    expect(stealHint([true, true, false])).toMatch(/3RD.*HIT/);
+    expect(stealHint([true, true, true])).toBe('');
   });
 
   it('distinguishes the requested destination from the bag that cancels it', () => {

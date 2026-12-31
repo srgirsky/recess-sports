@@ -55,11 +55,13 @@ import {
   SPECIAL_PITCHES,
   flyToPlate,
   isSpecialPitch,
+  pitchDef,
   releaseAtSpot,
   releaseFrom,
   type PitchKind,
 } from './pitch';
 import { MOUND_DIST } from './field';
+import { effectivePitching } from './stamina';
 import { resolveSwing } from './contact';
 import type { LaunchSpec } from './launch';
 import type { Rng } from './rng';
@@ -549,6 +551,34 @@ export function cpuSwingAtSec(inFlight: PitchInFlight, spec: PitchSpec, rng: Rng
  */
 export function pitchAndSwing(spec: PitchSpec, rng: Rng): PitchResult {
   return resolvePitch(throwPitch(spec, rng), spec, rng);
+}
+
+/** Sideways break relative to the tap, separate from the arm's scatter.
+ * Fly one clean centre pitch per release plan. The aim solve accounts for
+ * height. Lateral break changes little across the box (mound.test.ts), so
+ * sliding that offset with the pointer avoids a fresh solve on every move.
+ * No RNG or upcoming pitch is available here. Arms that compensate already
+ * aim through the break, including both outcomes of Musa's wobbler. */
+const breakByRelease = new WeakMap<ReturnType<typeof releaseAtSpot>, number>();
+export function pitchPreview(pitcher: Character, kind: PitchKind, stories: boolean, stamina: number | null) {
+  const stat = pitcher.stats.pitching;
+  const pitching = stamina === null ? stat : effectivePitching(stat, { stamina });
+  const arm = pitching === stat ? pitcher : { ...pitcher, stats: { ...pitcher.stats, pitching } };
+  if (stories) kind = pitchOnMenu(arm, kind);
+  const spread = releaseScatterFt(arm, kind, stories);
+  const delivery = stories ? deliveryFor(arm, kind) : undefined;
+  if (!(delivery?.def ?? pitchDef(kind)).axis.y || (stories && aimsThroughBreak(arm, kind, false))) {
+    return { dx: 0, spread };
+  }
+  const [low, high] = zoneBandFt();
+  const plan = releaseAtSpot({ kind, pitchingStat: pitching, delivery,
+    aimLateralFt: 0, aimHeightFt: (low + high) / 2 });
+  let dx = breakByRelease.get(plan);
+  if (dx === undefined) {
+    dx = flyToPlate(releaseFrom(plan)).state.p.x;
+    breakByRelease.set(plan, dx);
+  }
+  return { dx, spread };
 }
 
 /** A one-sigma release error at plate distance. The aim preview never

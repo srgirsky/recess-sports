@@ -14,6 +14,21 @@ export function pointAtPitch(guide: Group, crossing: { x: number; y: number }, h
   return wide;
 }
 
+/** A contrasting bullseye shows where to tap for a centre finish. It
+ * sits on the same plane as the aim square, with no snap or input target. */
+export function pitchBreakTarget(): Group {
+  const target = new Group();
+  for (const [inner, outer, color] of [[0, .4, 0x14202e], [0, .34, 0x28aeff], [.13, .21, 0xffffff]]) {
+    const ring = new Mesh(new RingGeometry(inner, outer, 32),
+      new MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false,
+        side: DoubleSide, toneMapped: false }));
+    ring.renderOrder = 42 + target.children.length;
+    target.add(ring);
+  }
+  target.visible = false;
+  return target;
+}
+
 /** Two release standard deviations. Pitch movement and the independent
  * misses in both axes can still take the ball outside. The old one-sigma
  * hairline almost disappeared inside the aim square. */

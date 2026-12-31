@@ -4053,3 +4053,17 @@ pitch. Classic shows the steal and pitch calls together. An out posts at
 the tag. In 3D, the first frame after a cut uses the new camera to size
 the ball. The scorecard makes more room for awards on short screens.
 An inside-the-park home run has its own call and counts in the same total.
+
+### Seeing the pitch before choosing it
+
+In the eighth blind game, the 3D pitcher aimed at the center and saw
+a centered pink ring even when the pitch would bend outside. The square
+now marks aim, the ring follows the expected break and a blue target
+shows where to tap for a centered finish. Classic already compensates
+for break. Its draft now acknowledges a tap during the computer’s turn,
+and fielders resume chasing when a drag stops away from the ball.
+
+A player missed the moving basepaths in 3D. The same orders are now
+available on the fixed diamond. The games explain Rafi’s bunts, Yaz’s
+closed eyes and what happens to a steal on contact. When Roya mixes up
+a throw in 3D the call names the base she actually threw to.

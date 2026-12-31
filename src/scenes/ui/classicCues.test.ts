@@ -30,18 +30,31 @@ describe('Classic action prompts', () => {
       expect(wait[0][1]).toMatch(/four balls.*first/);
       expect(wait.slice(1).map(([title]) => title).join(' ')).not.toMatch(/Swing|Power|Bunt/i);
       expect(classicTips('bat', features, team, regular)[0][0]).toMatch(/Swing/);
-      expect(batPrompt(true, features.battingCursor, true)).toMatch(/4 BALLS.*1ST/);
+      expect(batPrompt(winnie, features.battingCursor, true)).toMatch(/4 BALLS.*1ST/);
     }
-    expect(batPrompt(false, false, true)).toContain('LET IT GO');
-    expect(batPrompt(false, true, false)).toContain('AIM');
-    expect(batPrompt(false, false, false)).not.toContain('AIM');
+    expect(batPrompt(regular, false, true)).toContain('LET IT GO');
+    expect(batPrompt(regular, true, false)).toContain('AIM');
+    expect(batPrompt(regular, false, false)).not.toContain('AIM');
+  });
+
+  it('explains Rafi’s bunt-only turn and only names available options', () => {
+    const rafi = getCharacter('sprout');
+    for (const features of [main, kid]) {
+      expect(batPrompt(rafi, features.battingCursor, false)).toContain('RAFI ONLY BUNTS');
+      expect(batPrompt(rafi, features.battingCursor, true)).toContain('LET IT GO');
+      const tips = classicTips('bat', features, [rafi], rafi);
+      expect(tips[0][0]).toContain('Rafi only bunts');
+      expect(tips[0][1].includes('Crazy Bunt')).toBe(!!features.swingChoice);
+      expect(tips.flat().join(' ')).not.toMatch(/Big swing|Normal|Safe/);
+    }
+    expect(classicTips('bat', main, [], regular).flat().join(' ')).toMatch(/Steal.*fair ball.*running takes over/);
   });
 
   it('warns Yaz before her ball disappears and prioritizes letting wild pitches go', () => {
     const yaz = getCharacter('mimi_mash');
     for (const features of [main, kid]) {
-      expect(batPrompt(false, features.battingCursor, false, true)).toContain('YAZ CLOSES HER EYES');
-      expect(batPrompt(false, features.battingCursor, true, true)).toContain('LET IT GO');
+      expect(batPrompt(yaz, features.battingCursor, false)).toContain('YAZ CLOSES HER EYES');
+      expect(batPrompt(yaz, features.battingCursor, true)).toContain('LET IT GO');
       const tips = classicTips('bat', features, [yaz], yaz);
       expect(tips[0][1]).toContain('disappear halfway');
       expect(tips[0][1].includes('Aim')).toBe(!!features.battingCursor);
@@ -65,12 +78,15 @@ describe('Classic action prompts', () => {
   });
 
   it('distinguishes automatic fielding from active steering and explains folded tactics', () => {
-    expect(chasePrompt('Toby Okonkwo', false, 'auto')).toMatch(/TOBY RUNS.*DRAG TO HELP/);
-    expect(chasePrompt('Toby Okonkwo', false, 'magnet')).toContain('HELP TOBY RUN FASTER');
+    expect(chasePrompt('Toby Okonkwo', false, 'auto', false)).toMatch(/TOBY RUNS.*DRAG TO BALL/);
+    expect(chasePrompt('Toby Okonkwo', false, 'magnet', true)).toContain('DRAG TOBY TO THE WHITE RING');
+    expect(chasePrompt('Toby Okonkwo', false, 'magnet', false)).toContain('DRAG TOBY TO THE BALL');
     for (const assist of ['magnet', 'auto'] as const) {
-      expect(chasePrompt('Toby Okonkwo', true, assist)).toContain('STEERING TOBY');
+      expect(chasePrompt('Toby Okonkwo', true, assist, true)).toMatch(/STEER TOBY TO RING.*LIFT FOR AUTO CHASE/);
+      expect(chasePrompt('Toby Okonkwo', true, assist, false)).toMatch(/STEER TOBY TO BALL.*LIFT FOR AUTO CHASE/);
     }
     const tips = classicTips('pitch', main, []).flat().join(' ');
+    expect(tips).toMatch(/green base.*auto throw.*safe/);
     expect(tips).toContain('More, then Walk');
     expect(tips).toContain('More, then Move Fielders');
     expect(tips).toMatch(/Tired pitchers.*Switch/);

@@ -121,11 +121,11 @@ import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
-import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
-import { extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
+import { FieldGuidance, runnerButton, type Bag } from '../ui/FieldGuidance';
+import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
-import { releaseScatterFt } from '../sim/atbat';
-import { pitchMarker, pitchSpreadGuide, pointAtPitch } from '../render/plateGuide';
+import { pitchPreview } from '../sim/atbat';
+import { pitchBreakTarget, pitchMarker, pitchSpreadGuide, pointAtPitch } from '../render/plateGuide';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
@@ -503,6 +503,7 @@ export class GameView {
   private readonly heightGuide = new Group();
   private widePitch = false;
   private readonly spreadGuide = pitchSpreadGuide();
+  private readonly breakTarget = pitchBreakTarget();
   private autoPitch = false;
   private spotMarker: Mesh | null = null;
   private readonly crossingTrail = new Group();
@@ -516,6 +517,7 @@ export class GameView {
   private lockedPitch: SpecialPitchKind | null = null;
   private readonly ndc = new Vector2();
   private fieldGuidance?: FieldGuidance;
+  private wrongBaseCall = '';
   private earlyThrow?: Bag;
   private contactTrace?: Pick<PlayState['trace'], 'landing' | 'settle' | 'apexFt' | 'samples'>;
   private press: { id: number; at: Vec2 | null; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
@@ -944,8 +946,12 @@ export class GameView {
 
   private fieldAction(choice: Bag | 'dive'): void {
     const play = this.frame?.play;
-    if (this.paused || this.replay || this.liveControl !== 'field' || !play || play.throw
-      || !showRunningTargets(play) || play.trace.leftPark) return;
+    if (this.paused || this.replay || !play || !showRunningTargets(play) || play.trace.leftPark) return;
+    if (this.liveControl === 'run') {
+      if (choice !== 'dive' && runnerButton(play, choice)) this.tapBaseAsRunner(basePos(choice));
+      return;
+    }
+    if (this.liveControl !== 'field' || play.throw) return;
     if (choice === 'dive') {
       if (play.heldBy !== null) return;
       this.inputs.dive = true;
@@ -1001,6 +1007,7 @@ export class GameView {
       const kind = KINDS[Number(e.key) - 1];
       if (kind && !this.baseCards.get(kind)?.hidden) {
         this.lockedPitch = null;
+        this.crossingSec = 0;
         this.pitchKind = kind;
       }
       const special = SPECIAL_KINDS.find((k) => specialKey(k) === Number(e.key));
@@ -1014,17 +1021,12 @@ export class GameView {
     if (e.key.toUpperCase() === 'P') this.throwOver();
   };
 
-  /** Can the lead runner go? A runner on with the bag ahead open — the sim's traffic rule, read off the frame. */
-  private stealPossible(f: LiveFrame): boolean {
-    return (f.bases[1] && !f.bases[2]) || (f.bases[0] && !f.bases[1]);
-  }
-
   /** Order the lead runner to go on the next pitch, or call it off. Read by the sim on the windup. */
   private toggleSteal(): void {
     const f = this.frame;
     if (!f || !controlsAt(this.controlMode, f.half).bat) return;
     if (f.phase !== 'windup' && f.phase !== 'between') return;
-    if (!this.stealPossible(f)) return;
+    if (!stealTarget(f.bases)) return;
     this.inputs.steal = this.inputs.steal ? undefined : true;
     this.tapped('steal');
   }
@@ -1237,6 +1239,7 @@ export class GameView {
       return;
     }
     this.lockedPitch = null;
+    this.crossingSec = 0;
     this.pitchKind = kind;
   }
 
@@ -1618,11 +1621,12 @@ export class GameView {
       new BoxGeometry(0.22, 0.22, 0.02),
       new MeshBasicMaterial({ color: 0xff2879, ...overlay, toneMapped: false })
     );
-    this.spotMarker.renderOrder = 41;
+    this.spotMarker.renderOrder = 45;
     this.spot = { x: 0, y: (lo + hi) / 2 };
     this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
     this.scene.add(this.spotMarker);
-    this.scene.add(this.spreadGuide);
+    this.breakTarget.position.set(HOME.x, (lo + hi) / 2, HOME.z);
+    this.scene.add(this.spreadGuide, this.breakTarget);
 
     // The pink square remains the intent. The white circle and the dots
     // leading to it are the actual crossing, revealed only after the call.
@@ -1730,11 +1734,15 @@ export class GameView {
     if (this.spotMarker) {
       this.spotMarker.visible = this.onTheMound || (review && !this.humanBats);
       this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
-      this.spreadGuide.visible = this.onTheMound && !this.deliveryStarted && !this.screenCue && !this.pickoffRun;
+      this.spreadGuide.visible = this.onTheMound && !this.deliveryStarted && !this.screenCue && !this.pickoffRun && !review;
+      this.breakTarget.visible = false;
       if (this.spreadGuide.visible) {
         const arm = this.character(this.frame!.pitcherId);
-        this.spreadGuide.position.copy(this.spotMarker.position);
-        this.spreadGuide.scale.setScalar(releaseScatterFt(arm, this.pitchKind, this.storiesOn));
+        const { dx, spread } = pitchPreview(arm, this.pitchKind, this.storiesOn, this.frame!.stamina);
+        this.spreadGuide.position.set(this.spot.x + dx, this.spot.y, HOME.z);
+        this.spreadGuide.scale.setScalar(spread);
+        this.breakTarget.visible = dx !== 0;
+        this.breakTarget.position.x = -dx;
       }
     }
     // Base targets: while the person fields a live ball (any bag is a throw)
@@ -1912,6 +1920,7 @@ export class GameView {
     this.diveClips.clear();
     this.inputs = {};
     this.earlyThrow = undefined;
+    this.wrongBaseCall = '';
     this.contactTrace = undefined;
     this.press = null;
     this.stealRun = null;
@@ -1971,6 +1980,7 @@ export class GameView {
     }
     this.matchupTally.onEvent(e);
     const fielder = e.t === 'story' && e.beat === 'wrongBase' ? this.character(e.kidId).name.split(' ')[0] : undefined;
+    if (fielder && e.t === 'story' && e.toBase) this.wrongBaseCall = wrongBaseHint(fielder, e.toBase);
     if (e.t === 'pitch') {
       // Contact can be called much later, when the live play is over.
       this.swingWindowMult = this.inputs.swing?.bunt ? BAT.BUNT_WINDOW_MULT
@@ -2319,6 +2329,7 @@ export class GameView {
       // Even when a whole play is stepped without a paint, the previous
       // hit's lens effect must never carry into the next delivery.
       this.impactPunch = 0;
+      this.wrongBaseCall = '';
       this.contactTrace = undefined;
       clearGroundPoses(this.refs, this.draftProtected);
       this.tape = [];
@@ -3388,6 +3399,7 @@ export class GameView {
       const card = pitchCard(kind, i + 1);
       bind(card, () => {
         this.lockedPitch = null;
+        this.crossingSec = 0;
         this.pitchKind = kind;
       });
       this.baseCards.set(kind, card);
@@ -3527,6 +3539,10 @@ export class GameView {
         hint = '🏁 GAME OVER';
       } else if (this.pickoffRun || (frame.phase === 'windup' && this.stealRun)) {
         hint = '';
+      } else if (frame.phase === 'between' && this.wrongBaseCall) {
+        hint = this.wrongBaseCall;
+      } else if (controls.bat && this.inputs.steal && (frame.phase === 'windup' || frame.phase === 'between')) {
+        hint = stealHint(frame.bases);
       } else if (frame.phase === 'between' && controls.pitch && this.crossingTrail.visible) {
         hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
       } else if (this.autoPitch && controls.pitch && this.controlMode !== 'versus' &&
@@ -3535,9 +3551,11 @@ export class GameView {
       } else if (this.onTheMound && !this.deliveryStarted) {
         const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
         if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
-        else if (this.controlMode !== 'versus') {
+        else if (this.breakTarget.visible && this.controlMode !== 'versus') {
+          hint = this.breakTarget.position.x > 0 ? 'BENDS LEFT · TAP BLUE →' : 'BENDS RIGHT · ← TAP BLUE';
+        } else if (this.controlMode !== 'versus') {
           hint = this.spreadGuide.scale.x >= zoneHalfWidthFt() * 0.75
-            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK SHOWS DRIFT';
+            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK = SPREAD';
         }
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
@@ -3564,7 +3582,7 @@ export class GameView {
         } else if (this.inputs.swing) {
           hint = '';
         } else if (this.buntArmed && controls.bat && !controls.pitch && frame.phase === 'windup') {
-          hint = this.buntForced ? '🤏 ALWAYS BUNTS' : '🤏 BUNT ON · TAP BUNT TO CANCEL';
+          hint = this.buntForced ? '🤏 RAFI ALWAYS BUNTS' : '🤏 BUNT ON · TAP BUNT TO CANCEL';
         } else if (this.guideBat) {
           hint = this.widePitch ? '✋ WIDE · LET IT GO'
             : this.timingRingOn ? '🏏 AIM AT ARROWS · TAP AS RING CLOSES' : '🏏 MATCH ARROWS · TAP AS BALL ARRIVES';
@@ -3626,8 +3644,15 @@ export class GameView {
     }
     if (this.stealEl) {
       const beat = frame.phase === 'windup' || frame.phase === 'between';
-      this.stealEl.hidden = !(controls.bat && beat && frame.outs < 3 && this.stealPossible(frame));
-      this.stealEl.classList.toggle('is-picked', this.inputs.steal === true);
+      const going = frame.phase === 'pitch' && !controls.field ? frame.steal : null;
+      const armed = this.inputs.steal === true || !!going;
+      this.stealEl.hidden = !(controls.bat && frame.outs < 3 && (going || beat && stealTarget(frame.bases)));
+      this.stealEl.disabled = !!going;
+      this.stealEl.classList.toggle('is-picked', armed);
+      this.stealEl.setAttribute('aria-pressed', String(armed));
+      const name = this.stealEl.querySelector('.spend-chip__name')!;
+      const label = going ? (going.to === 2 ? '→ 2ND' : '→ 3RD') : armed ? 'STEAL ✓' : 'STEAL';
+      if (name.textContent !== label) name.textContent = label;
     }
     if (this.throwEl) {
       const going = frame.phase === 'pitch' && frame.steal !== null;

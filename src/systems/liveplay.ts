@@ -269,8 +269,8 @@ export interface LiveInputs {
   /** Defense: where the kid wants the chasing fielder to go. */
   pointer?: Vec;
   /**
-   * Defense: is the pointer actually steering right now (moved recently or
-   * held down)? Omitted = treat a present pointer as active, so callers that
+   * Defense: is the pointer steering (moving, or held on target)?
+   * Omitted = treat a present pointer as active, so callers that
    * don't track staleness behave exactly as before. A stale pointer lets the
    * 'auto' assist take over.
    */
@@ -615,6 +615,23 @@ function ballHitObstacle(s: LivePlayState): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Moving steers immediately. A stationary finger can camp on the landing
+ * ring (even through the bounce) or a loose ball. Elsewhere it yields to
+ * the normal idle chase instead of pinning the fielder for the whole play.
+ * Once the ball is held, manual carries and throw aiming stay available.
+ */
+export function pointerSteers(
+  play: LivePlayState, pointer: Vec, down: boolean, idleMs: number, reach: number
+): boolean {
+  if (idleMs < LIVE.ASSIST.POINTER_STALE_MS) return true;
+  if (!down) return false;
+  if (play.ball.phase === 'held') return true;
+  if (play.ball.phase === 'flight') return dist(pointer, play.launch.landing) <= reach;
+  return play.ball.phase === 'rolling' &&
+    (dist(pointer, play.ball.pos) <= reach || (!!play.heldLanding && dist(pointer, play.heldLanding) <= reach));
 }
 
 function moveFielders(

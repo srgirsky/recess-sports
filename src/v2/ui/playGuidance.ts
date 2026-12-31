@@ -31,6 +31,20 @@ export function flyRunHint(play: PlayState): string {
 }
 
 const BAG_NAMES = ['', '1ST', '2ND', '3RD', 'HOME'];
+export function actualThrow(name: string, actual: number): string {
+  const bag = actual === 4 ? 'HOME' : 'TO ' + BAG_NAMES[actual];
+  return `${name.toUpperCase()} THREW ${bag}`;
+}
+export function wrongBaseHint(name: string, actual: number): string {
+  return '🤷 WRONG BASE · ' + actualThrow(name, actual);
+}
+export function stealTarget(bases: LiveFrame['bases']): 0 | 2 | 3 {
+  return bases[1] && !bases[2] ? 3 : bases[0] && !bases[1] ? 2 : 0;
+}
+export function stealHint(bases: LiveFrame['bases']): string {
+  const to = stealTarget(bases);
+  return to ? `💨 STEAL ${BAG_NAMES[to]} · HIT? STEAL OFF` : '';
+}
 export function extraBaseHint(play: PlayState): string {
   const extra = extraBaseRisk(play);
   if (!extra) return '';

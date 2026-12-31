@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getCharacter } from '../../data/characters';
 import { PITCHES } from '../../config';
 import { getFeatures } from '../../systems/mode';
 import { BOOST_LABEL, PITCH_HINT, SWING_HINT } from './actionHints';
@@ -17,7 +18,7 @@ describe('Classic quick tips', () => {
   });
 
   it('identifies the same aim marker in live play and help', () => {
-    expect(batPrompt(false, true, false)).toContain('BLUE DOT');
+    expect(batPrompt(getCharacter('chip'), true, false)).toContain('BLUE DOT');
     const help = classicTips('bat', getFeatures('main'), [])[0][1];
     expect(help).toMatch(/blue dot.*gold circle.*white ring/);
   });

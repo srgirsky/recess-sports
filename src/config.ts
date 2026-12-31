@@ -743,7 +743,7 @@ export const LIVE = {
   ASSIST: {
     /** Magnet: how much steering is bent toward the ball (0 = pure manual). */
     MAGNET_BLEND: 0.5,
-    /** A pointer that hasn't moved (and isn't down) this long stops steering. */
+    /** A pointer still this long yields to the chase unless held on target. */
     POINTER_STALE_MS: 300,
     /** CLASSIC magnet: with the ball loose and nobody steering for this long,
      *  the chaser ambles after it by themselves. Kid mode's 'auto' assist has
@@ -899,6 +899,7 @@ export const LIVE = {
     WINDOW_MS: 340, // how long the lunge lasts
     WHIFF_MS: 800, // face-down-in-the-grass freeze after an empty dive
     TAP_MAX_MS: 180, // press shorter than this = dive tap; longer = steering hold
+    TAP_SLOP_PX: 12, // allow a finger to wobble, but a quick swipe is a drag
   },
 };
 

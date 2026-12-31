@@ -70,6 +70,23 @@ describe('the strike zone', () => {
 });
 
 describe('resolvePitchLocation', () => {
+  it('break changes flight, not the chosen square or the scatter at the plate', () => {
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const target = pitchGridTarget(col, row);
+        for (const error of [0, 60, 320]) {
+          const pitch = (kind: PitchKind) => resolvePitchLocation(kind, target, 5, error, 600, seq([0.15, 0.92]));
+          const straight = pitch('fastball');
+          for (const kind of availablePitches(false)) {
+            const plan = pitch(kind);
+            expect(plan.actual).toEqual(straight.actual);
+            expect(plan.inZone).toBe(straight.inZone);
+          }
+        }
+      }
+    }
+  });
+
   it('is deterministic with a seeded rng', () => {
     const a = resolvePitchLocation('curve', { x: 10, y: -20 }, 5, 80, 500, seq([0.3, 0.7]));
     const b = resolvePitchLocation('curve', { x: 10, y: -20 }, 5, 80, 500, seq([0.3, 0.7]));

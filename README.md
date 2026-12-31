@@ -60,8 +60,10 @@ can still play, but saves and preferences may disappear on reload.
   or below them on tall phones.
 - In solo 3D games through Normal, the gold arrows show the height to hit.
   Move the bat until it turns green, then tap as the ball arrives. On touch,
-  tap at that height. Hidden pitches keep their surprise. When pitching, a
-  larger pink ring means more uncertainty. If you let the clock run out the
+  tap at that height. Yaz closes her eyes, so watch the ball early
+  without arrows. When pitching, the pink ring shows where the pitch
+  should finish. A larger ring means more uncertainty. Tap the blue
+  target to aim a breaking pitch back toward the middle. If you let the clock run out the
   pitcher throws for you.
 - On defense in 3D, follow the highlighted ball to the landing marker. Drag
   to help the named fielder. Pick a base on the field or the fixed diamond
@@ -76,9 +78,10 @@ can still play, but saves and preferences may disappear on reload.
   **More tips** to hear another topic. On the mound, **More** reveals Walk,
   field positioning in solo games, and special pitches. **Tired · Switch?**
   opens the list of replacement pitchers.
-- Classic fielders chase the ball on their own. Drag to help the highlighted
-  kid and watch for **You’re steering**. Once the fielder has the ball, hold
-  a base and release in the green. A team-colored oval marks each runner.
+- Classic fielders chase the ball on their own. Drag toward the white
+  ring or ball to steer. Lift to resume the chase. A finger parked away
+  from the ball also gives control back. Once the fielder has the ball,
+  hold the highlighted base and release in the green. A team-colored oval marks each runner.
   An automatic advance tells you why the runner is going. If you miss the
   second pitching tap, your pitcher uses ordinary timing. For a manual
   release, tap when the meter turns green. The white ring keeps shrinking
@@ -92,7 +95,10 @@ can still play, but saves and preferences may disappear on reload.
   Watch early and time your tap.
 - When stretching a hit, **Risky** means the defense may reach the next
   base first. Tap the path to try anyway. To cancel a second leg before
-  reaching first, tap first. In Classic the steal call names the bag and
+  reaching first, tap first. In 3D the diamond also offers **Go** to send,
+  **Stop** to cancel an extra base and **Back** to turn around when legal.
+- Tap **Steal** before a pitch and tap again to cancel. If you put the
+  ball in play, run as usual. In Classic the steal call names the bag and
   stays up with the pitch result.
 - With fewer than two outs, wait for a fly to land or be caught before
   sending a runner. An early start can cost an extra out on a catch.

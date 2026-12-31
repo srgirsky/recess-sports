@@ -1425,7 +1425,7 @@ function onABag(r: RunnerState): boolean {
 
 /** A force only applies to the first leg. A faster teammate touching
  * the bag behind you maintains the force. Retiring that teammate lifts it. */
-function isForced(s: PlayState, r: RunnerState): boolean {
+export function isForced(s: PlayState, r: RunnerState): boolean {
   if (s.flyCaught || r.from !== r.startBase) return false;
   for (let b = 0; b < r.startBase; b++) {
     if (!s.runners.some(o => o.startBase === b && o.done !== 'out')) return false;
@@ -1552,7 +1552,7 @@ function send(s: PlayState, r: RunnerState, to: Base): void {
 }
 
 /** Is `to` genuinely free — nobody standing on it, nobody claiming it? */
-function baseIsOpen(s: PlayState, r: RunnerState, to: Base): boolean {
+export function baseIsOpen(s: PlayState, r: RunnerState, to: Base): boolean {
   if (to >= 4) return true; // home takes everybody
   for (const o of s.runners) {
     if (o === r || o.done !== null) continue;

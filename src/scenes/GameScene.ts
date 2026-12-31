@@ -137,7 +137,6 @@ import {
   playsWithSibling,
   withFamily,
   ballVisibleUntil,
-  swingsBlind,
   blindSwingBand,
   cannonFor,
   chaseSpeedFor,
@@ -193,6 +192,7 @@ import {
   finishLivePlay,
   chooseThrowTarget,
   canCarryTo,
+  pointerSteers,
   type LivePlayState,
   type LiveInputs,
 } from '../systems/liveplay';
@@ -683,6 +683,7 @@ export class GameScene extends Phaser.Scene {
   private pitchSelect?: PitchSelect;
   /** Main mode: the base a player steal was armed from this pitch. */
   private armedSteal?: 1 | 2;
+  private stealOffUntil = 0;
   private stealChips: Phaser.GameObjects.Container[] = [];
   /** Main mode: a CPU runner is stealing on the current pitch. */
   private cpuStealFrom?: 1 | 2;
@@ -860,7 +861,7 @@ export class GameScene extends Phaser.Scene {
   private chargeBase: 1 | 2 | 3 | 4 = 1;
   private pendingThrow?: { base: 1 | 2 | 3 | 4; power: number };
   private pendingDive = false;
-  private pressAt = 0; // pointerdown time — a short press+release is a dive tap
+  private pressAt = -Infinity; // pointerdown time — a short press+release is a dive tap
   private swingType: SwingType = 'normal'; // choice until the swing, reset per batter
   private swingChips?: CardStack;
   private pendingRun = false;
@@ -1864,6 +1865,8 @@ export class GameScene extends Phaser.Scene {
     this.clearRestingBall();
     this.defAlign = 'normal'; // the positioning pad resets every half
     this.stealIntent = undefined;
+    this.armedSteal = undefined;
+    this.stealOffUntil = 0;
     this.liveView.setAlignment('normal', this.geo, false); // buildDefense follows
     this.clearCeremony();
     this.pitcherWindupSeq?.cancel(false); // stale windup2 must not land on next half's mound
@@ -2853,7 +2856,7 @@ export class GameScene extends Phaser.Scene {
     this.armedSteal = undefined;
     for (const fromBase of [1, 2] as const) {
       if (!this.runners.has(fromBase) || this.runners.has(fromBase + 1)) continue;
-      const { container } = pill(
+      const { container, setText } = pill(
         this,
         HUD.STEAL.X,
         fromBase === 1 ? HUD.STEAL.STEAL2_Y : HUD.STEAL.STEAL3_Y,
@@ -2869,9 +2872,11 @@ export class GameScene extends Phaser.Scene {
       hitFromBox(container);
       // A green light is a game action without a Phaser pointer event.
       const arm = () => {
+        if (this.armedSteal === fromBase) return;
         this.armedSteal = fromBase;
         audio.pop();
-        // Highlight the armed chip; dim any other.
+        setText(`✓ STEAL ${bagName(fromBase + 1)}`, COLORS.gold);
+        hitFromBox(container);
         for (const c of this.stealChips) c.setAlpha(0.4);
         container.setAlpha(1).setScale(1.12);
         // A little lead-off toward the next bag sells the intent.
@@ -3069,7 +3074,7 @@ export class GameScene extends Phaser.Scene {
         cursor,
         swingType: this.swingType,
         spend: powered ? 'powerSwing' : undefined,
-        steal: this.takeArmedSteal(),
+        steal: this.armedSteal,
       });
       return;
     }
@@ -3130,13 +3135,13 @@ export class GameScene extends Phaser.Scene {
       this.clearPitchVisuals();
       if (took) {
         if (takenAt) this.showRestingBall(takenAt.x, takenAt.y);
-        this.guestSend({ t: 'swing', swingType: this.swingType, steal: this.takeArmedSteal() }); // no data = take
+        this.guestSend({ t: 'swing', swingType: this.swingType, steal: this.armedSteal }); // no data = take
         return;
       }
       const shown = this.pitchIsWild ? wildSwingBand(band) : band;
       this.animateSwing(shown === 'miss');
       this.showBandFeedback(shown, timed);
-      this.guestSend({ t: 'swing', band, swingType: this.swingType, steal: this.takeArmedSteal() });
+      this.guestSend({ t: 'swing', band, swingType: this.swingType, steal: this.armedSteal });
       return;
     }
     this.phase = 'resolving';
@@ -3192,11 +3197,11 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Guest: hand the armed steal to the swing message (the host races it). */
-  private takeArmedSteal(): 1 | 2 | undefined {
-    const from = this.armedSteal;
+  /** A fair ball replaces the steal with live running. The guest keeps
+   *  its choice until the host confirms contact or settles the pitch. */
+  private onLiveContact(): void {
+    this.stealOffUntil = this.armedSteal === undefined ? 0 : this.time.now + FLOW.NEW_BATTER_MS;
     this.armedSteal = undefined;
-    return from;
   }
 
   /**
@@ -3295,8 +3300,8 @@ export class GameScene extends Phaser.Scene {
           this.halfState = applySteal(this.halfState, from, safe).state;
           this.animateSteal(from, token, safe);
         }
-      } else if (token) {
-        // Dead ball — sneak back to the bag.
+      } else if (token && result.kind !== 'hit') {
+        // Dead ball — sneak back to the bag. On a homer the runner heads home.
         const p = project(basePos(from));
         this.tweens.add({ targets: token, x: p.x, y: p.y - 6, duration: 220 });
       }
@@ -3623,6 +3628,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Contact! Hand the play to the sim and switch input modes. */
   private beginLivePlay(mode: 'defense' | 'offense', launch: Launch): void {
+    this.onLiveContact();
     const batterChar = mode === 'offense' ? this.batter : this.cpuBatter;
     const baseRunners: Array<{ base: 1 | 2 | 3; charId: string; speed: number; untaggable?: boolean }> = [];
     for (const [base, token] of this.runners) {
@@ -3685,6 +3691,7 @@ export class GameScene extends Phaser.Scene {
     this.lastNetFrameAt = this.time.now;
     this.setView('wide'); // ball's in play — whole field, fast
     this.phase = mode === 'defense' ? 'fielding' : 'running';
+    this.pressAt = this.lastPointerAt = -Infinity;
     this.pendingThrow = undefined;
     this.pendingDive = false;
     this.pendingRun = false;
@@ -3734,8 +3741,10 @@ export class GameScene extends Phaser.Scene {
 
   /** The same fresh-input condition gates both steering and its feedback. */
   private steeringNow(): boolean {
-    return (!this.remoteActs() && this.input.activePointer.isDown) ||
-      this.time.now - this.lastPointerAt < LIVE.ASSIST.POINTER_STALE_MS;
+    if (!this.livePlay) return false;
+    const down = !this.remoteActs() && this.input.activePointer.isDown && Number.isFinite(this.pressAt);
+    return pointerSteers(this.livePlay, this.lastPointer, down, this.time.now - this.lastPointerAt,
+      (this.activeLiveParams ?? this.liveParams).pickupRadius);
   }
 
   /** Give one cue for the action the local player can take right now. */
@@ -3750,10 +3759,11 @@ export class GameScene extends Phaser.Scene {
     this.demoHand.setVisible(false);
     if (!this.spectator && !this.replaying && !this.stealTap) {
       if (this.localHumanBats() && (this.batterIntro || this.phase === 'pitching')) {
-        const waits = neverSwings(this.swinger());
+        const batter = this.swinger();
+        const waits = neverSwings(batter);
         const cursor = this.features.battingCursor && this.features.pitchSelection;
         const wild = this.phase === 'pitching' && !this.pitchPlan && this.pitchIsWild;
-        text = batPrompt(waits, cursor, wild, swingsBlind(this.swinger()));
+        text = batPrompt(batter, cursor, wild);
         if (this.phase === 'pitching' && !waits && !wild && this.ringTarget) {
           if (!this.demonstratedBat) {
             this.demoPitch = this.pitchStart;
@@ -3775,6 +3785,9 @@ export class GameScene extends Phaser.Scene {
         y = HUD.STRIP.TOP - 38;
       } else if (this.pitchReview && this.viewMode === 'close') {
         text = this.pitchReviewTip;
+      } else if (this.phase === 'running' && this.localHumanBats() && this.time.now < this.stealOffUntil) {
+        text = 'BALL IN PLAY · STEAL OFF';
+        y = HUD.ANNOUNCER.CY;
       } else if (this.phase === 'fielding' && !this.remoteActs() && this.livePlay) {
         const play = this.livePlay;
         y = HUD.STRIP.TOP - 38;
@@ -3791,12 +3804,15 @@ export class GameScene extends Phaser.Scene {
             text = `${bagName(this.chargeBase)} · ${throwPrompt(throwPower, this.throwErrorRisk())}`;
           } else {
             throwPower = 0;
-            text = `HOLD A BASE · LET GO IN GREEN → ${bagName(target)}`;
+            text = this.input.activePointer.isDown
+              ? `LIFT FIRST · THEN HOLD ${bagName(target)} TO THROW`
+              : `HOLD ${bagName(target)} NOW · LET GO IN GREEN`;
+            this.liveView.aimCharge(target);
           }
         } else if (play.ball.phase === 'flight' || play.ball.phase === 'rolling') {
           const fielder = getCharacter(play.fielders[play.active].charId);
           text = play.wildLoose ? 'OOPS! WILD THROW · DRAG TO GET IT'
-            : chasePrompt(fielder.name, this.steeringNow(), this.liveParams.assist);
+            : chasePrompt(fielder.name, this.steeringNow(), this.liveParams.assist, play.ball.phase === 'flight');
         }
       }
     }
@@ -3836,10 +3852,7 @@ export class GameScene extends Phaser.Scene {
     const inputs: LiveInputs = {};
     if (this.phase === 'fielding') {
       inputs.pointer = this.lastPointer;
-      // A pointer that hasn't moved (and isn't held) recently stops steering,
-      // which is what lets the kid-mode auto-fielder take over. When the
-      // REMOTE seat fields (net host), only the injected stream freshens it —
-      // the host's own held button must not count as steering.
+      // Only fresh steering from the acting seat overrides the idle chase.
       inputs.pointerActive = this.steeringNow();
       if (this.pendingThrow) {
         inputs.throwTo = this.pendingThrow;
@@ -4907,7 +4920,8 @@ export class GameScene extends Phaser.Scene {
           break;
         case 'liveInput':
           // Remote live-play intents inject through the verify-hook seams.
-          if (m.pointer) this.setLivePointer(m.pointer.x, m.pointer.y);
+          if (m.pointerActive === false) this.lastPointerAt = -Infinity;
+          else if (m.pointer) this.setLivePointer(m.pointer.x, m.pointer.y);
           if (m.dive) this.commandDive();
           if (m.throwTo) this.commandThrow(m.throwTo.base, m.throwTo.power);
           if (m.run) this.commandRun();
@@ -5075,6 +5089,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private netGuestAtBat(m: NetMsg & { t: 'atBat' }): void {
+    this.armedSteal = undefined;
     this.clearPitchVisuals();
     this.phase = 'resolving';
     const r = m.result;
@@ -5196,6 +5211,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private netGuestLiveStart(m: NetMsg & { t: 'liveStart' }): void {
+    this.onLiveContact();
     this.clearPitchVisuals();
     this.fieldAssignment = m.assignment;
     this.liveView.buildDefense(this.fieldAssignment);
@@ -5216,6 +5232,7 @@ export class GameScene extends Phaser.Scene {
     this.netFrameAt = this.time.now;
     this.setView('wide');
     this.phase = m.mode === 'defense' ? 'fielding' : 'running';
+    this.pressAt = this.lastPointerAt = -Infinity;
     this.pendingThrow = undefined;
     this.pendingDive = false;
     this.pendingRun = false;
@@ -5701,6 +5718,15 @@ export class GameScene extends Phaser.Scene {
         else this.pendingRun = true;
       } else if (this.phase === 'fielding') {
         this.pressAt = this.time.now;
+        // Grabbing the highlighted kid starts a gesture. Movement gives
+        // a direction; a quick release without a drag still dives.
+        const play = this.livePlay;
+        if (play && (play.ball.phase === 'flight' || play.ball.phase === 'rolling')) {
+          const reach = (this.activeLiveParams ?? this.liveParams).pickupRadius;
+          const target = play.ball.phase === 'flight' ? play.launch.landing : play.ball.pos;
+          if (dist(this.lastPointer, play.fielders[play.active].pos) <= reach &&
+              dist(this.lastPointer, target) > reach) this.lastPointerAt = -Infinity;
+        }
         this.beginThrowCharge();
       }
     });
@@ -5715,12 +5741,16 @@ export class GameScene extends Phaser.Scene {
       } else if (
         this.phase === 'fielding' &&
         this.features.dive &&
+        p.getDistance() <= LIVE.DIVE.TAP_SLOP_PX &&
         this.time.now - this.pressAt < LIVE.DIVE.TAP_MAX_MS
       ) {
         // A quick tap while chasing (not charging a throw) = DIVE. Press-and-
         // hold keeps meaning "steer" — only the fast tap lunges.
         this.pendingDive = true;
+      } else if (this.phase === 'fielding') {
+        this.lastPointerAt = -Infinity;
       }
+      this.pressAt = -Infinity;
     });
 
     const act = () => {

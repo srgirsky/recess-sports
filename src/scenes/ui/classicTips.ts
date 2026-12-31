@@ -4,10 +4,11 @@ import { QUIRK_LABEL } from '../../data/quirkLabels';
 
 type Tip = [string, string];
 
-export function chasePrompt(name: string, steering: boolean, assist: 'auto' | 'magnet'): string {
+export function chasePrompt(name: string, steering: boolean, assist: 'auto' | 'magnet', airborne: boolean): string {
   const first = name.split(' ')[0].toUpperCase();
-  if (steering) return `YOU’RE STEERING ${first}`;
-  return assist === 'auto' ? `${first} RUNS · DRAG TO HELP` : `DRAG TO HELP ${first} RUN FASTER`;
+  const target = airborne ? 'RING' : 'BALL';
+  if (steering) return `STEER ${first} TO ${target} · LIFT FOR AUTO CHASE`;
+  return assist === 'auto' ? `${first} RUNS · DRAG TO ${target}` : `DRAG ${first} TO THE ${airborne ? 'WHITE RING' : 'BALL'}`;
 }
 
 const TRAIT: Record<Quirk, string> = {
@@ -23,7 +24,7 @@ const TRAIT: Record<Quirk, string> = {
   foul_back: 'A little hit often goes foul. Try again.',
   same_spot: 'Watch for a soft hit to the same spot.',
   hit_by_pitch: 'Getting hit by a pitch earns a trip to first.',
-  always_bunts: 'A bunt taps the ball softly. Try Crazy Bunt for a surprise.',
+  always_bunts: 'Rafi only bunts. A bunt taps the ball softly.',
   one_curve: 'This pitcher only throws curves.',
   the_loop: 'The curve starts outside the box and loops back in.',
   rainbow: 'Wait a little longer for this high pitch.',
@@ -52,7 +53,9 @@ export function classicTips(
   const waits = batter?.quirk === 'never_swings';
   const bunts = batter?.quirk === 'always_bunts';
   const blind = batter?.quirk === 'eyes_closed';
-  const swing: Tip = blind ? ['🙈 Yaz closes her eyes', features.battingCursor
+  const swing: Tip = bunts ? ['🤏 Rafi only bunts', features.swingChoice
+    ? 'Tap when the rings meet for a soft hit. Crazy Bunt sends it down the line.'
+    : 'Tap when the rings meet for a soft hit.'] : blind ? ['🙈 Yaz closes her eyes', features.battingCursor
     ? 'Aim at the gold circle. The ball and white ring disappear halfway. Remember when to tap!'
     : 'The ball and white ring disappear halfway. Remember when to tap!'] : ['🏏 Swing', features.battingCursor && features.pitchSelection
     ? 'Move the blue dot into the gold circle. Tap there when the white ring meets it.'
@@ -60,7 +63,7 @@ export function classicTips(
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
     ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
     : 'Tap when the white ring meets the gold one.'];
-  const field: Tip = ['🧤 Field and throw', 'Drag to help your fielder. With the ball, hold a base and let go in the green. With Oopsies on, a throw can still go wide.'];
+  const field: Tip = ['🧤 Field and throw', 'Drag to the white ring or the ball. Lift to let your fielder chase. Once you have it, hold a base and let go in the green.'];
   const run: Tip = ['👟 Run', features.manualBaserunning
     ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
     : 'Tap to run to the next base.'];
@@ -77,7 +80,7 @@ export function classicTips(
       ['⬇️ Grounder', 'Hit along the ground to avoid a catch.'],
       ['🤏 Bunt', 'Tap the ball a short way to help a runner.']
     );
-    if (features.steals) tips.push(['💨 Steal', 'Try for the next open base without a hit. Watch for the throw!']);
+    if (features.steals) tips.push(['💨 Steal', 'Tap Steal, then let the pitch go. If you hit a fair ball, normal running takes over.']);
     if (features.juice && !waits) tips.push(['⚡ Power', 'Spend juice for a harder hit.']);
     if (features.juice) tips.push(
       ['💨 Turbo', 'Run faster on your next play.'],
@@ -85,6 +88,7 @@ export function classicTips(
     );
   } else {
     tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
+    tips.push(['⚾ Throw now', 'Hold the green base right away. If you wait for the auto throw, the runner may already be safe. Oopsies can send a throw wide.']);
     tips.push(['⚾ Auto pitch', features.pitchSelection
       ? `Each pitch gets ${FLOW.PITCH_CLOCK_MS / 1000} seconds to aim. At zero we aim for the middle. Miss the tap? Your pitcher throws for you.`
       : 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);
@@ -107,7 +111,7 @@ export function classicTips(
   }
   if (features.juice) tips.splice(2, 0, ['⚡ Juice', 'Good plays fill the bar. A lock means you need more juice. The number is the cost.']);
   for (const kid of kids) {
-    if ((waits || blind) && kid.id === batter?.id) continue;
+    if ((waits || blind || bunts) && kid.id === batter?.id) continue;
     const tip = traitTip(kid);
     if (tip) tips.push(tip);
   }

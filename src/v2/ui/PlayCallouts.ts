@@ -10,6 +10,7 @@
 // animation freezes on pause and advances through undrawn fixed steps.
 // ---------------------------------------------------------------------------
 
+import { actualThrow } from './playGuidance';
 import type { SimEvent } from '../sim/game';
 import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor, type PlayCalloutModel } from './playCalloutModel';
 
@@ -34,7 +35,7 @@ export class PlayCallouts {
   onEvent(e: SimEvent, travelSec: number, windowMult: number, fielder?: string, undercut = 0): void {
     const model = playCalloutFor(e, travelSec, windowMult, undercut);
     if (!model) return;
-    if (e.t === 'story' && e.beat === 'wrongBase' && fielder) model.detail = `${fielder.toUpperCase()} MIXED IT UP`;
+    if (e.t === 'story' && e.beat === 'wrongBase' && fielder) model.detail = e.toBase ? actualThrow(fielder, e.toBase) : `${fielder.toUpperCase()} MIXED IT UP`;
     this.show(model);
   }
 

@@ -394,8 +394,16 @@ async function three(page, url, shot, trace) {
       assert.equal(await page.locator('.pitch-card.is-picked').first().getAttribute('data-kind'), choice);
       if (!pitches) {
         await shot('pitch');
-        assert.ok(await page.evaluate(() => game.spreadGuide.visible && game.spreadGuide.scale.x > 0 &&
-          game.spreadGuide.position.equals(game.spotMarker.position)), 'Missing pitch spread');
+        assert.ok(await page.evaluate(async () => {
+          const { pitchPreview } = await import('/src/v2/sim/atbat.ts');
+          const arm = game.character(game.frame.pitcherId);
+          const { dx, spread } = pitchPreview(arm, game.pitchKind, game.storiesOn, game.frame.stamina);
+          const expected = game.spotMarker.position.clone();
+          expected.x += dx;
+          return game.spreadGuide.visible && spread > 0 && game.spreadGuide.scale.x === spread &&
+            game.spreadGuide.position.equals(expected) && game.breakTarget.visible === (dx !== 0) &&
+            game.breakTarget.position.x === -dx;
+        }), 'Pitch spread must be centred on the expected crossing');
         await page.evaluate(() => {
           seek(() => game.windupElapsed >= 6);
           game.devPaint(1);
@@ -477,6 +485,19 @@ async function three(page, url, shot, trace) {
             const r = game.frame.play?.runners[0];
             return r && !r.queued && r.to === 1 && verbs.includes('holdRunner');
           }), '3D failed to cancel an advance');
+          // The fixed diamond submits the same orders without chasing a moving base.
+          const bag = n => '.field-throws.is-running button:nth-child(' + n + '):enabled';
+          await click(bag(2));
+          assert.ok(await page.evaluate(() => {
+            game.devPaint(2);
+            return game.frame.play?.runners[0].queued;
+          }), '3D GO did not queue second');
+          assert.match(await page.locator(bag(1)).textContent(), /STOP\s+1ST/);
+          await click(bag(1));
+          assert.ok(await page.evaluate(() => {
+            game.devPaint(2);
+            return game.frame.play?.runners[0].queued === false;
+          }), '3D STOP did not cancel the extra leg');
           queued = true;
         }
       }

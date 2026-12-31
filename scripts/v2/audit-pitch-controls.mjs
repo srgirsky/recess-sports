@@ -65,6 +65,41 @@ try {
         await press(card(kind), part);
         const state = await page.evaluate(() => [__spike.pitchKind, __spike.deliveryStarted]);
         assert.deepEqual(state, [kind, false], [mode, kind, part].join(' '));
+        if (part === 'icon') {
+          const preview = await page.evaluate(() => {
+            const g = __spike;
+            g.devPaint(1);
+            return {
+              dx: g.spreadGuide.position.x - g.spotMarker.position.x,
+              dy: g.spreadGuide.position.y - g.spotMarker.position.y,
+              visible: g.spreadGuide.visible && g.spreadGuide.scale.x > 0,
+              target: g.breakTarget?.visible,
+              hint: g.controlHintEl.textContent,
+            };
+          });
+          const side = kind === 'curve' ? -1 : kind === 'screwball' ? 1 : 0;
+          assert.ok(preview.visible && Math.abs(preview.dy) < 0.01, 'Pitch spread must follow aim height');
+          if (side) {
+            assert.ok(preview.dx * side > 0.8, mode + ' ' + kind + ' must show its lateral break');
+            assert.match(preview.hint, side < 0 ? /LEFT/ : /RIGHT/);
+          } else assert.equal(preview.dx, 0, kind + ' must stay centred');
+          assert.equal(!!preview.target, !!side, 'Only breaking pitches need a counter-aim target');
+          if (side && mode === 'touch') {
+            await page.setViewportSize({ width: 390, height: 844 });
+            const open = await page.evaluate(() => {
+              const g = __spike;
+              g.onResize();
+              g.devPaint(1);
+              const p = g.breakTarget.getWorldPosition(g.camera.position.clone()).project(g.camera);
+              const tap = document.elementFromPoint((1 + p.x) * innerWidth / 2, (1 - p.y) * innerHeight / 2);
+              return tap === g.canvas && Math.abs(g.breakTarget.position.x +
+                g.spreadGuide.position.x - g.spotMarker.position.x) < 1e-6;
+            });
+            assert.ok(open, 'The suggested tap must reach the field and compensate for break in portrait');
+            await page.setViewportSize({ width: 844, height: 390 });
+            await page.evaluate(() => { __spike.onResize(); __spike.devPaint(1); });
+          }
+        }
         count++;
       }
     }

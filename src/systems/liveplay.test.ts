@@ -35,6 +35,7 @@ import {
   stepLivePlay,
   finishLivePlay,
   extraBaseAdvice,
+  pointerSteers,
   rollCatch,
   rollThrowError,
   canCarryTo,
@@ -361,6 +362,36 @@ describe('live play: fielding assist', () => {
     expect(s.events.map(e => e.t)).toContain('score');
     expect(finishLivePlay(s).description).toContain('INSIDE-THE-PARK HOMER!');
     expect(s.elapsed).toBeLessThan(main.maxPlayMs);
+  });
+
+  it.each([kid, main])('resumes chasing under a planted finger ($assist)', params => {
+    const launch = buildLaunch({ band: 'good', forceType: 'liner', q: 0.3, typeBias: 0,
+      rng: () => 0.5, sprayT: () => 0.18 });
+    const startState = start(params, launch);
+    const finger = { ...startState.fielders[startState.active].pos };
+    const { events, s } = runPlay(startState, params, st => ({
+      pointer: finger, pointerActive: pointerSteers(st, finger, true, st.elapsed, params.pickupRadius),
+    }));
+    expect(events.some(e => e.t === 'pickup' || e.t === 'catch')).toBe(true);
+    expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+    expect(s.runs).toBe(0);
+  });
+
+  it('a fresh steer wins immediately, a stationary press keeps its marked landing through a bounce', () => {
+    const s = start(main, flyToCenter);
+    const marker = s.launch.landing;
+    const idle = LIVE.ASSIST.POINTER_STALE_MS;
+    const steer = (p: typeof marker, down = true, ms = idle) => pointerSteers(s, p, down, ms, main.pickupRadius);
+    expect(steer(FIRST, true, 0)).toBe(true);
+    expect(steer(FIRST)).toBe(false);
+    expect(steer(marker)).toBe(true);
+    expect(steer(marker, false)).toBe(false);
+    s.ball.phase = 'rolling';
+    s.heldLanding = marker;
+    s.ball.pos = THIRD;
+    expect(steer(marker)).toBe(true);
+    expect(steer(THIRD)).toBe(true);
+    expect(steer(FIRST)).toBe(false);
   });
 
   it('a stale pointer yields to auto: pointerActive false behaves like no input', () => {

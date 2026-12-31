@@ -1,6 +1,8 @@
 // Instructions are derived from what the player can do in the current phase.
 // The simulation owns the outcome. These also serve the phone and guest HUD.
 import { ERRORS, LIVE, PITCH_METER_MS, PITCH_TIMING, PLATE_VIEW, PLATE_ZONE } from '../../config';
+import type { Character } from '../../data/types';
+import { alwaysBunts, neverSwings, swingsBlind } from '../../systems/quirks';
 import type { SwingBand } from '../../systems/atbat';
 import type { ExtraBaseAdvice, RunnerState } from '../../systems/liveplay';
 import { pitchRelease } from '../../systems/pitch';
@@ -55,10 +57,11 @@ export function swingCue(timed: SwingBand, contact: SwingBand): { grade: SwingBa
   return { grade: 'weak', label: 'CONTACT!' };
 }
 
-export function batPrompt(waiting: boolean, cursor: boolean, wild: boolean, blind = false): string {
-  if (waiting) return '🚶 WINNIE WAITS FOR 4 BALLS → 1ST';
+export function batPrompt(batter: Character, cursor: boolean, wild: boolean): string {
+  if (neverSwings(batter)) return '🚶 WINNIE WAITS FOR 4 BALLS → 1ST';
   if (wild) return 'RED RING · LET IT GO';
-  if (blind) return '🙈 YAZ CLOSES HER EYES · TIME YOUR TAP';
+  if (alwaysBunts(batter)) return 'RAFI ONLY BUNTS · TAP WHEN RINGS MEET';
+  if (swingsBlind(batter)) return '🙈 YAZ CLOSES HER EYES · TIME YOUR TAP';
   return cursor ? 'AIM THE BLUE DOT · TAP WHEN RINGS MEET' : 'TAP WHEN THE RINGS MEET';
 }
 

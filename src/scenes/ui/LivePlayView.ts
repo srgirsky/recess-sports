@@ -450,7 +450,7 @@ export class LivePlayView {
       // The steering capsule (chaser → ball), redrawn per frame in render().
       this.steerCapsule = this.scene.add.graphics().setDepth(24);
       if (opts.firstPlay && opts.prompts !== false) {
-        audio.say('Drag to help your fielder!', commentatorProfile('A'), 'flush');
+        audio.say(state.ball.phase === 'flight' ? 'Drag to the white ring!' : 'Drag to the ball!', commentatorProfile('A'), 'flush');
       }
     } else if (opts.prompts === false) {
       // Spectating the other device's play — ball and runners only.

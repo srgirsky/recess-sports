@@ -209,6 +209,8 @@ export type SimEvent =
       t: 'story';
       kidId: string;
       beat: StoryBeat;
+      /** Actual destination when a fielder mixes up the bases. */
+      toBase?: 1 | 2 | 3 | 4;
     }
   | {
       /**
@@ -1378,7 +1380,7 @@ function* runPlayLive(
     for (const e of s.events) {
       if (e.t === 'score') out.scored.push(e.runner);
       // Roya's throw went somewhere: named the tick it leaves her hand.
-      else if (e.t === 'stray') onEvent?.({ t: 'story', kidId: e.fielder, beat: 'wrongBase' });
+      else if (e.t === 'stray') onEvent?.({ t: 'story', kidId: e.fielder, beat: 'wrongBase', toBase: e.toBase });
     }
     // ★ WHAT THE CALLER PASSED TO `.next()`. The generator's third type
     // parameter has been `void` since PR 13 and is what makes a live driver

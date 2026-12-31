@@ -601,6 +601,34 @@ body.screen-open .play-callout {
   }
 }
 
+/* The expanded tray would cover the plate and the break target on a
+   portrait phone. Reserve two rows above the ball, including Pick Off. */
+@media (max-width: 540px) and (orientation: portrait) {
+  #hud:has(.pitch-picker.has-specials.is-open) {
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      'topleft top topright'
+      'picks   picks  picks'
+      'left    center right'
+      'bottom  bottom bottom';
+  }
+  .pitch-picker.has-specials.is-open {
+    grid-area: picks;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-self: center;
+    inline-size: min(22rem, 94%);
+    margin: var(--s2) 0;
+    gap: var(--s2);
+  }
+  .pitch-picker.has-specials.is-open .pitch-picker__choices { display: contents; }
+  .pitch-picker.has-specials.is-open .pitch-card--pickoff {
+    position: static;
+    grid-area: 2 / 4;
+  }
+  .pitch-picker.has-specials.is-open .pitch-card__key { display: none; }
+}
+
 /* ---------------------------------------------------------------------------
  * The spend tray (`features.juice`, a held feature) — the picker's mirror on
  * the LEFT edge: chips for what the meter can buy right now, shown only on

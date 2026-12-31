@@ -245,7 +245,7 @@ export class SchoolyardScene extends Phaser.Scene {
     this.state = createDraft(ROSTER.map((c) => c.id));
 
     this.drawSchoolyard();
-    this.turnPill = pill(this, GAME_WIDTH - 160, 34, '', { fill: COLORS.gold, minW: 250 });
+    this.turnPill = pill(this, GAME_WIDTH - 160, 34, '', { fill: COLORS.gold, minW: 250, maxW: 270 });
     this.turnPill.container.setVisible(false).setDepth(80);
     // Pre-register NEXT so even the first visible frame accepts a tap.
     // Online drafts must wait for both devices to confirm the final pick.
@@ -1094,6 +1094,18 @@ export class SchoolyardScene extends Phaser.Scene {
       useHandCursor: true,
     });
     kid.root.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+      if (!this.passplay && !this.netDraft &&
+          (this.phase === 'cpuScan' || this.phase === 'cpuRun' || this.phase === 'playerRun')) {
+        // A wait is never a queued pick. Animate the existing status, so
+        // this feedback cannot roll a new CPU pick via a Phaser Text UUID.
+        event.stopPropagation();
+        this.pillPulse?.stop();
+        this.turnPill.container.setScale(1);
+        this.turnPill.setText(this.state.playerTeam.length < TEAM_SIZE
+          ? 'WAIT · YOUR PICK NEXT' : 'WAIT · LAST CPU PICK', COLORS.cream);
+        this.pillPulse = pulse(this, this.turnPill.container, { scale: 1.06, dur: 250 });
+        return;
+      }
       // Pass-and-play: BOTH turns are human taps (the 'ai' turn is Player 2).
       // Net: only MY side's turns are tappable — the friend's arrive by wire.
       if (this.phase !== 'idle' || !this.myDraftTurn()) return;
@@ -1538,17 +1550,19 @@ export class SchoolyardScene extends Phaser.Scene {
     if (this.phase === 'idle' && this.state.turn === 'player') {
       this.turnPill.setText(`YOUR PICK!  ${mine}/${TEAM_SIZE}`, COLORS.gold);
       this.pillPulse = pulse(this, this.turnPill.container, { scale: 1.06, dur: 420 });
-    } else if (this.phase === 'playerRun' || this.phase === 'inspect') {
+    } else if (this.phase === 'inspect') {
       this.turnPill.setText(`YOUR PICK!  ${mine}/${TEAM_SIZE}`, COLORS.gold);
     } else if (this.phase === 'auto') {
       this.turnPill.setText('AUTO DRAFT!', COLORS.gold);
     } else {
-      this.turnPill.setText('CPU picking…', 0xe8a0a0);
+      this.turnPill.setText('WAIT · CPU PICKING…', 0xe8a0a0);
     }
   }
 
   private finishDraft(): void {
     this.phase = 'done';
+    this.pillPulse?.stop();
+    this.turnPill.container.setScale(1);
     this.autoBtn?.destroy();
     this.autoBtn = undefined;
     this.clearHover();

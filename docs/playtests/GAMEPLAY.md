@@ -70,6 +70,10 @@ including behavior seen only with a clock driver or a simulated device.
 | 59 | Classic | Let the pitch clock run without choosing a pitch. Compare a called ball, ball four, third strike, caught stealing and a successful steal. Watch for the out at the tag and both calls together. |
 | 60 | Both | Bat as Yaz with the trait active. The hint explains why sight is lost. A normal batter keeps the usual guide. |
 | 61 | 3D | Jump from a wide shot to the plate and check the ball on the first paint. Finish with multiple awards at 880×480 and 740×320. Verify complete cards, readable names and reachable actions. Distinguish an inside-the-park run from a ball over the fence. |
+| 62 | Both | Aim breaking pitches at the center. In Classic check the intended crossing with accurate release and no scatter. In 3D the pink ring follows break, the square stays on aim and tapping blue brings the expected crossing back toward center. Check portrait with special pitches. |
+| 63 | Classic | Tap during the CPU pick. Confirm a wait cue and no pick. On a fly, drag off target then hold still. The chase resumes. Pick up while pressed and follow the lift and throw cues to the highlighted bag. |
+| 64 | Both | Confirm Rafi’s bunt restriction and Yaz’s lost pitch have named explanations. Order a steal, cancel it, order again and hit the pitch. No separate steal should be awarded. |
+| 65 | 3D | Run an extra leg and cancel using both the path and the diamond. Check forced and occupied bases, retreats and a fly catch. With Roya throwing to the wrong base, check the actual destination at release and between plays. |
 
 ## Fresh-player pass
 

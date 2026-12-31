@@ -1,5 +1,6 @@
-import type { Vec2 } from '../sim/field';
-import { isCatchableFly, type PlayState } from '../sim/play';
+import { runnerOrder } from '../../ui/basepaths';
+import { basePos, type Vec2 } from '../sim/field';
+import { baseIsOpen, isForced, isCatchableFly, type PlayState } from '../sim/play';
 import { chaseTarget } from '../sim/fielders';
 import { showRunningTargets } from './playGuidance';
 import './styles/fieldGuidance.css';
@@ -37,6 +38,27 @@ export function ballEdge(ball: Point, width: number, height: number): Point | nu
   return x === ball.x && y === ball.y ? null : { x, y };
 }
 
+// Mirror a tap on the painted bag. Only label choices that can change
+// the runner's current plan, including stopping a queued extra leg.
+export function runnerButton(play: PlayState, base: Bag): 'GO' | 'BACK' | 'STOP' | null {
+  if (play.flyCaught) return null;
+  const point = (n: number) => ({ x: basePos(n).x, y: basePos(n).z });
+  const order = runnerOrder(play.runners, point(base), point, 0);
+  if (!order) return null;
+  if ('holdRunner' in order) {
+    const r = play.runners.find(r => r.charId === order.holdRunner);
+    if (!r) return null;
+    if (r.queued) return base === r.to ? 'STOP' : null;
+    return r.to > r.from && baseIsOpen(play, r, base) && !isForced(play, r) ? 'BACK' : null;
+  }
+  if ('queueRunner' in order) {
+    const r = play.runners.find(r => r.charId === order.queueRunner);
+    return r && !r.queued && baseIsOpen(play, r, base) ? 'GO' : null;
+  }
+  const r = play.runners.find(r => r.charId === order.sendRunner);
+  return r && (r.from >= r.to || r.turnPending) && baseIsOpen(play, r, base) ? 'GO' : null;
+}
+
 const BAGS = ['1ST', '2ND', '3RD', 'HOME'];
 
 /** The markers belong to the field and never receive input. The controls
@@ -63,9 +85,9 @@ export class FieldGuidance {
       el.textContent = label;
       el.setAttribute('aria-label', choice === 'dive' ? 'Dive for ball' : 'Throw to ' + label.toLowerCase());
       el.addEventListener('pointerdown', e => {
-        if (e.button === 0) act(choice);
+        if (!el.disabled && e.button === 0) act(choice);
       });
-      el.addEventListener('click', e => { if (e.detail === 0) act(choice); });
+      el.addEventListener('click', e => { if (!el.disabled && e.detail === 0) act(choice); });
       parent.appendChild(el);
       return el;
     };
@@ -99,15 +121,23 @@ export class FieldGuidance {
     play: PlayState, project: Project, ball: Point, width: number, height: number,
     fielder: string | null, selected: Bag | undefined
   ): void {
-    const field = !!fielder && showRunningTargets(play) && !play.trace.leftPark;
+    const available = showRunningTargets(play) && !play.trace.leftPark;
+    const field = !!fielder && available;
+    const running = !fielder && available;
     const loose = play.heldBy === null && !play.throw;
     this.hud.classList.add('is-live');
     this.layer.hidden = false;
-    this.diamond.hidden = !field;
+    this.diamond.hidden = !available;
+    this.diamond.classList.toggle('is-running', running);
     this.dive.hidden = !field || !loose;
-    if (field) this.bags.forEach((el, i) => {
-      el.disabled = !!play.throw;
-      el.setAttribute('aria-pressed', String(selected === i + 1));
+    if (available) this.bags.forEach((el, i) => {
+      const action = running ? runnerButton(play, (i + 1) as Bag) : null;
+      const label = action ? action + '\n' + BAGS[i] : BAGS[i];
+      if (el.textContent !== label) el.textContent = label;
+      el.disabled = running ? !action : !!play.throw;
+      el.setAttribute('aria-label', running ? label.replace('\n', action === 'STOP' ? ' at ' : ' to ') : 'Throw to ' + label.toLowerCase());
+      el.setAttribute('aria-pressed', String(field && selected === i + 1));
+      el.classList.toggle('is-stop', action === 'STOP' || action === 'BACK');
     });
 
     const target = field ? fieldTarget(play) : null;
