@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveFrame } from '../sim/game';
 import type { PlayState } from '../sim/play';
-import { wrongBaseHint, stealHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
+import { wrongBaseHint, stealHint, fieldRouteHint, finalHalf, inningBreakCaption, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
 
 describe('only suggest a possible next action', () => {
   const last = { inning: 2, half: 'top' as const, homeScore: 2, awayScore: 1, outs: 3 };
@@ -12,6 +12,17 @@ describe('only suggest a possible next action', () => {
     expect(finalHalf({ ...last, awayScore: 2 }, 2)).toBe(false);
     expect(finalHalf({ ...last, half: 'bottom', awayScore: 2 }, 2)).toBe(false);
     expect(finalHalf(last, 3)).toBe(false);
+  });
+
+  it('announces the next extra inning only after the tying half is complete', () => {
+    const tied = { ...last, half: 'bottom' as const, awayScore: 2 };
+    expect(inningBreakCaption(tied, 2)).toBe('TIED! EXTRA INNING');
+    expect(inningBreakCaption({ ...tied, inning: 4 }, 4)).toBe('TIED! EXTRA INNING');
+    expect(inningBreakCaption(tied, 4)).toBe('END OF BOTTOM 2');
+    expect(inningBreakCaption({ ...tied, half: 'top' }, 2)).toBe('END OF TOP 2');
+    expect(inningBreakCaption({ ...tied, outs: 2 }, 2)).not.toContain('EXTRA');
+    expect(inningBreakCaption({ ...tied, awayScore: 3 }, 2)).not.toContain('EXTRA');
+    expect(inningBreakCaption({ ...tied, inning: 3 }, 2)).not.toContain('EXTRA');
   });
 
   it('ends on the actual last play, including a walk-off, and leaves a tied game live', () => {

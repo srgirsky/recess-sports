@@ -248,6 +248,41 @@ try {
     assert.deepEqual(calls, { early: 0, results: [!tap] }, 'Call the steal only at the tag or bag');
   }
   console.log('3D steal, throw-down and call timing passed.');
+  // In the middle of the transition to the next batter the same tap
+  // must still land on Steal when Bunt joins the column.
+  const stealSpot = () => page.locator('.steal-chip').evaluate(b => {
+    const box = b.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2].map(Math.round);
+  });
+  await page.evaluate(async () => {
+    const g = window.__spike;
+    g.setControlMode('watch');
+    await g.newGame('a');
+    for (let i = 0; i < 70000; i++) {
+      const f = g.devStepFixedClock(1);
+      if (f?.phase === 'between' && f.half === 'top' && f.outs < 3 && f.bases[0] && !f.bases[1]) {
+        g.setControlMode('both');
+        g.devPaint(1);
+        return;
+      }
+    }
+    throw Error('No runner on first');
+  });
+  const beforeBunt = await stealSpot();
+  await page.evaluate(() => {
+    const g = window.__spike;
+    for (let i = 0; i < 900 && g.frame.phase === 'between'; i++) g.devStepFixedClock(1);
+    g.devPaint(1);
+  });
+  assert.ok(await page.locator('.bunt-chip').isVisible());
+  assert.deepEqual(await stealSpot(), beforeBunt, 'Keep Steal still when Bunt appears');
+  await page.mouse.click(...beforeBunt);
+  await page.evaluate(() => __spike.devPaint(1));
+  assert.equal(await page.locator('.steal-chip').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('.control-hint').innerText(), /STEAL 2ND/);
+  await page.touchscreen.tap(...beforeBunt);
+  await page.evaluate(() => __spike.devPaint(1));
+  assert.equal(await page.locator('.steal-chip').getAttribute('aria-pressed'), 'false');
   assert.deepEqual(errors, []);
   console.log(count + ' 3D pitch selections passed, including pause, delivery and timeout checks.');
 } finally {

@@ -17,7 +17,7 @@
 import type { Character } from '../../data/types';
 import type { LiveFrame } from '../sim/game';
 import { lineScoreHTML } from './lineScoreTable';
-import { finalHalf } from './playGuidance';
+import { finalHalf, inningBreakCaption } from './playGuidance';
 import { portrait } from './portrait';
 
 /** BB2026's board names the next three hitters, faces first. */
@@ -95,7 +95,7 @@ export class InningBreak {
   }
 
   private paint(frame: LiveFrame): void {
-    this.caption.textContent = `END OF ${frame.half === 'top' ? 'TOP' : 'BOTTOM'} ${frame.inning}`;
+    this.caption.textContent = inningBreakCaption(frame, this.regulation);
     // ★ The sim pushes a half onto `lineScore` AFTER the yield this board
     // rides, so the half that JUST finished is not in the array yet — its
     // runs are the total minus everything already recorded.

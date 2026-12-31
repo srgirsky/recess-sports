@@ -20,6 +20,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   beginPlay,
+  manualRoute,
   plannedThrow,
   extraBaseRisk,
   finishPlay,
@@ -29,6 +30,7 @@ import {
   type PlaySpec,
   type PlayState,
 } from './play';
+import { startLeg } from './runners';
 import { traceLooseBall } from './bounce';
 import { launch, type LaunchSpec } from './launch';
 import { DEFENSE, PLAY } from './params';
@@ -1211,6 +1213,44 @@ describe('playtest replays on the diamond', () => {
     expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
     for (let i = 0; i < 400 && s.throw?.target.kind !== 'base'; i++) stepPlay(s, TICK);
     expect(s.throw?.target).toEqual({ kind: 'base', base: 4 });
+  });
+
+  it.each([0.2, 0.9])('drops HOME when the runner scores %s seconds into the relay', seconds => {
+    const s = beginPlay(spec(GROUNDER(20), {
+      control: 'field', outs: 2, runners: [{ base: 3, char: sprout }],
+    }), makeRng('late relay'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cut = s.fielders.findIndex(f => f.position === '2B');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 49, z: 132 };
+    s.fielders[rf].arm = 3;
+    s.fielders[cut].p = { x: 18, z: 82 };
+    s.fielders[cut].arm = 10;
+    const lead = s.runners[0];
+    startLeg(lead, 4);
+    lead.speedFts = lead.topFts;
+    lead.alongFt = lead.legFt - seconds * lead.topFts;
+    stepPlay(s, TICK, { throwTo: { base: 4 } });
+    expect(manualRoute(s)?.base).toBe(4);
+    for (let i = 0; i < 300 && lead.done === null; i++) stepPlay(s, TICK);
+    expect(lead.done).toBe('scored');
+    // The run is provisional. The batter can still make a third force out.
+    expect(s.runs).toBe(0);
+    if (seconds > DEFENSE.RELEASE_SEC) {
+      expect(s.throw?.target.kind).toBe('fielder');
+      for (let i = 0; i < 300 && s.throw; i++) stepPlay(s, TICK);
+      expect(s.heldBy).toBe(cut);
+      expect(s.active).toBe(cut);
+      expect(s.outs).toBe(0);
+    }
+    expect(s.queuedThrow).toBeUndefined();
+    expect(manualRoute(s)?.base).toBe(1);
+    for (let i = 0; i < 600 && s.phase === 'live'; i++) stepPlay(s, TICK);
+    expect(finishPlay(s)).toMatchObject({ outs: 1, batterOut: true, runs: 0 });
   });
 
   it('starts the relay to second on time even when the first cutoff also lacks range', () => {

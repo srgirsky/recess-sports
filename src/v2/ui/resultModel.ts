@@ -101,6 +101,7 @@ export function resultModel(
 }
 
 /** The headline, in the fewest words a new reader can manage. */
-export function verdictLine(v: Verdict): string {
-  return v === 'win' ? 'YOU WIN!' : v === 'loss' ? 'GOOD GAME!' : 'ALL TIED!';
+export function verdictLine({ verdict, theirName }: Pick<ResultModel, 'verdict' | 'theirName'>): string {
+  if (verdict === 'loss') return `${theirName.toUpperCase()} WON!`;
+  return verdict === 'win' ? 'YOU WIN!' : 'ALL TIED!';
 }

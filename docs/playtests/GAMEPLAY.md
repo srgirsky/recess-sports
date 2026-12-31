@@ -86,6 +86,10 @@ including behavior seen only with a clock driver or a simulated device.
 | 75 | Classic | Check the pitcher’s feet on the mound after a play and on a homer. Watch the batting pose clear on contact and the fielder label stay clear of runners and targets. |
 | 76 | 3D | Drag with a finger or mouse. The blue target follows the pointer and the arrow starts at the selected fielder. Check a handoff, a moving intercept and release to auto-chase. |
 | 77 | 3D | Replay a close steal with and without an early throw. Check the button, Ready confirmation, tag or arrival before the call, one outcome and a clear pitch target afterward. |
+| 78 | 3D | Tap home on a long relay. If that runner scores before the cutoff, check the score, base lights and carrier’s name immediately. Home should clear unless there is another race there. Check the next play for double counting. |
+| 79 | 3D | Note the center of Steal between batters. When Bunt appears tap the original spot. Confirm the intended base and tap again to cancel. |
+| 80 | Classic | With the bases empty hit a catchable fly. Before two outs the first prompt should tell you to wait. Queue second on a drop, then cancel by tapping first. |
+| 81 | 3D | Tie in the last regulation inning. Check the extra inning announcement, next pitch and a walk-off. On a loss, check the winning team’s name fits in portrait and landscape. |
 
 ## Fresh-player pass
 

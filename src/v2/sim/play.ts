@@ -141,6 +141,8 @@ export interface ThrowState {
   arrivesAtSec: number;
   /** On a manual relay, preserve the intended bag through receipt. */
   relayBase?: 1 | 2 | 3 | 4;
+  /** A tap to an open bag is deliberate even if no runner ever goes there. */
+  relayContested?: boolean;
 }
 
 export type PlayEvent =
@@ -536,10 +538,14 @@ export function stepPlay(s: PlayState, dtSec: number, inputs: PlayInputs = {}): 
       r.hold = false;
     }
   }
+  // A live race can finish while the fielder transfers or carries the ball.
+  // An explicit tap to an empty bag has no race to expire.
+  const race = s.humanRunning === false && s.queuedThrow && contested(s, s.queuedThrow) ? s.queuedThrow : null;
   moveRunners(s, dtSec);
   carrierTouchesBags(s);
   confirmRuns(s);
   decideRunning(s, inputs);
+  if (race && !contested(s, race)) s.queuedThrow = undefined;
   checkTermination(s);
   return s;
 }
@@ -1106,7 +1112,7 @@ function release(s: PlayState, target: ThrowTarget, at: Vec2, relayBase?: ThrowS
     target,
     from: { ...carrier.p },
     releasedAtSec: s.elapsedSec,
-    ...(relayBase && { relayBase }),
+    ...(relayBase && { relayBase, relayContested: contested(s, relayBase) }),
     arrivesAtSec: s.elapsedSec + flight,
   };
   if (target.kind === 'base') {
@@ -1115,6 +1121,11 @@ function release(s: PlayState, target: ThrowTarget, at: Vec2, relayBase?: ThrowS
     s.events.push({ t: 'relay', fielder: carrier.charId, to: s.fielders[target.idx].charId });
   }
   assignCover(s);
+}
+
+/** An active race, including a retreat. A settled runner is already safe. */
+export function contested(s: PlayState, base: 1 | 2 | 3 | 4): boolean {
+  return s.runners.some(r => r.done === null && r.to === base && !isSettled(r));
 }
 
 function queueThrow(s: PlayState, base: 1 | 2 | 3 | 4): void {
@@ -1325,7 +1336,9 @@ function arriveThrow(s: PlayState): boolean {
       return true;
     }
     secureBall(s, th.target.idx);
-    if (th.relayBase) s.queuedThrow = th.relayBase;
+    // Finish the leg to the cutoff even after a run scores. Reassess
+    // the next leg on receipt, including a new runner racing to the bag.
+    if (th.relayBase && (!th.relayContested || contested(s, th.relayBase))) s.queuedThrow = th.relayBase;
     return false;
   }
 

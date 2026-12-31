@@ -198,6 +198,35 @@ try {
   assert.deepEqual(field, { clear: [true, true], rings: [true, true, true, true], duplicate: false, mound: true },
     'Keep the fielder name clear, replace the batter immediately and return to the projected mound');
 
+  // Empty bases: no invitation to send the batter to second on an
+  // undecided fly, even for the first paint before the sim has stepped.
+  for (const manual of [true, false]) {
+    const fly = await page.evaluate(async manual => {
+      const s = atPlate, view = s.liveView;
+      s.features = { ...s.features, manualBaserunning: manual };
+      s.batter = s.cpuBatter;
+      function read(outs) {
+        s.halfState.outs = outs;
+        s.beginLivePlay('offense', {
+          type: 'fly', landing: { x: 390, y: 220 }, hangMs: 2000, rollSpeed: 0, homer: false,
+        });
+        const initial = view.pathCue.label.text;
+        view.render(s.livePlay);
+        const flying = view.pathCue.label.text;
+        s.livePlay.ball.phase = 'rolling';
+        view.render(s.livePlay);
+        const landed = view.pathCue.label.text;
+        view.settlePlay({ outs: 0, baseIds: [] });
+        return { initial, flying, landed };
+      }
+      return { fresh: read(0), twoOut: read(2) };
+    }, manual);
+    for (const cue of [fly.fresh.initial, fly.fresh.flying]) assert.match(cue, /FLY BALL.*WAIT/);
+    assert.match(fly.fresh.landed, /TAP/);
+    assert.match(fly.twoOut.initial, /TAP/);
+    assert.match(fly.twoOut.flying, /TAP/);
+  }
+
   // Reset the yard before the stationary fixture. This also drops all
   // per-kid timers without relying on the order of the last preview.
   await page.reload();

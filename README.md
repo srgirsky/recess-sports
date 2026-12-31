@@ -103,7 +103,8 @@ can still play, but saves and preferences may disappear on reload.
   around when legal. You can wait on a base while the outfielder chases.
 - Tap **Steal** before a pitch and tap again to cancel. If you put the
   ball in play, run as usual. In Classic the steal call names the bag and
-  stays up with the pitch result. In 3D, tap **Throw!** as soon as an
+  stays up with the pitch result. In 3D, **Steal** stays in place when
+  **Bunt** appears. Tap **Throw!** as soon as an
   opponent starts to steal. **Ready!** confirms your tap. Watch for
   the call when the runner reaches the base or gets tagged.
 - In 3D, drag anywhere on the field to steer the highlighted player.

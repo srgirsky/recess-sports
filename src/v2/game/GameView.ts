@@ -121,7 +121,7 @@ import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, SWEET_UNDERCUT_FT, type Skill } from '../sim/assist';
-import { FieldGuidance, runnerButton, steeringTarget, type Bag } from '../ui/FieldGuidance';
+import { FieldGuidance, fieldFocus, runnerButton, steeringTarget, type Bag } from '../ui/FieldGuidance';
 import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { pitchPreview } from '../sim/atbat';
@@ -130,7 +130,7 @@ import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
 import type { InputVerb } from '../ui/sessionModel';
-import { extraBaseRisk, manualRoute, plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
+import { contested, extraBaseRisk, manualRoute, plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
 import { SPECIAL_PITCH_KINDS, isSpecialPitch, type PitchKind, type SpecialPitchKind } from '../sim/pitch';
 import { runnerOrder } from '../../ui/basepaths';
 import { BASEPATH, FIRST, SECOND, THIRD, HOME, basePos, dist, fenceDistAt, pointAt, type FieldGeometry, type Vec2 } from '../sim/field';
@@ -2283,6 +2283,7 @@ export class GameView {
     // The play this frame carried, read BEFORE the pump mutates the frame in
     // place: if the next frame is `between`, this play has just ended.
     const ending = this.frame?.phase === 'live' ? this.frame.play : null;
+    const race = ending && this.earlyThrow && contested(ending, this.earlyThrow) ? this.earlyThrow : null;
     // A spend proposed on the between beat must survive to the windup that
     // reads it, and is consumed there — the windup is the ONE frame the sim
     // reads `spend` on, so it is cleared exactly when that frame is advanced.
@@ -2315,7 +2316,8 @@ export class GameView {
       // frame consumed.
       steal: wasWindup ? undefined : this.inputs.steal,
     };
-    if (!stillLive) this.earlyThrow = undefined;
+    // The runner may have beaten a preselected throw before pickup.
+    if (!stillLive || (race && !r.done && r.value.play && !contested(r.value.play, race))) this.earlyThrow = undefined;
     else if (this.earlyThrow && !r.done && r.value.play?.heldBy != null) {
       this.inputs.throwTo = { base: this.earlyThrow };
       this.earlyThrow = undefined;
@@ -3550,7 +3552,7 @@ export class GameView {
       const ball = project(this.refs.ball.position, this.refs.ball.position.y);
       if (pitch) this.fieldGuidance?.paintPitch(ball, width, height);
       else if (frame.play) {
-        const active = frame.play.fielders[frame.play.active];
+        const active = fieldFocus(frame.play);
         const name = active && controls.field ? this.character(active.charId).name.split(' ')[0] : null;
         this.fieldGuidance?.paint(frame.play, project, ball, width, height, name,
           this.earlyThrow ?? this.inputs.throwTo?.base ?? frame.play.queuedThrow, steering);
@@ -3608,6 +3610,7 @@ export class GameView {
         else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;
         else if (route) hint = route;
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
+        else if (controls.field && frame.play.heldBy !== null) hint = '🧤 TAP A BASE TO THROW';
       } else if (frame.phase === 'windup' || frame.phase === 'pitch') {
         if (this.waitsForWalk && !(controls.field && frame.steal)) {
           hint = '🚶 WINNIE WAITS · 4 BALLS → 1ST';

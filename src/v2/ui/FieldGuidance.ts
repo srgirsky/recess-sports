@@ -9,6 +9,11 @@ export type Bag = 1 | 2 | 3 | 4;
 type Point = { x: number; y: number };
 type Project = (p: Vec2, h?: number) => Point;
 
+/** Both the label and its placement follow possession through a cutoff. */
+export function fieldFocus(play: PlayState) {
+  return play.fielders[play.heldBy ?? play.active];
+}
+
 /** The first bounce of a fly, then the intercept the chaser is running to.
  * Remote viewers receive the landing and settle, but no election details. */
 export function fieldTarget(play: PlayState): Vec2 | null {
@@ -192,7 +197,7 @@ export class FieldGuidance {
       }
     }
 
-    const active = play.fielders[play.active];
+    const active = fieldFocus(play);
     const focus = target ?? active?.p;
     this.hud.classList.toggle('hint-right', !!focus && focus.x < 0);
     this.origin = target && active ? project(active.p) : null;
@@ -200,7 +205,8 @@ export class FieldGuidance {
     this.name.hidden = !field || !active || !!play.throw;
     if (!this.name.hidden) {
       const at = project(active.p);
-      if (this.name.textContent !== fielder) this.name.textContent = fielder;
+      const label = play.heldBy !== null ? '⚾ ' + fielder : fielder;
+      if (this.name.textContent !== label) this.name.textContent = label;
       // Put the label below the feet if it would run into the sky edge.
       const above = at.y - Math.max(32, height * 0.08);
       const nearBall = loose && Math.abs(at.x - ball.x) < 54 && Math.abs(above - 12 - ball.y) < 26;

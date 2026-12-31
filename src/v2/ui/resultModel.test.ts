@@ -53,8 +53,10 @@ describe('★ the verdict is the PLAYER’S, not the scoreboard’s', () => {
       if (g.awayScore > g.homeScore) {
         expect(away.verdict).toBe('win');
         expect(home.verdict).toBe('loss');
+        expect(verdictLine(home)).toBe('ROCKETS WON!');
       } else if (g.awayScore < g.homeScore) {
         expect(away.verdict).toBe('loss');
+        expect(verdictLine(away)).toBe('COMETS WON!');
         expect(home.verdict).toBe('win');
       } else {
         expect(away.verdict).toBe('tie');
@@ -111,9 +113,10 @@ describe('the stars', () => {
 
 describe('the headline', () => {
   it('never says "you lose" to a six-year-old', () => {
-    expect(verdictLine('win')).toBe('YOU WIN!');
-    expect(verdictLine('loss')).not.toMatch(/lose|lost/i);
-    expect(verdictLine('tie')).not.toMatch(/lose|lost/i);
+    expect(verdictLine({ verdict: 'win', theirName: 'The Orange Flames' })).toBe('YOU WIN!');
+    expect(verdictLine({ verdict: 'loss', theirName: 'The Orange Flames' })).toBe('THE ORANGE FLAMES WON!');
+    expect(verdictLine({ verdict: 'loss', theirName: 'The Orange Flames' })).not.toMatch(/lose|lost/i);
+    expect(verdictLine({ verdict: 'tie', theirName: 'The Orange Flames' })).not.toMatch(/lose|lost/i);
   });
 });
 

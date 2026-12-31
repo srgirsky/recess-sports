@@ -6,7 +6,16 @@ import { GAME } from '../sim/params';
 import { isFair } from '../sim/field';
 import { extraBaseRisk, isCatchableFly, type PlayState } from '../sim/play';
 
-export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore' | 'awayScore' | 'outs'>, regulation: number): boolean {
+type HalfScore = Pick<LiveFrame, 'inning' | 'half' | 'homeScore' | 'awayScore' | 'outs'>;
+
+export function inningBreakCaption(frame: HalfScore, regulation: number): string {
+  const { inning, half, awayScore, homeScore } = frame;
+  const next = decideAfterHalf(inning, half, regulation, awayScore, homeScore, GAME.MAX_EXTRA_INNINGS);
+  if (frame.outs >= 3 && !next.done && next.extra) return 'TIED! EXTRA INNING';
+  return `END OF ${half === 'top' ? 'TOP' : 'BOTTOM'} ${inning}`;
+}
+
+export function finalHalf(frame: HalfScore, regulation: number): boolean {
   if (frame.outs < 3) return false;
   const { inning, half, homeScore, awayScore } = frame;
   return half === 'top' ? shouldSkipBottom(inning, regulation, homeScore, awayScore)

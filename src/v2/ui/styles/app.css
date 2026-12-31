@@ -821,6 +821,8 @@ body.replay #hud > *:not(.replay-bar):not(.replay-badge):not(.btn--mute) {
   visibility: hidden;
 }
 .inning-board__caption {
+  text-align: center;
+  text-wrap: balance;
   justify-self: center;
   font-size: clamp(0.7rem, 3.4svh, 1.5rem);
   font-weight: 700;
@@ -1926,6 +1928,9 @@ button.clubhouse-sticker {
   paint-order: stroke fill;
 }
 .screen--result.is-loss .result-board__verdict {
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(1.4rem, 4vw, 2.4rem);
   color: var(--cream);
 }
 .result-board__note {
@@ -2995,7 +3000,15 @@ body:has(.screen--draft) .btn--log {
   gap: var(--s2);
   margin-inline-end: var(--s4);
 }
-.bunt-chip { transition: none; }
+/* Steal appears before the next batter can bunt. Keep both in fixed
+   rows so a finger already headed for Steal lands on the same action. */
+.edge-chips:has(:is(.steal-chip, .bunt-chip):not([hidden])) {
+  display: grid;
+  grid-template-rows: repeat(2, 1fr);
+  justify-items: end;
+}
+.steal-chip { grid-row: 1; }
+.bunt-chip { grid-row: 2; transition: none; }
 .bunt-chip.is-picked {
   background: #65f49e;
   box-shadow: 0 0 0 .18rem white, 0 .28rem 0 var(--ink);

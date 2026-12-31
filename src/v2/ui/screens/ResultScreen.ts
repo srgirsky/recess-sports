@@ -1,11 +1,8 @@
 // ---------------------------------------------------------------------------
 // The Result screen. `resultModel.ts` decides what it says.
 //
-// ★ "GOOD GAME!" AND NOT "YOU LOSE". v1's online mode already made this call for
-// a disconnect — a "no-blame GOOD GAME!" — and it is the right one for a losing
-// scoreline too, for a four-to-eight audience whose next decision is whether to
-// press PLAY AGAIN. The score is right there and says who won; the headline does
-// not need to twist the knife.
+// Name the winning team on a loss. Kids can tell who won without having to
+// read the line score or spot a star beside a team name.
 //
 // ★ THE GAME ENDS ON THE GREEN BOARD, NOT A GREY CARD. BB2026 closes every game
 // on the diegetic line-score scoreboard with portraits (reference notes,
@@ -50,7 +47,7 @@ export class ResultScreen implements Screen {
     const root = el('div', `screen screen--result is-${m.verdict}`);
 
     const board = el('div', 'result-board');
-    board.appendChild(el('h1', 'result-board__verdict', this.labels.headline ?? verdictLine(m.verdict)));
+    board.appendChild(el('h1', 'result-board__verdict', this.labels.headline ?? verdictLine(m)));
     board.appendChild(
       el('p', 'result-board__note', m.walkOff ? '⚡ WALK-OFF!' : `${m.innings} INNINGS · FINAL`)
     );

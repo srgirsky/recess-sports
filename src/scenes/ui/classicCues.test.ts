@@ -163,6 +163,14 @@ describe('Classic action prompts', () => {
     expect(pathPrompt(undefined, [{ ...onSecond, startBase: 0 }], true)).not.toContain('WAIT');
   });
 
+  it('waits on a fly with empty bases but keeps a deliberate extra base cancellable', () => {
+    const batter = { startBase: 0, from: 0, to: 1, done: null, returning: false } as const;
+    expect(pathPrompt(undefined, [batter], true)).toContain('WAIT FOR IT TO LAND');
+    expect(pathPrompt(undefined, [{ ...batter, from: 1 }], true)).toContain('WAIT');
+    expect(pathPrompt(1, [{ ...batter, queued: true }], true)).toMatch(/IF IT DROPS.*2ND.*TAP 1ST TO STOP/);
+    expect(pathPrompt(undefined, [batter], false)).toContain('TAP PATH TO GO');
+  });
+
   it('grades timing separately from contact, and never promises a hit', () => {
     expect(swingCue('perfect', 'good')).toEqual({ grade: 'perfect', label: 'PERFECT TIMING!' });
     expect(swingCue('good', 'perfect')).toEqual({ grade: 'good', label: 'GOOD TIMING!' });

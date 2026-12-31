@@ -4123,3 +4123,15 @@ which kid was responding. A blue target and arrow now show where
 the active fielder is going. On a steal the defense can still tap
 during the pitch. The call, sound and scoreboard wait for the runner
 to arrive or be tagged, and the next pitch waits for the call to clear.
+
+A runner scored during a 3D relay in the twelfth blind game. The
+score waited for play to end and the throw prompt still pointed home.
+The scoreboard now adds confirmed runs and outs while the ball is live,
+then uses the inning totals after the play. The cutoff checks whether
+the original race is still on. Steal also has a fixed spot because the
+arrival of Bunt moved it out from under a tap.
+
+The 3D inning board now calls out an extra inning and the loss screen
+names the winning team. In Classic an empty diamond used to prompt a
+run before a fly landed. The first cue now says to wait and explains
+that an early order for second depends on the ball dropping.

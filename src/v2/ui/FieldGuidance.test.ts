@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PlayState } from '../sim/play';
-import { ballEdge, fieldTarget, runnerButton, steeringTarget } from './FieldGuidance';
+import { ballEdge, fieldFocus, fieldTarget, runnerButton, steeringTarget } from './FieldGuidance';
 
 it('tracks an offscreen pitch across the top edge and clears on its return', () => {
   for (const [width, height] of [[740, 320], [880, 480], [390, 844]]) {
@@ -10,6 +10,13 @@ it('tracks an offscreen pitch across the top edge and clears on its return', () 
       expect(ballEdge({ x, y: 19 }, width, height)).toBeNull();
     }
   }
+});
+
+it('labels the actual carrier when a cutoff receives the throw, including fielder zero', () => {
+  const play = { fielders: [{ charId: 'a' }, { charId: 'b' }], active: 1, heldBy: null } as PlayState;
+  expect(fieldFocus(play).charId).toBe('b');
+  play.heldBy = 0;
+  expect(fieldFocus(play).charId).toBe('a');
 });
 
 it('marks the first landing, then the ground intercept, then clears at pickup', () => {

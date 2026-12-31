@@ -79,6 +79,13 @@ export function stealCall(from: 1 | 2, safe: boolean): string {
 
 type PathRunner = Pick<RunnerState, 'from' | 'to' | 'autoAdvance' | 'done' | 'returning' | 'tagging' | 'startBase' | 'queued'>;
 
+const WAIT_FOR_FLY = 'FLY BALL · WAIT FOR IT TO LAND';
+
+export function kidRunPrompt(flyRisk: boolean, caught: boolean): string {
+  if (caught) return 'CAUGHT! · GOING BACK';
+  return flyRisk ? WAIT_FOR_FLY : 'TAP TO RUN!  ▶';
+}
+
 export function pathPrompt(
   next: number | undefined,
   runners: readonly PathRunner[] = [],
@@ -97,6 +104,11 @@ export function pathPrompt(
       !runners.some(r => r !== off && !r.done && r.to === off.startBase)
       ? `FLY BALL · TAP ${bagName(off.startBase)} TO GO BACK`
       : 'FLY BALL · WAIT FOR THE CATCH!';
+  }
+  // With nobody aboard the batter runs to first automatically. An early
+  // order for second only matters on a drop, but can still be cancelled.
+  if (flyRisk && runners.some(r => !r.done && r.startBase === 0 && r.to === 1)) {
+    return next === undefined ? WAIT_FOR_FLY : 'IF IT DROPS · 2ND · TAP 1ST TO STOP';
   }
   if (advice?.risky && next !== undefined) return `${bagName(advice.base)} IS RISKY · TAP ${bagName(next)} TO STOP`;
   if (next !== undefined) return `${bagName(next)} THEN ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;

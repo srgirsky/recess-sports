@@ -39,7 +39,7 @@ import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
-import { pathPrompt } from './classicCues';
+import { kidRunPrompt, pathPrompt } from './classicCues';
 import { row } from '../../ui/layout';
 import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
@@ -86,6 +86,12 @@ export interface BeginPlayOpts {
   prompts?: boolean;
 }
 
+// The initial paint and spoken tip precede the first simulation step.
+// With two outs a catch ends the half, so runners can go immediately.
+function flyRisk(s: LivePlayState): boolean {
+  return s.ball.phase === 'flight' && s.outsBefore < 2 && !s.flyCaught;
+}
+
 export class LivePlayView {
   private fielderSprites: LiveSprite[] = []; // parallel to assignment
   private liveRunnerSprites = new Map<string, LiveSprite>();
@@ -114,7 +120,6 @@ export class LivePlayView {
   private chargeMeter?: Phaser.GameObjects.Graphics;
   private runPaths?: Phaser.GameObjects.Graphics;
   private pathCue?: ReturnType<typeof pill>;
-  private goBanner?: Phaser.GameObjects.Container;
   /** The view's copy of the defensive assignment (sim order, index 0 = P). */
   private assignment: Array<{ position: PositionId; charId: string }> = [];
   /** Where the defence stands between plays (the positioning pad's preset). */
@@ -452,41 +457,34 @@ export class LivePlayView {
       if (opts.firstPlay && opts.prompts !== false) {
         audio.say(state.ball.phase === 'flight' ? 'You can help! Drag to the white ring.' : 'You can help! Drag to the ball.', commentatorProfile('A'), 'flush');
       }
-    } else if (opts.prompts === false) {
-      // Spectating the other device's play — ball and runners only.
-    } else if (opts.manualBaserunning) {
-      // Main mode: the bases ARE the controls — tap ahead to send, behind to
-      // turn a runner back. Rings show what's tappable.
-      this.showBaseRings();
-      this.runPaths = this.scene.add.graphics().setDepth(23);
-      // Just above the bottom scoreboard strip (HUD.STRIP.TOP).
-      this.pathCue = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, pathPrompt(undefined), {
-        fill: COLORS.gold,
-        fontSize: 19,
-        maxW: 490,
+    } else if (opts.prompts !== false) {
+      const manual = opts.manualBaserunning;
+      if (manual) {
+        // The bases are controls. A deliberate early tap can still queue a turn.
+        this.showBaseRings();
+        this.runPaths = this.scene.add.graphics().setDepth(23);
+      }
+      const wait = flyRisk(state);
+      const prompt = manual ? pathPrompt(undefined, state.runners, wait) : kidRunPrompt(wait, false);
+      this.pathCue = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, prompt, {
+        fill: COLORS.gold, fontSize: manual ? 19 : 28, maxW: 490,
       });
       const { container } = this.pathCue;
       container.setDepth(95);
       this.deps.pin(container);
-      this.scene.tweens.add({ targets: container, scale: 1.06, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      this.goBanner = container;
+      this.scene.tweens.add({ targets: container, scale: manual ? 1.06 : 1.07, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       if (opts.firstPlay) {
-        audio.say('Tap the path to go. Tap the old base to stay or turn back.', commentatorProfile('A'), 'flush');
-      }
-    } else {
-      // Big tap-anywhere GO prompt, above the scoreboard strip.
-      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP TO RUN!  ▶', {
-        fill: COLORS.gold,
-        fontSize: 28,
-      });
-      container.setDepth(95);
-      this.deps.pin(container);
-      this.scene.tweens.add({ targets: container, scale: 1.07, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      this.goBanner = container;
-      if (opts.firstPlay) {
-        audio.say('Run! Tap to take the next base!', commentatorProfile('A'), 'flush');
+        const tip = wait ? 'Fly ball! Wait for it to land.'
+          : manual ? 'Tap the path to go. Tap the old base to stay or turn back.' : 'Run! Tap to take the next base!';
+        audio.say(tip, commentatorProfile('A'), 'flush');
       }
     }
+  }
+
+  private updatePathCue(prompt: string, color = COLORS.gold): void {
+    if (!this.pathCue || this.pathCue.label.text === prompt) return;
+    this.pathCue.setText(prompt, color);
+    row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
   }
 
   /** Place everything the sim owns for this frame (live loop AND replay). */
@@ -531,12 +529,9 @@ export class LivePlayView {
       this.baseRings.forEach((ring, i) => ring.setStrokeStyle(
         advice?.base === i + 1 ? 9 : 5, advice?.base === i + 1 ? pathColor : COLORS.gold, 0.95
       ));
-      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2,
+      const prompt = pathPrompt(queued[0]?.to, s.runners, flyRisk(s),
         s.flyCaught || !!this.catchCall, advice);
-      if (this.pathCue && this.pathCue.label.text !== prompt) {
-        this.pathCue.setText(prompt, queued.length || advice ? pathColor : COLORS.gold);
-        row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
-      }
+      this.updatePathCue(prompt, queued.length || advice ? pathColor : COLORS.gold);
       for (const r of queued) {
         const a = project(basePos(r.to)), b = project(basePos(r.to + 1));
         g.lineStyle(8, COLORS.ink, 0.85).lineBetween(a.x, a.y, b.x, b.y);
@@ -559,6 +554,8 @@ export class LivePlayView {
           }
         }
       }
+    } else if (this.pathCue) {
+      this.updatePathCue(kidRunPrompt(flyRisk(s), s.flyCaught || !!this.catchCall));
     }
 
     // Runners. Done runners are scene-owned again (their exit animations —
@@ -779,7 +776,7 @@ export class LivePlayView {
   restoreRunnersForReplay(): void {
     for (const call of this.liveCalls) if (call.active) call.setVisible(false);
     // During a replay, a tap only skips. Hide every cue for live input.
-    this.goBanner?.setVisible(false);
+    this.pathCue?.container.setVisible(false);
     this.runPaths?.setVisible(false);
     this.hideBaseRings();
     this.releaseCharge();
@@ -880,8 +877,7 @@ export class LivePlayView {
     this.releaseCharge();
     this.runPaths?.destroy();
     this.runPaths = undefined;
-    this.goBanner?.destroy();
-    this.goBanner = undefined;
+    this.pathCue?.container.destroy();
     this.pathCue = undefined;
     this.liveBall?.destroy();
     this.liveBall = undefined;
