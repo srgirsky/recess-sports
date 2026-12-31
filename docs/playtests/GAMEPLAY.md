@@ -65,6 +65,11 @@ including behavior seen only with a clock driver or a simulated device.
 | 54 | Both | Fill all open spots. Auto leaves walk-only players for a manual pick. Repeat after picking Winnie and make sure she stays on the team. Check the 3D draft faces and both ends of the card strip. |
 | 55 | Classic | Check the first throw instruction before and during the hold. Try a fly with empty bases, one with a tag-up available and one for the third out. Compare the decision window and check for stale hints. |
 | 56 | 3D | Watch the first delivery and its opening cue. Swing too high, too low and late. Check the response. Arm Bunt, walk, then check the next batter and a rematch. |
+| 57 | Both | Drag from the fielder onto the first landing marker. Hold through the bounce, then compare a tap, a short drag, a release and a deliberate change of direction. Verify pickup and that the last crossing ends a loose-ball play. |
+| 58 | Both | Check an open extra base on short and deep hits. A risk warning still permits a tap. Check the queue, cancel, blocked paths, fly catches and force plays. |
+| 59 | Classic | Let the pitch clock run without choosing a pitch. Compare a called ball, ball four, third strike, caught stealing and a successful steal. Watch for the out at the tag and both calls together. |
+| 60 | Both | Bat as Yaz with the trait active. The hint explains why sight is lost. A normal batter keeps the usual guide. |
+| 61 | 3D | Jump from a wide shot to the plate and check the ball on the first paint. Finish with multiple awards at 880×480 and 740×320. Verify complete cards, readable names and reachable actions. Distinguish an inside-the-park run from a ball over the fence. |
 
 ## Fresh-player pass
 

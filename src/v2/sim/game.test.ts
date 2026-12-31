@@ -1202,6 +1202,26 @@ describe('★ a ball in play is side-guarded: a person fields it or runs it, nev
     expect(a.events).toEqual(b.events);
   };
 
+  it('distinguishes circling the bases on a loose ball from clearing the fence without changing the HR total', () => {
+    const scoredInside: string[] = [];
+    let overFence = 0;
+    const { events, result } = pumpLive('a', { humanSide: 'home', regulationInnings: 2 }, frame => {
+      const s = frame.play;
+      if (!s) return;
+      for (const e of s.events) {
+        if (e.t === 'homeRun') overFence++;
+        if (e.t === 'score' && !s.homeRun && e.runner === s.batterId) scoredInside.push(e.runner);
+      }
+      return { pointer: { x: 80, z: 100 } };
+    });
+    const homers = events.filter((e): e is Extract<SimEvent, { t: 'contact' }> => e.t === 'contact' && e.hit === 'HR');
+    expect(overFence).toBeGreaterThan(0);
+    expect(scoredInside.length).toBeGreaterThan(0);
+    expect(homers.filter(e => !e.insidePark)).toHaveLength(overFence);
+    expect(homers.filter(e => e.insidePark).map(e => e.play?.batterId)).toEqual(scoredInside);
+    expect(result.tally.homeRuns).toBe(homers.length);
+  }, PLAYS_GAMES);
+
   it('★ a fielding verb from the person BATTING is dropped, so a tap to send a runner cannot steer the CPU chaser', () => {
     // The person is AWAY: they bat and run the top half. `stepPlay` steers the
     // elected chaser to `pointer` whoever sent it, so before the guard this

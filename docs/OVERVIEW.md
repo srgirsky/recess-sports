@@ -4038,3 +4038,18 @@ candidates away from the camera. Preserving their original angles keeps
 the card and the next field view consistent. The first solo delivery
 follows a Play Ball cue, a height miss gives a direction, and Bunt clears
 when the plate appearance ends.
+
+### A drag that outlived the landing spot
+
+Holding the landing marker through a bounce stranded a fielder in both
+games. The seventh blind test isolated a shallow fly in 3D where a tap
+gave up a single but holding still let the runner circle the bases. A
+Classic liner exposed the same problem. Holding that first target now
+tracks the chase after the bounce. A new direction still steers. Once
+the final runner scores, a loose ball no longer keeps the play alive.
+
+The two games now flag risky extra bases and explain Yaz’s disappearing
+pitch. Classic shows the steal and pitch calls together. An out posts at
+the tag. In 3D, the first frame after a cut uses the new camera to size
+the ball. The scorecard makes more room for awards on short screens.
+An inside-the-park home run has its own call and counts in the same total.

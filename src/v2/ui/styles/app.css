@@ -1995,6 +1995,20 @@ button.clubhouse-sticker {
   /* The season-award cards read dark-on-cream; keep them that way on green. */
   margin-block-start: var(--s1);
 }
+/* Keep the award cards and the board's bottom edge above the fixed actions
+   in landscape. Extra innings and unusually long names can still scroll. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .screen--result .result-board { padding-block: var(--s3); gap: var(--s2); }
+  .result-board__stars .season-award { grid-template-rows: auto 5rem auto; }
+  .result-board__stars .season-award__art { block-size: 5rem; }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  .screen--result { padding-block: var(--s1); gap: var(--s1); }
+  .screen--result .result-board { padding-block: var(--s1); gap: var(--s1); }
+  .result-board__verdict { font-size: 1.65rem; }
+  .result-board__stars .season-award { grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: var(--s2); padding-block: var(--s1); }
+  .result-board__stars .season-award__art { grid-area: 1 / 1 / 3 / 2; block-size: 4rem; align-self: center; }
+}
 .result-actions {
   display: flex;
   flex-wrap: wrap;

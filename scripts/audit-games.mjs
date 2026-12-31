@@ -15,7 +15,7 @@ try {
   // Keep resource use predictable on laptops and software WebGL runners.
   for (const [game, drive, width, height] of [['classic', classic, 960, 640], ['v2', three, 880, 480]]) {
     // Leave no stale evidence from a previous run, even on an early exit.
-    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'queued', 'live', 'final', 'result']) {
+    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'risk', 'queued', 'live', 'final', 'result']) {
       await rm(`${dir}/${game}-${label}.jpg`, { force: true });
     }
     const browser = await chromium.launch({ args: ['--mute-audio', game === 'classic' ? '--disable-webgl' : '--enable-unsafe-swiftshader'] });
@@ -171,7 +171,10 @@ async function classic(page, url, shot, trace) {
       if (plays === 1) await shot('live');
     }
     inPlay = !!state.play;
-    if (state.canQueue && !queued) {
+    if (state.canQueue && !queued && state.play === 'rolling') {
+      const advice = await page.evaluate(() => game.liveView.pathCue?.label.text);
+      assert.match(advice, /2ND IS RISKY|ROOM FOR 2ND/);
+      await shot('risk');
       // Coordinates from the blind playtest. The visible path should pick
       // the runner before touching first and immediately show the choice.
       await click(572, 222, 100);
@@ -297,6 +300,13 @@ async function three(page, url, shot, trace) {
   });
   await page.evaluate(async () => {
     const { FIRST, SECOND } = await import('/src/v2/sim/field.ts');
+    const { ballPresenceCue } = await import('/src/v2/render/readabilityCues.ts');
+    window.checkPitchSize = () => {
+      const ball = game.refs.ball;
+      const correct = ballPresenceCue(ball.position, game.camera.position, 'pitch', true,
+        { verticalFovDeg: game.camera.fov, viewportHeightPx: game.canvas.clientHeight });
+      if (Math.abs(ball.scale.x - correct.scale) > 1e-6) throw Error('Pitch drawn at the previous camera distance');
+    };
     window.pathTaps = () => {
       const project = (x, z) => {
         const v = game.camera.position.clone().set(-x, 0, z).project(game.camera);
@@ -319,6 +329,10 @@ async function three(page, url, shot, trace) {
     if (state.end) {
       await shot('result');
       assert.equal(await page.locator('.result-board .is-your-star').count(), 1, 'The player needs a highlight even after a loss');
+      assert.ok(await page.locator('.screen--result .screen-scroll').evaluate(el => {
+        const edge = el.getBoundingClientRect().bottom;
+        return [...el.querySelectorAll('.season-award')].every(card => card.getBoundingClientRect().bottom <= edge);
+      }), 'Final award cards are clipped above Play Again at 880×480');
       const rows = await page.locator('.result-board__row:not(.result-board__row--head)').evaluateAll(rows =>
         rows.map(row => [...row.children].slice(1).map(cell => cell.textContent === '–' ? 0 : Number(cell.textContent))));
       assert.equal(rows.length, 2);
@@ -355,6 +369,7 @@ async function three(page, url, shot, trace) {
         seek(f => f.phase !== 'pitch' || game.pitchElapsed >= f.pitch.travelSec - 0.05);
         game.devPaint(1);
         verbs.length = 0;
+        if (game.frame.phase === 'pitch') checkPitchSize();
         return game.waitsForWalk;
       });
       if (!bats) {

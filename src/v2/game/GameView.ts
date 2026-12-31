@@ -122,7 +122,7 @@ import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
 import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
-import { fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
+import { extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { releaseScatterFt } from '../sim/atbat';
 import { pitchMarker, pitchSpreadGuide, pointAtPitch } from '../render/plateGuide';
@@ -130,7 +130,7 @@ import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
 import type { InputVerb } from '../ui/sessionModel';
-import { manualRoute, plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
+import { extraBaseRisk, manualRoute, plannedThrow, type PlayInputs, type PlayState } from '../sim/play';
 import { SPECIAL_PITCH_KINDS, isSpecialPitch, type PitchKind, type SpecialPitchKind } from '../sim/pitch';
 import { runnerOrder } from '../../ui/basepaths';
 import { BASEPATH, FIRST, SECOND, THIRD, HOME, basePos, dist, fenceDistAt, pointAt, type FieldGeometry, type Vec2 } from '../sim/field';
@@ -1407,7 +1407,7 @@ export class GameView {
    * Draw each kid at his own scale, times `presenceScale` for his distance
    * from the camera when a live gameplay shot is up. Runs before the frame
    * is applied, so every hand, glove and ball anchor the bridge reads is
-   * already at the drawn size; the eye is one frame stale, as `cameraAt` is.
+   * already at the drawn size, including the first frame after a camera cut.
    * Everything else (the plate, the draft, the boards) draws base scale.
    */
   private applyPresence(live: boolean, frame: LiveFrame): void {
@@ -1748,13 +1748,16 @@ export class GameView {
     const easy = this.skill === 'tball' || this.skill === 'rookie';
     const plan = control === 'field' && easy && play ? plannedThrow(play) : null;
     const planned = this.earlyThrow ?? this.inputs.throwTo?.base ?? play?.queuedThrow ?? (plan?.target.kind === 'base' ? plan.target.base : null);
+    const extra = control === 'run' && play ? extraBaseRisk(play) : null;
     this.baseTargets.forEach((ring, i) => {
       ring.visible = control !== null && !!play && showRunningTargets(play);
       const mat = ring.material as MeshBasicMaterial;
       const selected = control === 'run' ? play?.runners.some(r => r.queued && !r.done && r.to === i)
         : planned === i + 1;
       mat.opacity = selected ? 0.95 : pulse + (this.bagRadius > BAG_TAP_FT ? 0.28 : 0.12);
-      mat.color.setHex(selected ? 0x5dff7a : 0xffd23f);
+      mat.color.setHex(selected ? 0x5dff7a : extra?.base === i + 1
+        ? extra.risky ? 0xff724d : 0x5ce8ff
+        : 0xffd23f);
     });
     if (this.timingRingMesh) {
       const pitch = this.frame?.pitch;
@@ -2924,6 +2927,9 @@ export class GameView {
       for (const fn of this.frameTap) fn(this.frame);
       const painted = this.painted();
       const holdElapsedSec = this.hold ? this.hold.total - this.hold.sec : undefined;
+      // A cut can move hundreds of feet between paints. Size the ball and
+      // characters through the same lens that will draw this frame.
+      this.driveCamera(painted, dt, holdElapsedSec);
       this.applyPresence(painted.phase === 'live', painted);
       applyFrame(this.refs, painted, dt, this.pitchElapsed, this.draftProtected, {
         readability: this.screenCue === null,
@@ -2932,8 +2938,6 @@ export class GameView {
         holdElapsedSec,
         stealRun: this.stealRunView(),
         pickoffThrow: this.pickoffThrowView(),
-        // One frame stale on purpose: the camera moves after the frame is
-        // applied, and a 16ms-old eye moves the cue by under a percent.
         cameraAt: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
         ballProjection: { verticalFovDeg: this.camera.fov, viewportHeightPx: this.canvas.clientHeight },
       });
@@ -2941,7 +2945,6 @@ export class GameView {
       this.updateDraftPresentation(dt);
       this.animateCpuSwing();
       this.paintPlateCues();
-      this.driveCamera(painted, dt, holdElapsedSec);
       this.teamMarkers.visible = painted.phase === 'live' && !this.screenCue;
       if (this.teamMarkers.visible) this.teamMarkers.paint(this.refs.kids, this.playingColors, jerseyHex);
       // Use the far bag as the common projection so all four rings have
@@ -3514,7 +3517,8 @@ export class GameView {
         frame.half,
         frame.phase === 'windup' && this.deliveryStarted && controls.pitch ? 'between' : frame.phase,
         frame.phase === 'pitch' && frame.steal !== null ? this.character(frame.steal.runnerId).name : false,
-        this.inputs.throwDown !== undefined
+        this.inputs.throwDown !== undefined,
+        controls.bat && this.storiesOn && !!frame.batterId && ballSeenFrac(this.character(frame.batterId)) < 1
       );
       if (final) {
         hint = '🏁 GAME OVER';
@@ -3548,7 +3552,7 @@ export class GameView {
         } else if (frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
         else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
         else if (controls.run && runner) hint = queuedRunHint(runner.to);
-        else if (controls.run) hint = flyRunHint(frame.play) || hint;
+        else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;
         else if (route) hint = route;
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
       } else if (frame.phase === 'windup' || frame.phase === 'pitch') {

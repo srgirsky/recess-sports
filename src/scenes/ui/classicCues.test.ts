@@ -5,7 +5,7 @@ import { openingOrder } from '../../systems/lineup';
 import { getFeatures } from '../../systems/mode';
 import { pitchRelease } from '../../systems/pitch';
 import { neverSwings, zoneScaleFor } from '../../systems/quirks';
-import { batPrompt, missedPitch, moundCue, pathPrompt, pitchDriftTip, pitchPrompt, swingCue, throwPrompt } from './classicCues';
+import { batPrompt, missedPitch, moundCue, pathPrompt, pitchDriftTip, pitchPrompt, stealCall, swingCue, throwPrompt } from './classicCues';
 import { chasePrompt, classicTips, traitTip } from './classicTips';
 
 const main = getFeatures('main');
@@ -35,6 +35,22 @@ describe('Classic action prompts', () => {
     expect(batPrompt(false, false, true)).toContain('LET IT GO');
     expect(batPrompt(false, true, false)).toContain('AIM');
     expect(batPrompt(false, false, false)).not.toContain('AIM');
+  });
+
+  it('warns Yaz before her ball disappears and prioritizes letting wild pitches go', () => {
+    const yaz = getCharacter('mimi_mash');
+    for (const features of [main, kid]) {
+      expect(batPrompt(false, features.battingCursor, false, true)).toContain('YAZ CLOSES HER EYES');
+      expect(batPrompt(false, features.battingCursor, true, true)).toContain('LET IT GO');
+      const tips = classicTips('bat', features, [yaz], yaz);
+      expect(tips[0][1]).toContain('disappear halfway');
+      expect(tips[0][1].includes('Aim')).toBe(!!features.battingCursor);
+    }
+  });
+
+  it('names the stolen bag or the attempted steal that caused the out', () => {
+    expect(stealCall(2, false)).toBe('CAUGHT STEALING AT 3RD!');
+    expect(stealCall(1, true)).toBe('STOLE 2ND!');
   });
 
   it('explains every signature player and skips disabled controls', () => {
@@ -77,6 +93,8 @@ describe('Classic action prompts', () => {
     expect(moundCue(PITCH_METER_MS + 450, true)).toMatchObject({ scale: 0, late: true, prompt: 'AUTO PITCH COMING!' });
     expect(moundCue(0, false).prompt).not.toContain('AGAIN');
     expect(moundCue(0, true).prompt).toContain('AGAIN');
+    expect(moundCue(0, true, true).prompt).toMatch(/AUTO AIM AT CENTER.*TAP/);
+    expect(moundCue(PITCH_METER_MS, true, true).prompt).toBe('TAP NOW!');
   });
 
   it('keeps time visible during a lock explanation and never shows zero early', () => {
@@ -134,6 +152,13 @@ describe('Classic action prompts', () => {
     expect(swingCue('good', 'perfect')).toEqual({ grade: 'good', label: 'GOOD TIMING!' });
     expect(swingCue('perfect', 'miss').label).toBe('MISS!');
     expect(swingCue('miss', 'weak').label).toBe('CONTACT!');
+  });
+
+  it('pairs extra-base risk with the available tap, including a queued turn', () => {
+    const risk = { base: 2, risky: true };
+    expect(pathPrompt(undefined, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP PATH TO TRY/);
+    expect(pathPrompt(1, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP 1ST TO STOP/);
+    expect(pathPrompt(undefined, [], false, false, { base: 4, risky: false })).toMatch(/ROOM FOR HOME.*TAP PATH TO GO/);
   });
 
   it('names the next leg and the bag that cancels the queued advance', () => {

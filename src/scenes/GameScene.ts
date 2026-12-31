@@ -84,7 +84,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, swingCue, throwPrompt } from './ui/classicCues';
+import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, stealCall, swingCue, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -115,7 +115,7 @@ import {
   type HalfInningState,
   type RunnerMove,
 } from '../systems/inning';
-import { rollSteal, cpuWantsSteal, rollPickoff, applyPickoff, stealReactBonus, stealReactionMs, canStealFrom } from '../systems/steal';
+import { liveStealPitch, rollSteal, cpuWantsSteal, rollPickoff, applyPickoff, stealReactBonus, stealReactionMs, canStealFrom } from '../systems/steal';
 import {
   alwaysBunts,
   batterInMoment,
@@ -137,6 +137,7 @@ import {
   playsWithSibling,
   withFamily,
   ballVisibleUntil,
+  swingsBlind,
   blindSwingBand,
   cannonFor,
   chaseSpeedFor,
@@ -678,7 +679,7 @@ export class GameScene extends Phaser.Scene {
   private threw = false;
   private autoThrowTimer?: Phaser.Time.TimerEvent;
   /** Main mode: the pitch kind + aim chosen before the meter starts. */
-  private selectedPitch?: { kind: PitchKind; target: PlateLoc };
+  private selectedPitch?: { kind: PitchKind; target: PlateLoc; autoAim: boolean };
   private pitchSelect?: PitchSelect;
   /** Main mode: the base a player steal was armed from this pitch. */
   private armedSteal?: 1 | 2;
@@ -3211,10 +3212,7 @@ export class GameScene extends Phaser.Scene {
     if (from === undefined || !this.features.steals) return false;
     if (!this.seatIsRemote(this.fieldingSeat()) || !this.runners.has(from)) return false;
     const applied = applyAtBat(this.halfState, result);
-    const walked = result.kind === 'ball' && applied.batterDone;
-    const live =
-      (result.kind === 'strike' || (result.kind === 'ball' && !walked)) && !isHalfOver(applied.state);
-    if (!live) return false;
+    if (!liveStealPitch(result.kind, applied)) return false;
     this.netStealTap = undefined;
     this.hostCast({ t: 'stealRace', from });
     this.setView('wide'); // the race is at the bases
@@ -3276,10 +3274,7 @@ export class GameScene extends Phaser.Scene {
       const from = this.armedSteal;
       this.armedSteal = undefined;
       const token = this.runners.get(from);
-      const liveOnPitch =
-        (result.kind === 'strike' || (result.kind === 'ball' && !walked)) &&
-        !isHalfOver(this.halfState);
-      if (token && liveOnPitch) {
+      if (token && liveStealPitch(result.kind, applied)) {
         this.setView('wide'); // the race is at the bases
         const runner = getCharacter(token.getData('id') as string);
         const catcher = getCharacter(this.fieldAssignment.find((a) => a.position === 'C')!.charId);
@@ -3379,7 +3374,8 @@ export class GameScene extends Phaser.Scene {
     from: 1 | 2,
     token: Phaser.GameObjects.Container,
     safe: boolean,
-    cpuRunner = false
+    cpuRunner = false,
+    onTag?: () => void
   ): void {
     // Net: the guest plays the same dash off this (it never rolls a race), and
     // as a mirror it must not bank juice or box lines — the next HudSnap does.
@@ -3433,9 +3429,10 @@ export class GameScene extends Phaser.Scene {
         trail.remove();
         cycle.stop(true);
         img.setFlipX(false);
+        onTag?.();
         // Color/SFX read from the PLAYER's point of view.
         if (safe) {
-          floatingText(this, to.x, to.y - 50, 'STOLE IT!', cpuRunner ? COLORS.red : COLORS.gold, 28);
+          floatingText(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 48, stealCall(from, true), cpuRunner ? COLORS.red : COLORS.gold, 28);
           this.tweens.add({ targets: img, scaleY: img.scaleY * 0.85, yoyo: true, duration: 90 });
           this.runners.set(from + 1, token);
           if (this.stealDash?.id === runnerId) this.stealDash = undefined;
@@ -3447,7 +3444,7 @@ export class GameScene extends Phaser.Scene {
           if (cpuRunner) audio.whiff();
           else audio.cheer();
         } else {
-          floatingText(this, to.x, to.y - 50, cpuRunner ? 'GOT HIM!' : 'CAUGHT!', cpuRunner ? COLORS.gold : COLORS.red, 28);
+          floatingText(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 48, stealCall(from, false), cpuRunner ? COLORS.gold : COLORS.red, 24);
           this.callIt('stealCaught', {});
           screenShake(this, 3);
           if (cpuRunner) audio.cheer();
@@ -3756,7 +3753,7 @@ export class GameScene extends Phaser.Scene {
         const waits = neverSwings(this.swinger());
         const cursor = this.features.battingCursor && this.features.pitchSelection;
         const wild = this.phase === 'pitching' && !this.pitchPlan && this.pitchIsWild;
-        text = batPrompt(waits, cursor, wild);
+        text = batPrompt(waits, cursor, wild, swingsBlind(this.swinger()));
         if (this.phase === 'pitching' && !waits && !wild && this.ringTarget) {
           if (!this.demonstratedBat) {
             this.demoPitch = this.pitchStart;
@@ -3771,7 +3768,7 @@ export class GameScene extends Phaser.Scene {
           }
         }
       } else if (this.phase === 'aiming' && !this.remoteActs()) {
-        const cue = moundCue(this.autoThrowTimer?.getElapsed() ?? 0, this.features.pitchSelection);
+        const cue = moundCue(this.autoThrowTimer?.getElapsed() ?? 0, this.features.pitchSelection, this.selectedPitch?.autoAim);
         this.ringShrink?.setScale(cue.scale).setStrokeStyle(5, cue.ready ? BALL_GREEN : COLORS.white);
         this.ringTarget?.setAlpha(cue.late ? 0.35 : 1);
         text = cue.prompt;
@@ -3886,7 +3883,7 @@ export class GameScene extends Phaser.Scene {
       this.replayFrames.push(snapshotLive(this.livePlay));
     }
     this.drainLiveEvents();
-    this.liveView.render(this.livePlay);
+    this.liveView.render(this.livePlay, this.activeLiveParams ?? this.liveParams);
     // Net host: stream this tick's events + a positions frame at NET.FRAME_HZ.
     if (this.matchType === 'net' && this.netRole === 'host') {
       if (this.livePlay.events.length > 0) {
@@ -4305,7 +4302,7 @@ export class GameScene extends Phaser.Scene {
           : undefined;
     }
     const pickBase = this.pickoffBase();
-    const confirm = (kind: PitchKind, target: PlateLoc) => {
+    const confirm = (kind: PitchKind, target: PlateLoc, autoAim = false) => {
       autoPick.remove();
       this.pitchSelect?.destroy();
       this.pitchSelect = undefined;
@@ -4316,7 +4313,7 @@ export class GameScene extends Phaser.Scene {
         this.refreshJuiceMeter();
         this.announceSpecialPitch(kind as 'crazy' | 'fireball' | 'freezeball', COLORS.gold);
       }
-      this.selectedPitch = { kind, target };
+      this.selectedPitch = { kind, target, autoAim };
       // Next tick, not now: the confirming tap's pointerdown is still being
       // dispatched, and starting the meter synchronously would let that same
       // tap fall through to the scene handler and instantly "throw" wild.
@@ -4327,7 +4324,7 @@ export class GameScene extends Phaser.Scene {
     // otherwise auto-throw over the NEXT pitch turn's fresh menu).
     this.pitchAutoPick?.remove(false);
     const autoPick = this.time.delayedCall(FLOW.PITCH_CLOCK_MS, () => {
-      if (this.pitchSelect) confirm(this.pitchSelect.selected, { x: 0, y: 0 });
+      if (this.pitchSelect) confirm(this.pitchSelect.selected, { x: 0, y: 0 }, true);
     });
     this.pitchAutoPick = autoPick;
     this.pitchSelect?.destroy();
@@ -4595,7 +4592,7 @@ export class GameScene extends Phaser.Scene {
     this.scheduleDodge(plan, () => true);
     if (this.cpuStealFrom !== undefined) {
       // A tap after release stays armed if this pitch allows a steal.
-      const cue = this.showStealCue();
+      const cue = this.showStealCue(this.cpuStealFrom);
       this.stealTap = () => {
         this.stealQueued = true;
         this.stealTap = undefined;
@@ -4971,7 +4968,7 @@ export class GameScene extends Phaser.Scene {
       case 'stealRace':
         // We defend: the reaction is timed HERE and only the number travels.
         if (this.phase === 'ended') break;
-        this.promptStealTap((reactMs) => this.guestSend({ t: 'liveInput', stealTap: reactMs }));
+        this.promptStealTap(m.from, (reactMs) => this.guestSend({ t: 'liveInput', stealTap: reactMs }));
         break;
       case 'steal': {
         this.clearStealCue(); // the host may have timed out on a slow connection
@@ -5332,19 +5329,13 @@ export class GameScene extends Phaser.Scene {
     const from = this.cpuStealFrom;
     this.cpuStealFrom = undefined;
     const token = from !== undefined ? this.runners.get(from) : undefined;
-    const willWalk = result.kind === 'ball' && this.halfState.count.balls + 1 >= 4;
-    const live =
-      from !== undefined &&
-      token !== undefined &&
-      !willWalk &&
-      (result.kind === 'strike' || result.kind === 'ball');
-    if (!live) {
+    if (from === undefined || !token || !liveStealPitch(result.kind, applyAtBat(this.halfState, result))) {
       this.applyCpuResult(result);
       return;
     }
 
-    this.promptStealTap((reactMs) => {
-      const runner = getCharacter(token!.getData('id') as string);
+    this.promptStealTap(from, (reactMs) => {
+      const runner = getCharacter(token.getData('id') as string);
       const catcher = getCharacter(this.fieldAssignment.find((a) => a.position === 'C')!.charId);
       const reactBonus = stealReactBonus(reactMs);
       const safe = rollSteal(
@@ -5358,24 +5349,24 @@ export class GameScene extends Phaser.Scene {
         () => Math.random()
       );
       if (!safe && neverTagged(runner)) {
-        this.slipTheTag(from!, token!, runner);
-      } else {
-        this.halfState = applySteal(this.halfState, from!, safe).state;
-        this.animateSteal(from!, token!, safe, true);
-      }
-      // Keep the bases visible through the throw, tag and exit fade.
-      const settleMs = STEAL_REACT.DASH_MS + FLOW.RUN_SETTLE_PAD_MS;
-      if (isHalfOver(this.halfState)) {
-        this.refreshHud();
-        this.time.delayedCall(settleMs, () => this.endHalf());
+        this.slipTheTag(from, token, runner);
+        this.time.delayedCall(STEAL_REACT.DASH_MS + FLOW.RUN_SETTLE_PAD_MS, () => this.applyCpuResult(result));
         return;
       }
-      this.time.delayedCall(settleMs, () => this.applyCpuResult(result));
+      // Resolve the roll once. Post the out at the tag, then carry the
+      // steal call into the pitch result so a ball call can't erase it.
+      this.animateSteal(from, token, safe, true, () => {
+        this.halfState = applySteal(this.halfState, from, safe).state;
+        this.time.delayedCall(FLOW.RUN_SETTLE_PAD_MS, () => {
+          if (isHalfOver(this.halfState)) this.endHalf();
+          else this.applyCpuResult(result, { from, safe });
+        });
+      });
     }, queued);
   }
 
-  private showStealCue(): ReturnType<typeof pill> {
-    const cue = pill(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, '🚨 STEAL! TAP TO THROW!', {
+  private showStealCue(from: 1 | 2): ReturnType<typeof pill> {
+    const cue = pill(this, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, `🚨 STEAL! TAP TO THROW TO ${bagName(from + 1)}!`, {
       fill: COLORS.red,
       textColor: '#ffffff',
       fontSize: 26,
@@ -5397,9 +5388,9 @@ export class GameScene extends Phaser.Scene {
   /** Time the local defender and net guest on their own scene clocks.
    * GOLDLOG: even an armed throw creates the prompt Text before rollSteal
    * because its canvas-texture UUID draws Math.random. */
-  private promptStealTap(done: (reactMs: number) => void, queued = false): void {
+  private promptStealTap(from: 1 | 2, done: (reactMs: number) => void, queued = false): void {
     this.setView('wide');
-    this.showStealCue();
+    this.showStealCue(from);
     const start = this.time.now;
     const finish = (reactMs: number) => {
       this.clearStealCue();
@@ -5411,7 +5402,7 @@ export class GameScene extends Phaser.Scene {
     this.stealTimeout = this.time.delayedCall(READ_MS + WINDOW_MS, () => finish(WINDOW_MS));
   }
 
-  private applyCpuResult(result: AtBatResult): void {
+  private applyCpuResult(result: AtBatResult, steal?: { from: 1 | 2; safe: boolean }): void {
     const prevBatter = this.cpuBatter;
     const applied = applyAtBat(this.halfState, result);
     this.halfState = applied.state;
@@ -5461,7 +5452,12 @@ export class GameScene extends Phaser.Scene {
     if (applied.runsScored > 0)
       msg += `\n+${applied.runsScored} FOR CPU`;
     const big = walked || struckOut || applied.runsScored > 0;
-    this.flashAnnounce(msg, color, big ? FLOW.BIG_BANNER_HOLD_MS : FLOW.BANNER_HOLD_MS);
+    if (steal) {
+      const pitch = struckOut ? 'STRIKEOUT!' : result.kind === 'strike' ? 'STRIKE!'
+        : result.description.startsWith('Ball!') ? result.description : `BALL! ${result.description}`;
+      msg = `${stealCall(steal.from, steal.safe)}\n${pitch}`;
+    }
+    this.flashAnnounce(msg, steal ? (steal.safe ? COLORS.red : COLORS.gold) : color, big ? FLOW.BIG_BANNER_HOLD_MS : FLOW.BANNER_HOLD_MS);
     this.refreshHud();
     this.hostCast({ t: 'atBat', result, movements: applied.movements, hud: this.hudSnap() });
 

@@ -24,6 +24,11 @@ describe('play callouts', () => {
     ).toEqual({ kind: 'ball', label: 'WALK!', detail: null });
   });
 
+  it('distinguishes running all the way home from clearing the fence', () => {
+    expect(playCalloutFor(event({ t: 'contact', hit: 'HR', insidePark: true })))
+      .toEqual({ kind: 'homer', label: 'HOME RUN!', detail: 'INSIDE THE PARK' });
+  });
+
   it('uses the resolved play rather than guessing from a frame', () => {
     expect(playCalloutFor(event({ t: 'contact', hit: '2B', foul: false, flyCaught: false, timingErrorSec: 0.03 })))
       .toEqual({ kind: 'safe', label: 'SAFE!', detail: 'DOUBLE' });

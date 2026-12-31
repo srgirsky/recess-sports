@@ -34,7 +34,8 @@ import {
   type PositionId,
   type Vec,
 } from '../../systems/geometry';
-import type { LivePlayState, LiveEvent } from '../../systems/liveplay';
+import type { LiveParams } from '../../systems/mode';
+import { extraBaseAdvice, type LivePlayState, type LiveEvent } from '../../systems/liveplay';
 import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
@@ -489,7 +490,7 @@ export class LivePlayView {
   }
 
   /** Place everything the sim owns for this frame (live loop AND replay). */
-  render(s: LivePlayState): void {
+  render(s: LivePlayState, params?: LiveParams): void {
     // Fielders (index 0 = the mound pitcher sprite).
     s.fielders.forEach((f, i) => {
       const q = project(f.pos);
@@ -525,16 +526,22 @@ export class LivePlayView {
     if (this.runPaths) {
       const g = this.runPaths.clear();
       const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
-      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2, s.flyCaught || !!this.catchCall);
+      const advice = params ? extraBaseAdvice(s, params) : undefined;
+      const pathColor = advice?.risky ? 0xff9862 : 0x8aff91;
+      this.baseRings.forEach((ring, i) => ring.setStrokeStyle(
+        advice?.base === i + 1 ? 9 : 5, advice?.base === i + 1 ? pathColor : COLORS.gold, 0.95
+      ));
+      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2,
+        s.flyCaught || !!this.catchCall, advice);
       if (this.pathCue && this.pathCue.label.text !== prompt) {
-        this.pathCue.setText(prompt, queued.length ? 0x8aff91 : COLORS.gold);
+        this.pathCue.setText(prompt, queued.length || advice ? pathColor : COLORS.gold);
         row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
       }
       for (const r of queued) {
         const a = project(basePos(r.to)), b = project(basePos(r.to + 1));
         g.lineStyle(8, COLORS.ink, 0.85).lineBetween(a.x, a.y, b.x, b.y);
-        g.lineStyle(5, 0x8aff91, 1).lineBetween(a.x, a.y, b.x, b.y);
-        g.lineStyle(6, 0x8aff91, 1).strokeCircle(b.x, b.y, 23);
+        g.lineStyle(5, pathColor, 1).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(6, pathColor, 1).strokeCircle(b.x, b.y, 23);
       }
       for (const r of s.runners) {
         if (r.done !== null || r.returning || r.tagging) continue;
@@ -545,7 +552,7 @@ export class LivePlayView {
         const angle = Math.atan2(b.y - a.y, b.x - a.x);
         const x = (a.x + b.x) / 2;
         const y = (a.y + b.y) / 2;
-        for (const [width, color] of [[10, COLORS.ink], [6, r.hold ? COLORS.gold : 0x8aff91]]) {
+        for (const [width, color] of [[10, COLORS.ink], [6, advice?.base === from + 1 ? pathColor : r.hold ? COLORS.gold : 0x8aff91]]) {
           g.lineStyle(width, color, 0.95);
           for (const offset of [-0.7, 0.7]) {
             g.lineBetween(x, y, x - 15 * Math.cos(angle + offset), y - 15 * Math.sin(angle + offset));

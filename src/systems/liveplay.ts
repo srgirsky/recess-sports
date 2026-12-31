@@ -193,6 +193,8 @@ export interface LivePlayState {
   active: number;
   /** Where the chaser is headed to meet a loose ball, and when (see fielding.ts). */
   chase?: { point: Vec; ms: number };
+  /** Original landing ring while the defender keeps a drag on it through a bounce. */
+  heldLanding?: Vec;
   /** A nearby bag's own defender can carry the ball there on a base tap. */
   carryTo?: 1 | 2 | 3 | 4;
   /** Keep explaining an overthrow until somebody recovers the ball. */
@@ -473,6 +475,9 @@ function moveBall(s: LivePlayState, dtMs: number, params: LiveParams): void {
       // Dropped in — and it BOUNCES: diminishing hops carry it past the
       // landing spot before it settles into a roll. Deterministic (no rng),
       // so kid-mode sims stay byte-identical.
+      // A held landing ring follows the bounce even when a carom rewrites
+      // launch.landing. moveFielders keeps this only for a drag on the ring.
+      if (s.mode === 'defense') s.heldLanding = s.launch.landing;
       b.phase = 'rolling';
       b.height = 0;
       b.rollV = 0;
@@ -627,6 +632,9 @@ function moveFielders(
     // chalk, but the kid stops at the wall.
     const step = (params.fielderSpeed * statSpeedMult(chaser) * dtMs) / 1000;
     const steering = inputs.pointer && (inputs.pointerActive ?? true);
+    if (s.heldLanding && (!steering || dist(inputs.pointer!, s.heldLanding) > params.pickupRadius)) {
+      s.heldLanding = undefined;
+    }
     if (s.carryTo && chaser.hasBall && !inputs.throwTo) {
       const bag = basePos(s.carryTo);
       chaser.pos = moveToward(chaser.pos, bag, step);
@@ -634,7 +642,8 @@ function moveFielders(
       if (dist(chaser.pos, bag) <= RUN2.SAFE_RADIUS) s.carryTo = undefined;
     } else if (steering) {
       s.lastSteerAt = s.elapsed;
-      let next = moveToward(chaser.pos, inputs.pointer!, step);
+      const target = s.heldLanding ? chaseTarget(s) : inputs.pointer!;
+      let next = moveToward(chaser.pos, target, step);
       if (params.assist === 'magnet' && ballBusy && params.assistBlend > 0) {
         // Magnet assist: bend the step toward the ball. Both candidate points
         // are within `step` of the kid, so the blend never exceeds speed.
@@ -1023,6 +1032,7 @@ function secureBall(s: LivePlayState, fielderIdx: number): void {
   s.fielders.forEach((f, i) => (f.hasBall = i === fielderIdx));
   s.heldAt = s.elapsed;
   s.wildLoose = false;
+  s.heldLanding = undefined;
   s.carryTo = undefined;
   // Whoever HAS the ball is who you steer. This is the single choke point for
   // every possession change (fly catch, pickup, and the cover fielder taking a
@@ -1604,6 +1614,47 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
   }
 }
 
+export interface ExtraBaseAdvice {
+  base: number;
+  risky: boolean;
+}
+
+/** A conservative read for the lead runner, never an order. Compare the
+ *  whole trip (including the rest of the current leg) to a clean pickup
+ *  and throw. Only count relay protection once the cutoff actually starts:
+ *  a bounce can carry the ball back into direct throwing range. */
+export function extraBaseAdvice(s: LivePlayState, params: LiveParams): ExtraBaseAdvice | undefined {
+  if (!params.manualBaserunning || s.mode !== 'offense' || s.phase !== 'live' ||
+      s.flyCaught || s.ball.phase === 'flight') return;
+  const live = leadFirst(s.runners.filter(r => !r.done));
+  const r = live[0];
+  if (!r || r.returning || r.tagging || r.to < 1 || r.to >= 4 || r.to < r.from ||
+      r.autoAdvance || (r.from !== r.to && !isForced(s, r) && !r.queued) ||
+      live.some(o => o !== r && (o.queued || o.autoAdvance || o.tagging || o.to >= r.to))) return;
+
+  const base = r.to + 1;
+  const turnMs = r.to === r.from ? 0 : (1 - r.progress) * r.legMs;
+  const b = s.ball;
+  const waitMs = Math.max(0, params.cpuThrowDelayMs - (s.elapsed - s.heldAt));
+  if (s.relay && !s.relay.delivered) {
+    // The defence concedes a leg already underway when the relay arrives.
+    const inAir = b.throw ? b.throw.totalMs - b.throw.t : 0;
+    const remaining = LIVE.RELAY.MAX_LEGS - s.relay.legs - 1;
+    const earliest = (b.phase === 'thrown' ? inAir : waitMs) + remaining * params.cpuThrowDelayMs;
+    return { base, risky: turnMs + RUN2.BASE_DWELL_MS >= earliest };
+  }
+  const f = s.fielders[s.active];
+  const reach = params.cpuPickupRadius * (f.reach ?? 1);
+  // A grounder can roll *to* its fielder. Don't recommend running just
+  // because the ball is still far from their glove at contact.
+  const pickup = b.phase === 'rolling' ? chaseTarget(s) : b.pos;
+  const pickupMs = 1000 * Math.max(0, dist(pickup, f.pos) - reach) / chaseSpeedOf(s, params, f);
+  const readyMs = b.phase === 'rolling' ? pickupMs + params.cpuThrowDelayMs : waitMs;
+  const throwMs = 1000 * dist(pickup, basePos(base)) / (params.cpuThrowSpeed * cannonOf(f));
+  const runMs = turnMs + 1000 * BASEPATH_PX / r.speed;
+  return { base, risky: b.phase === 'thrown' || runMs + RUN2.BASE_DWELL_MS >= readyMs + throwMs };
+}
+
 /** Start a runner's next leg if the base ahead is genuinely open. */
 function startLeg(s: LivePlayState, r: RunnerState, autoAdvance?: RunnerState['autoAdvance']): void {
   if (r.done !== null || r.returning || r.to !== r.from) return;
@@ -1627,7 +1678,8 @@ function startLeg(s: LivePlayState, r: RunnerState, autoAdvance?: RunnerState['a
 function checkTermination(s: LivePlayState, params: LiveParams): void {
   if (s.phase === 'done') return;
 
-  if (s.outsBefore + s.outs >= 3) {
+  // Nobody can make a play after the last runner scores, even on a loose ball.
+  if (halfHasThreeOuts(s) || s.runners.every(r => r.done !== null)) {
     endPlay(s);
     return;
   }
@@ -1945,7 +1997,7 @@ function describePlay(s: LivePlayState, batterBase: Base): string {
   else if (s.flyCaught) line = 'CAUGHT IT!';
   else if (s.outs === 1) line = s.forcedRunnerOut ? 'RUNNER OUT!' : 'OUT!';
   // Name the hit that put the batter on base, including after an auto pitch.
-  else line = ['SAFE!', 'HIT! SAFE AT 1ST!', 'HIT! SAFE AT 2ND!', 'HIT! SAFE AT 3RD!', 'HOME RUN!'][batterBase];
+  else line = ['SAFE!', 'HIT! SAFE AT 1ST!', 'HIT! SAFE AT 2ND!', 'HIT! SAFE AT 3RD!', 'INSIDE-THE-PARK HOMER!'][batterBase];
   if (s.runs > 0) line += `\n+${s.runs} RUN${s.runs > 1 ? 'S' : ''}!`;
   return line;
 }

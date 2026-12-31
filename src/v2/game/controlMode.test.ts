@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { controlHint, controlsAt, humanSideOf, openingBeat, playerOf, type PlayerControlMode } from './controlMode';
 
 describe('focused game controls', () => {
+  it('explains the missing guide for an eyes-closed batter without covering a steal', () => {
+    expect(controlHint('both', 'top', 'windup', false, false, true)).toContain('EYES CLOSED');
+    expect(controlHint('both', 'top', 'pitch', false, false, true)).toContain('TAP');
+    expect(controlHint('both', 'top', 'pitch')).not.toContain('EYES CLOSED');
+    expect(controlHint('versus', 'top', 'pitch', 'Lu', false, true)).toContain('THROW');
+    expect(controlHint('watch', 'top', 'pitch', false, false, true)).toBe('');
+  });
+
   it('opens with a beat only when a solo batter faces the CPU', () => {
     for (const mode of ['both', 'batting', 'pitching', 'versus', 'home', 'watch'] as const) {
       expect(openingBeat(mode, false)).toBe(controlsAt(mode, 'top').bat && !controlsAt(mode, 'top').pitch);

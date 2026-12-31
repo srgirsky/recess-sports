@@ -4,7 +4,7 @@ import { decideAfterHalf, isWalkOff, shouldSkipBottom } from '../../systems/game
 import type { LiveFrame } from '../sim/game';
 import { GAME } from '../sim/params';
 import { isFair } from '../sim/field';
-import { isCatchableFly, type PlayState } from '../sim/play';
+import { extraBaseRisk, isCatchableFly, type PlayState } from '../sim/play';
 
 export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore' | 'awayScore' | 'outs'>, regulation: number): boolean {
   if (frame.outs < 3) return false;
@@ -31,6 +31,12 @@ export function flyRunHint(play: PlayState): string {
 }
 
 const BAG_NAMES = ['', '1ST', '2ND', '3RD', 'HOME'];
+export function extraBaseHint(play: PlayState): string {
+  const extra = extraBaseRisk(play);
+  if (!extra) return '';
+  const bag = BAG_NAMES[extra.base];
+  return extra.risky ? `⚠ ${bag} IS RISKY · TAP PATH TO TRY` : `👟 TRY ${bag} · TAP THE PATH`;
+}
 export function queuedRunHint(to: number): string {
   return `✅ GO TO ${BAG_NAMES[to + 1]} · TAP ${BAG_NAMES[to]} TO STOP`;
 }

@@ -86,6 +86,14 @@ can still play, but saves and preferences may disappear on reload.
   explain what they do and show when they are on.
 - Aim to swing when the rings meet in Classic. A tap a little before or
   after that instant still counts. Tap during an instant replay to skip it.
+- In either game, holding the landing marker keeps your fielder chasing
+  after a bounce. Drag away to steer somewhere else. When you’re batting,
+  **Eyes Closed** means Yaz loses sight of the pitch partway through.
+  Watch early and time your tap.
+- When stretching a hit, **Risky** means the defense may reach the next
+  base first. Tap the path to try anyway. To cancel a second leg before
+  reaching first, tap first. In Classic the steal call names the bag and
+  stays up with the pitch result.
 - With fewer than two outs, wait for a fly to land or be caught before
   sending a runner. An early start can cost an extra out on a catch.
 

@@ -2,7 +2,7 @@
 // The simulation owns the outcome. These also serve the phone and guest HUD.
 import { ERRORS, LIVE, PITCH_METER_MS, PITCH_TIMING, PLATE_VIEW, PLATE_ZONE } from '../../config';
 import type { SwingBand } from '../../systems/atbat';
-import type { RunnerState } from '../../systems/liveplay';
+import type { ExtraBaseAdvice, RunnerState } from '../../systems/liveplay';
 import { pitchRelease } from '../../systems/pitch';
 import type { PlateLoc } from '../../systems/pitchkind';
 
@@ -14,14 +14,15 @@ export function pitchPrompt(seconds: number, lockedCost?: number, zoneScale = 1)
 
 // Evaluate the same release clock for the ring, its cue and a real tap.
 // Continue through the target instead of pinning a late ring at perfect.
-export function moundCue(elapsed: number, picked: boolean) {
+export function moundCue(elapsed: number, picked: boolean, autoAim = false) {
   const { band, error } = pitchRelease(elapsed);
   const ready = band === 'perfect' || band === 'good';
   const late = error > 0 && !ready;
   const scale = Math.max(0, 1 - (PLATE_VIEW.METER_RING.START_SCALE - 1) *
     Math.sin(Math.PI / 2 * error / PITCH_METER_MS));
-  const prompt = ready ? 'TAP NOW!' : late ? 'AUTO PITCH COMING!' : picked
-    ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
+  const prompt = ready ? 'TAP NOW!' : late ? 'AUTO PITCH COMING!'
+    : autoAim ? 'AUTO AIM AT CENTER · TAP WHEN RINGS MEET'
+    : picked ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
   return { scale, ready, late, prompt };
 }
 
@@ -54,9 +55,10 @@ export function swingCue(timed: SwingBand, contact: SwingBand): { grade: SwingBa
   return { grade: 'weak', label: 'CONTACT!' };
 }
 
-export function batPrompt(waiting: boolean, cursor: boolean, wild: boolean): string {
+export function batPrompt(waiting: boolean, cursor: boolean, wild: boolean, blind = false): string {
   if (waiting) return '🚶 WINNIE WAITS FOR 4 BALLS → 1ST';
   if (wild) return 'RED RING · LET IT GO';
+  if (blind) return '🙈 YAZ CLOSES HER EYES · TIME YOUR TAP';
   return cursor ? 'AIM THE BLUE DOT · TAP WHEN RINGS MEET' : 'TAP WHEN THE RINGS MEET';
 }
 
@@ -68,9 +70,19 @@ export function throwPrompt(power: number, errors: boolean): string {
 
 export const bagName = (base: number): string => ['HOME', '1ST', '2ND', '3RD', 'HOME'][base];
 
+export function stealCall(from: 1 | 2, safe: boolean): string {
+  return `${safe ? 'STOLE' : 'CAUGHT STEALING AT'} ${bagName(from + 1)}!`;
+}
+
 type PathRunner = Pick<RunnerState, 'from' | 'to' | 'autoAdvance' | 'done' | 'returning' | 'tagging' | 'startBase' | 'queued'>;
 
-export function pathPrompt(next: number | undefined, runners: readonly PathRunner[] = [], flyRisk = false, caught = false): string {
+export function pathPrompt(
+  next: number | undefined,
+  runners: readonly PathRunner[] = [],
+  flyRisk = false,
+  caught = false,
+  advice?: ExtraBaseAdvice
+): string {
   const tagging = runners.find(r => !r.done && r.tagging);
   if (tagging) return `CAUGHT! RUN BACK TO ${bagName(tagging.startBase)}`;
   if (caught && runners.some(r => !r.done && r.from > 0 && r.from === r.to)) {
@@ -83,8 +95,12 @@ export function pathPrompt(next: number | undefined, runners: readonly PathRunne
       ? `FLY BALL · TAP ${bagName(off.startBase)} TO GO BACK`
       : 'FLY BALL · WAIT FOR THE CATCH!';
   }
+  if (advice?.risky && next !== undefined) return `${bagName(advice.base)} IS RISKY · TAP ${bagName(next)} TO STOP`;
   if (next !== undefined) return `${bagName(next)} THEN ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;
   const auto = runners.find(r => r.autoAdvance && !r.done && !r.returning && !r.tagging && r.from < r.to);
+  if (!auto && advice) return advice.risky
+    ? `${bagName(advice.base)} IS RISKY · TAP PATH TO TRY`
+    : `ROOM FOR ${bagName(advice.base)} · TAP PATH TO GO`;
   if (!auto) return 'TAP PATH TO GO  ·  TAP OLD BASE TO HOLD';
   const why = auto.autoAdvance === 'relay' ? 'LONG THROW' : 'DEEP HIT';
   const back = runners.some(r => r !== auto && !r.done && r.to === auto.from)

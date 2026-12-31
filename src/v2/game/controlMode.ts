@@ -67,7 +67,8 @@ export function controlHint(
    * runner break, so the hint says who is going.
    */
   stealing: string | false = false,
-  throwQueued = false
+  throwQueued = false,
+  eyesClosed = false
 ): string {
   const controls = controlsAt(mode, half);
   if (phase === 'pitch' && controls.field && stealing && throwQueued) return '✅ THROW READY!';
@@ -76,11 +77,16 @@ export function controlHint(
     const field = `P${playerOf(half, 'field')}`;
     if (phase === 'windup') return `👆 ${field}: AIM AT THE BOX · TAP TO PITCH`;
     if (phase === 'pitch' && stealing) return `🚨 ${field}: ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
+    if (phase === 'pitch' && eyesClosed) return `🙈 ${bat}: EYES CLOSED · AIM ↕ & TAP`;
     if (phase === 'pitch') return `🏏 ${bat}: AIM ↕ · TAP AS BALL ARRIVES`;
     if (phase === 'live') return `🧤 ${field}: DRAG TO RUN · TAP A BASE TO THROW`;
     return '';
   }
   if (phase === 'windup' && controls.pitch) return '👆 AIM AT THE BOX · TAP TO PITCH';
+  if (eyesClosed && controls.bat) {
+    if (phase === 'windup') return '🙈 EYES CLOSED · WATCH EARLY';
+    if (phase === 'pitch') return '🙈 EYES CLOSED · AIM ↕ & TAP';
+  }
   if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL · AIM ↕';
   if (phase === 'pitch' && controls.field && stealing) return `🚨 ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
   if (phase === 'pitch' && controls.bat) return '🏏 AIM ↕ · TAP AS BALL ARRIVES';

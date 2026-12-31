@@ -5,7 +5,14 @@
 // ---------------------------------------------------------------------------
 
 import { PICKOFF, QUIRKS, STEAL_REACT, type PitchKind } from '../config';
-import type { HalfInningState } from './inning';
+import { isHalfOver, type ApplyResult, type HalfInningState } from './inning';
+import type { AtBatKind } from './atbat';
+
+/** A steal can follow a strike or a non-walk ball. The pitch itself gets
+ * priority if it ends the half, e.g. a two-out strikeout. */
+export function liveStealPitch(kind: AtBatKind, pitch: ApplyResult): boolean {
+  return !isHalfOver(pitch.state) && (kind === 'strike' || (kind === 'ball' && !pitch.batterDone));
+}
 
 export interface StealSpec {
   /** The runner's speed stat (1-10). */

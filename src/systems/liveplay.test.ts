@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { LIVE, ERRORS, RUN2 } from '../config';
 import type { Character } from '../data/types';
-import { resolveContact, type Launch } from './atbat';
+import { buildLaunch, resolveContact, type Launch } from './atbat';
 import { resolveLiveParams, type LiveParams } from './mode';
 import {
   HOME,
@@ -34,6 +34,7 @@ import {
   startLivePlay,
   stepLivePlay,
   finishLivePlay,
+  extraBaseAdvice,
   rollCatch,
   rollThrowError,
   canCarryTo,
@@ -327,6 +328,39 @@ describe('live play: fielding assist', () => {
     expect(events.some((e) => e.t === 'catch')).toBe(false);
     // The chaser obeyed the pointer, not the ball.
     expect(dist(end.fielders[end.active].pos, clampToField(end.geo, corner))).toBeLessThan(30);
+  });
+
+  it.each([
+    { params: main, q: 0.3, spray: 0.18 },
+    { params: kid, q: 0.1, spray: 0.49 },
+  ])('follows a bounce when a drag stays on the landing marker ($params.assist)', ({ params, q, spray }) => {
+    const launch = buildLaunch({
+      band: 'good', forceType: 'liner', q, typeBias: 0, rng: () => 0.5, sprayT: () => spray,
+    });
+    // Read the liner for a second, then drag from the fielder to the ring
+    // and keep holding. The hop carries the ball far past the old ring.
+    const { s, events } = runPlay(start(params, launch), params, state => ({
+      pointer: state.elapsed < 1000 ? state.fielders[state.active].home : launch.landing,
+      pointerActive: true,
+    }));
+    expect(events.some(e => e.t === 'pickup')).toBe(true);
+    expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+    expect(s.runs).toBe(0);
+  });
+
+  it('lets a fresh drag leave the old landing ring, then ends when the last run scores', () => {
+    const launch = buildLaunch({ band: 'good', forceType: 'liner', q: 0.3, typeBias: 0,
+      rng: () => 0.5, sprayT: () => 0.18 });
+    const { s, events } = runPlay(start(main, launch), main, state => ({
+      pointer: state.elapsed < 1000 ? state.fielders[state.active].home
+        : state.elapsed < 1700 ? launch.landing : FIRST,
+      pointerActive: true,
+    }));
+    expect(events.some(e => e.t === 'pickup')).toBe(false);
+    expect(s.runs).toBe(1);
+    expect(s.events.map(e => e.t)).toContain('score');
+    expect(finishLivePlay(s).description).toContain('INSIDE-THE-PARK HOMER!');
+    expect(s.elapsed).toBeLessThan(main.maxPlayMs);
   });
 
   it('a stale pointer yields to auto: pointerActive false behaves like no input', () => {
@@ -1877,6 +1911,41 @@ describe('orders while approaching a bag', () => {
     baseRunners: base ? [{ base, charId: 'lead', speed: 9 }] : [], defense: DEFENSE, outs, params,
   });
   const tick = (s: LivePlayState, input: LiveInputs = {}) => stepLivePlay(s, input, 50, params, () => 0.95);
+  it('warns about a risky stretch without taking away send or cancel', () => {
+    const s = setup();
+    const r = s.runners[0];
+    expect(extraBaseAdvice(s, params)).toBeUndefined(); // airborne
+    s.ball.phase = 'rolling';
+    s.ball.pos = { x: 380, y: 201 };
+    r.progress = 0.45;
+    const before = structuredClone(s);
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: true });
+    expect(s).toEqual(before);
+    tick(s, { queueRunner: 'bat' });
+    expect(r.queued).toBe(true);
+    expect(extraBaseAdvice(s, params)?.risky).toBe(true);
+    tick(s, { holdRunner: 'bat' });
+    expect(r.queued).toBe(false);
+    expect(r.hold).toBe(true);
+  });
+  it('reads the remaining leg against a relay and skips automatic or unavailable turns', () => {
+    const s = setup();
+    const r = s.runners[0];
+    s.ball.phase = 'held';
+    s.relay = { cutoff: 3, spot: SECOND, legs: 0, delivered: false, committed: [] };
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: true });
+    r.progress = 0.95;
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: false });
+    r.from = 1;
+    r.to = 2;
+    r.autoAdvance = 'relay';
+    expect(extraBaseAdvice(s, params)).toBeUndefined();
+    const occupied = setup(0, 2);
+    occupied.ball.phase = 'rolling';
+    expect(extraBaseAdvice(occupied, params)?.base).toBe(3);
+    occupied.flyCaught = true;
+    expect(extraBaseAdvice(occupied, params)).toBeUndefined();
+  });
   it('rounds first once without another tap, even on a last-frame order', () => {
     for (const fraction of [0, .999]) {
       const s = setup();

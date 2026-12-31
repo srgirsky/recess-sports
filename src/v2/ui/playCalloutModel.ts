@@ -153,7 +153,7 @@ export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1, under
       detail: extra ? outAt + ' · ' + extra : outAt,
     };
   }
-  if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: 'TOUCH ’EM ALL' };
+  if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: e.insidePark ? 'INSIDE THE PARK' : 'TOUCH ’EM ALL' };
   if (e.hit === 'out') return { kind: 'out', label: 'OUT', detail: e.flyCaught ? 'NICE CATCH' : null };
   const detail = e.hit === '1B' ? 'SINGLE' : e.hit === '2B' ? 'DOUBLE' : 'TRIPLE';
   return { kind: 'safe', label: 'SAFE!', detail };

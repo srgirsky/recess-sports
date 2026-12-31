@@ -51,7 +51,10 @@ export function classicTips(
   const tips: Tip[] = [];
   const waits = batter?.quirk === 'never_swings';
   const bunts = batter?.quirk === 'always_bunts';
-  const swing: Tip = ['🏏 Swing', features.battingCursor && features.pitchSelection
+  const blind = batter?.quirk === 'eyes_closed';
+  const swing: Tip = blind ? ['🙈 Yaz closes her eyes', features.battingCursor
+    ? 'Aim at the gold circle. The ball and white ring disappear halfway. Remember when to tap!'
+    : 'The ball and white ring disappear halfway. Remember when to tap!'] : ['🏏 Swing', features.battingCursor && features.pitchSelection
     ? 'Move the blue dot into the gold circle. Tap there when the white ring meets it.'
     : 'Tap when the white ring meets the gold one. Let a red pitch go.'];
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
@@ -104,7 +107,7 @@ export function classicTips(
   }
   if (features.juice) tips.splice(2, 0, ['⚡ Juice', 'Good plays fill the bar. A lock means you need more juice. The number is the cost.']);
   for (const kid of kids) {
-    if (waits && kid.id === batter.id) continue;
+    if ((waits || blind) && kid.id === batter?.id) continue;
     const tip = traitTip(kid);
     if (tip) tips.push(tip);
   }

@@ -255,6 +255,8 @@ export interface Retirement {
 export interface PlayState {
   /** True on offense, false on defense, absent for two CPU teams. */
   humanRunning?: boolean;
+  /** A drag on the marker may outlive that marker. Stored by value for online play. */
+  drag?: Vec2 & { onMarker: boolean };
   phase: 'live' | 'done';
   elapsedSec: number;
   geo: FieldGeometry;
@@ -771,7 +773,9 @@ function assignCover(s: PlayState): void {
 
 function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): void {
   const ballP = { x: s.ball.p.x, z: s.ball.p.z };
-  const inAir = (s.humanRunning === false ? isCatchableFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
+  const useMarker = s.humanRunning === false || inputs.pointer !== undefined;
+  const inAir = (useMarker ? isCatchableFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
+  if (!inputs.pointer && s.drag) s.drag = undefined;
   const route = manualRoute(s);
   for (let i = 0; i < s.fielders.length; i++) {
     const f = s.fielders[i];
@@ -789,9 +793,19 @@ function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): voi
       // v1's 11.36ft, so that constant means something entirely different here
       // and porting it would be the unit confusion v2 exists to delete.
       // `sim.fieldingInput` measures what raw steering actually costs.
-      target = inputs.pointer
-        ? clampToField(s.geo, inputs.pointer)
-        : chaseTarget(s.trace, ballP, s.chase, inAir);
+      const pointer = inputs.pointer;
+      target = chaseTarget(s.trace, ballP, s.chase, inAir);
+      if (pointer) {
+        // Aiming at the first bounce is useful only until the ball rolls
+        // past. Once that marker moves out of reach, resume the chase.
+        // An unrelated destination stays literal, and moving a finger
+        // gives a fresh command, even if it returns to the old marker.
+        const onMarker = dist(pointer, target) <= reachFt();
+        if (pointer.x !== s.drag?.x || pointer.z !== s.drag.z) {
+          s.drag = { x: pointer.x, z: pointer.z, onMarker };
+        }
+        if (!s.drag.onMarker || onMarker) target = clampToField(s.geo, pointer);
+      }
     } else if (i === s.heldBy) {
       target = route?.carry ? basePos(route.base) : s.queuedThrow ? f.p : carrierTarget(s, f);
     } else if (s.throw?.relayBase && s.throw.target.kind === 'fielder' && s.throw.target.idx === i) {
@@ -1548,6 +1562,22 @@ function baseIsOpen(s: PlayState, r: RunnerState, to: Base): boolean {
 }
 
 /**
+ * Preview one optional extra leg. Include the ground still to cover on
+ * this leg and the runner’s momentum. A tap can override a risky race.
+ */
+export function extraBaseRisk(s: PlayState): { base: 2 | 3 | 4; risky: boolean } | null {
+  if (!s.humanRunning || s.phase !== 'live' || s.homeRun || s.foul || s.trace.leftPark ||
+      s.flyCaught || isCatchableFly(s) || s.runners.some(r => r.queued)) return null;
+  const runner = s.runners.find(r => !r.done && r.to > r.from && r.to < 4 && !r.turnPending &&
+    baseIsOpen(s, r, (r.to + 1) as Base));
+  if (!runner) return null;
+  const base = (runner.to + 1) as 2 | 3 | 4;
+  const distance = remainingFt(runner) + dist(basePos(runner.to), basePos(base));
+  const time = sprintTimeForFt(distance, runner.topFts, runner.accelFtS2, runner.speedFts);
+  return { base, risky: time + PLAY.THROW_MARGIN_SEC >= ballSecTo(s, base) };
+}
+
+/**
  * Would this runner beat the ball to the next bag?
  *
  * Asked from a standing start, with the same margin the defence uses when it
@@ -1607,6 +1637,12 @@ function checkTermination(s: PlayState): void {
       s.events.push({ t: 'score', runner: r.charId });
     }
     s.events.push({ t: 'homeRun' });
+    return endPlay(s);
+  }
+
+  // A loose ball needs collecting only while someone can still advance
+  // or be retired. Once the last runner scores there is no play left.
+  if (s.heldBy === null && !s.throw && s.landedAtSec !== null && s.runners.every(r => r.done !== null)) {
     return endPlay(s);
   }
 

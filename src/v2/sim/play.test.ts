@@ -21,6 +21,7 @@ import { describe, it, expect } from 'vitest';
 import {
   beginPlay,
   plannedThrow,
+  extraBaseRisk,
   finishPlay,
   simulatePlay,
   stepPlay,
@@ -88,6 +89,36 @@ function play(sp: PlaySpec, seed = 'play-tests', dt = TICK) {
   }
   return { s, events, trail, outcome: finishPlay(s) };
 }
+
+describe('advice on stretching a hit', () => {
+  it('compares the next leg with the throw without changing a runner’s orders', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'run' }), makeRng('stretch'));
+    stepPlay(s, TICK);
+    const runner = s.runners[0];
+    expect(runner.to).toBe(1);
+    s.heldBy = 0;
+    const before = { ...runner };
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    expect(runner).toEqual(before);
+    s.heldBy = null;
+    s.ballPhase = 'atRest';
+    s.ball.p.z = 190;
+    s.fielders[s.active].p = basePos(1);
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: false });
+    runner.queued = true;
+    expect(extraBaseRisk(s)).toBeNull();
+    runner.queued = false;
+    s.runners.push({ ...runner, charId: 'other', from: 2, to: 2 });
+    expect(extraBaseRisk(s)).toBeNull();
+  });
+
+  it('leaves the catch and tag-up decision alone', () => {
+    const s = beginPlay(spec(GAP, { control: 'run' }), makeRng('air'));
+    expect(extraBaseRisk(s)).toBeNull();
+    s.flyCaught = true;
+    expect(extraBaseRisk(s)).toBeNull();
+  });
+});
 
 const kinds = (events: PlayState['events']) => events.map((e) => e.t);
 
@@ -837,6 +868,53 @@ describe('★ PlayInputs is finally read', () => {
     expect(misSteered, 'a deliberate mis-steer must cost most catches').toBeLessThan(
       cpuCaught / 2
     );
+  });
+
+  describe('holding a drag through the first bounce', () => {
+    const start = () => beginPlay(spec({
+      exitVelocityFts: 65, launchAngleDeg: 35, sprayDeg: -20, spinRpm: 1500, heightFt: 2.5,
+    }, { control: 'field', batter: getCharacter('turbo') }), makeRng('drag'));
+    const tick = 1 / 60;
+
+    it.each([0, 1])('follows the rolling ball from a landing-marker drag %i ft off centre', dx => {
+      const s = start();
+      const { x, z } = s.trace.landing!;
+      let pickup = 0;
+      for (let i = 0; i < 1501 && s.phase === 'live'; i++) {
+        // A network update can deliver fresh coordinates for the same hold.
+        stepPlay(s, tick, i < 6 ? {} : { pointer: { x: x + dx, z } });
+        if (!pickup && s.heldBy !== null) pickup = s.elapsedSec;
+      }
+      expect(pickup).toBeGreaterThan(s.landedAtSec!);
+      expect(pickup).toBeLessThan(9);
+      expect(s.runs).toBe(0);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    });
+
+    it('respects a new direction and restores the chase on release', () => {
+      const s = start();
+      const marker = { ...s.trace.landing! };
+      for (let i = 0; i < 185; i++) stepPlay(s, tick, { pointer: marker });
+      const away = { x: 80, z: 100 };
+      const f = s.fielders[s.active];
+      const gap = dist(f.p, away);
+      for (let i = 0; i < 30; i++) stepPlay(s, tick, { pointer: away });
+      expect(dist(f.p, away)).toBeLessThan(gap);
+      for (let i = 0; i < 600 && s.heldBy === null; i++) stepPlay(s, tick);
+      expect(s.heldBy).not.toBeNull();
+    });
+
+    it('ends at the last score even if a deliberate wrong-way drag leaves the ball loose', () => {
+      const s = start();
+      for (let i = 0; i < 1501 && !s.runs; i++) stepPlay(s, tick, { pointer: { x: 80, z: 100 } });
+      expect(s.runs).toBe(1);
+      expect(s.heldBy).toBeNull();
+      expect(s.homeRun).toBe(false);
+      expect(s.events.map(e => e.t)).toContain('score');
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    });
   });
 
   it('★ a human dive fires where the CPU declines', () => {

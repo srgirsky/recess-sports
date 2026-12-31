@@ -146,6 +146,8 @@ export type SimEvent =
       t: 'contact';
       launch: LaunchSpec;
       hit: HitType;
+      /** The batter circled the bases with the ball still in play. */
+      insidePark?: true;
       /** Fair contact can retire a teammate even when the batter reaches. */
       play?: { outs: Retirement[]; batterId: string; runs: number; sideOut: boolean };
       flyCaught: boolean;
@@ -1040,7 +1042,7 @@ function* playAtBatLive(
     if (args.story !== null && wasMoonshot(args.batter, result.launch)) {
       onEvent?.({ t: 'story', kidId: args.batter.id, beat: 'moonshot' });
     }
-    const out: { outcome: PlayOutcome | null; scored: string[] } = { outcome: null, scored: [] };
+    const out: { outcome: PlayOutcome | null; scored: string[]; overFence?: boolean } = { outcome: null, scored: [] };
     yield* runPlayLive(
       {
         launch: result.launch,
@@ -1091,6 +1093,7 @@ function* playAtBatLive(
       t: 'contact',
       launch: result.launch,
       hit,
+      ...(hit === 'HR' && !out.overFence ? { insidePark: true as const } : {}),
       play: {
         outs: outcome.retirements, batterId: args.batter.id,
         runs: outcome.runs, sideOut: half.state.outs + outcome.outs >= 3,
@@ -1173,10 +1176,8 @@ function applyWalk(
  * hit a double; it is a double because he is standing on second.
  *
  * ★ A HOME RUN AND AN INSIDE-THE-PARKER ARE THE SAME THING HERE, deliberately.
- * `tally.homeRuns` has always counted "the batter scored on his own ball", and
- * splitting them would need the `{t:'homeRun'}` play event, which `runPlay` does
- * not harvest. Recorded in `sim.harnessMethod` as something the harness cannot
- * see rather than quietly conflated.
+ * Both count toward `tally.homeRuns`. The contact event separately tells the
+ * display whether the ball stayed in the park.
  */
 function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string): HitType {
   if (scored.includes(batterId)) return 'HR';
@@ -1360,7 +1361,7 @@ function* runPlayLive(
   spec: Parameters<typeof beginPlay>[0],
   rng: Rng,
   frame: LiveFrame,
-  out: { outcome: PlayOutcome | null; scored: string[] },
+  out: { outcome: PlayOutcome | null; scored: string[]; overFence?: boolean },
   /** The person's role this half, or null when no side is a person's. */
   assist: { bats: boolean; pitches: boolean } | null,
   onEvent?: (e: SimEvent) => void
@@ -1387,6 +1388,7 @@ function* runPlayLive(
     // and PR 13's golden fingerprints are what prove it.
     inputs = liveVerbs((yield frame) ?? {}, assist);
   }
+  out.overFence = s.homeRun;
   out.outcome = finishPlay(s);
   frame.play = null;
 }

@@ -71,7 +71,7 @@ export interface FrameViewOptions {
    * `stealRun` with `back` set.
    */
   pickoffThrow?: { base: 1 | 2; frac: number };
-  /** Last frame's camera eye, for the ball's apparent-size cue. */
+  /** Current camera eye, for the ball's apparent-size cue. */
   cameraAt?: { x: number; y: number; z: number };
   /**
    * Seconds into a play-end hold, when the frame's play is a finished one the
@@ -202,7 +202,7 @@ export interface SnapshotViewOptions {
   ballProjection?: BallProjection;
   /** Put each kid's clip back at its recorded time (playback), or leave motion alone. */
   seekClips: boolean;
-  /** Last frame's camera eye, for the ball's apparent-size cue. */
+  /** Current camera eye, for the ball's apparent-size cue. */
   cameraAt?: { x: number; y: number; z: number };
 }
 
