@@ -1,4 +1,4 @@
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
+import { BackSide, type BufferGeometry, DoubleSide, GreaterDepth, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 
 /** Two release standard deviations. Pitch movement and the independent
  * misses in both axes can still take the ball outside. The old one-sigma
@@ -18,4 +18,27 @@ export function pitchSpreadGuide(): Group {
   }
   guide.visible = false;
   return guide;
+}
+
+/** A pitched ball can pass behind a helmet. The lit ball writes depth
+ * first. A gold and ink silhouette appears only where nearer geometry
+ * blocks it. Every layer is a child of the ball, including for blind hits. */
+export function pitchMarker(geometry: BufferGeometry): Group {
+  const marker = new Group();
+  for (const [scale, color, order] of [
+    [1.24, 0x14202e, 42],
+    [1.95, 0x14202e, 43],
+    [1.62, 0xffcd22, 44],
+    [1, 0xffffff, 45],
+  ]) {
+    const layer = new Mesh(geometry, new MeshBasicMaterial({
+      color, transparent: true, depthWrite: false, toneMapped: false,
+      ...(order === 42 ? { side: BackSide } : { depthFunc: GreaterDepth }),
+    }));
+    layer.scale.setScalar(scale);
+    layer.renderOrder = order;
+    marker.add(layer);
+  }
+  marker.visible = false;
+  return marker;
 }

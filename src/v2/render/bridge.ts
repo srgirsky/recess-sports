@@ -308,7 +308,7 @@ function applyIdleDefence(
     const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
     // Open a clear receiving lane for the plate camera. This is only
     // staging while at the plate. The sim's post owns every live play.
-    const x = pos === 'C' ? at.x + 2.6 : at.x;
+    const x = pos === 'C' ? at.x + 0.85 : at.x;
     kid.setPosition(x, at.z);
     kid.setFacing(Math.atan2(HOME.x - x, HOME.z - at.z));
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post

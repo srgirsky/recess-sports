@@ -33,14 +33,12 @@
 // ---------------------------------------------------------------------------
 
 import {
-  BackSide,
   BoxGeometry,
   CircleGeometry,
   ConeGeometry,
   DoubleSide,
   EdgesGeometry,
   Fog,
-  GreaterDepth,
   Group,
   LineBasicMaterial,
   LineSegments,
@@ -127,7 +125,7 @@ import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
 import { finalHalf, flyRunHint, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { releaseScatterFt } from '../sim/atbat';
-import { pitchSpreadGuide } from '../render/plateGuide';
+import { pitchMarker, pitchSpreadGuide } from '../render/plateGuide';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
@@ -1301,26 +1299,7 @@ export class GameView {
     this.scene.add(ball, this.teamMarkers);
     this.refs.ball = ball;
 
-    // The pitch can cross behind the batter's helmet for a quarter second.
-    // Only paint the pixels hidden behind nearer geometry. The ordinary
-    // lit ball writes depth first, so clear flight keeps its shading. Both
-    // passes inherit the ball's scale, trajectory and intentional hiding.
-    const hidden = { depthFunc: GreaterDepth, depthWrite: false, transparent: true, toneMapped: false };
-    const rim = new Mesh(ball.geometry, new MeshBasicMaterial({ ...hidden, color: 0x14202e }));
-    const mark = new Mesh(ball.geometry, new MeshBasicMaterial({ ...hidden, color: 0xfff4de }));
-    rim.scale.setScalar(1.24);
-    rim.renderOrder = 43;
-    mark.renderOrder = 44;
-    const marker = new Group();
-    // The back faces leave the lit center intact. A contrasting rim keeps
-    // the pitch legible as it crosses from the grass onto hair or a glove.
-    const edge = new Mesh(ball.geometry, new MeshBasicMaterial({
-      color: 0x14202e, side: BackSide, transparent: true, depthWrite: false, toneMapped: false,
-    }));
-    edge.scale.setScalar(1.24);
-    edge.renderOrder = 42;
-    marker.add(edge, rim, mark);
-    marker.visible = false;
+    const marker = pitchMarker(ball.geometry);
     ball.add(marker);
     this.refs.pitchMarker = marker;
 
@@ -3569,8 +3548,8 @@ export class GameView {
       frame.batterId,
       frame.pitcherId,
       this.matchupTally.lines(frame.batterId, frame.pitcherId),
-      // Both reference games collapse the HUD the moment the ball is live.
-      frame.phase !== 'live',
+      // The pitch can cross behind the left portrait on its way to the plate.
+      frame.phase !== 'live' && frame.phase !== 'pitch',
       // The chips wear each kid's TEAM kit — the same index their model's
       // accents are dressed with — never the roster street colour.
       {

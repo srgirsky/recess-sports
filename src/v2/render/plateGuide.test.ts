@@ -1,16 +1,16 @@
 import { expect, it } from 'vitest';
-import { Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, Vector3 } from 'three';
+import { GreaterDepth, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
 import { getCharacter } from '../../data/characters';
 import { releaseScatterFt } from '../sim/atbat';
 import type { LiveFrame } from '../sim/game';
 import { AnimationDirector } from './AnimationDirector';
 import { applyFrame, CATCHER_STANCE, type SceneRefs } from './bridge';
 import { ndcThrough, RIGS } from './cameraCues';
-import { pitchSpreadGuide } from './plateGuide';
+import { pitchMarker, pitchSpreadGuide } from './plateGuide';
 import { ProxyCharacter } from './ProxyCharacter';
 import { buildProceduralClips } from './proceduralClips';
 
-it('clears the plate and the flight past Sonny’s helmet on the first frame after a cheer', () => {
+it('clears the plate on the first frame after a cheer and marks a pitch behind Sonny’s helmet', () => {
   const scene = new Object3D();
   scene.scale.x = -1;
   const refs: SceneRefs = { kids: new Map(), directors: new Map(), ball: new Object3D() };
@@ -33,16 +33,24 @@ it('clears the plate and the flight past Sonny’s helmet on the first frame aft
   expect(crown()).toBeCloseTo(low, 4);
   const eye = new Vector3(...RIGS.PITCH.eye);
   const ray = new Raycaster();
+  let obstructed = 0;
   for (const z of [0, 10, 20, 30]) {
     for (const x of [-.8, 0, .8]) {
       for (const y of z ? [3, 5, 7] : [1.2, 2, 2.7]) {
         const path = new Vector3(x, y, z).sub(eye);
         ray.far = path.length();
         ray.set(eye, path.normalize());
-        expect(ray.intersectObject(scene, true).length, 'blocked pitch at ' + [x, y, z]).toBe(0);
+        const hits = ray.intersectObject(scene, true);
+        if (!z) expect(hits.length, 'blocked zone at ' + [x, y]).toBe(0);
+        else if (hits.length) obstructed++;
       }
     }
   }
+  expect(obstructed).toBeGreaterThan(0);
+  const marker = pitchMarker(new SphereGeometry());
+  const layers = marker.children.filter(c => c instanceof Mesh && c.material.depthFunc === GreaterDepth);
+  expect(layers.map(c => c.scale.x)).toEqual([1.95, 1.62, 1]);
+  expect(layers.every(c => c instanceof Mesh && !c.material.depthWrite)).toBe(true);
   for (const actor of refs.directors.values()) actor.dispose();
   for (const kid of refs.kids.values()) kid.dispose();
 });
