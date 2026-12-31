@@ -153,6 +153,11 @@ export function pop(): void {
   tone(660, 0.09, 'sine', 0.3, 990);
 }
 
+// A soft falling blip mirrors the successful pick's rising sound.
+export function waitTurn(): void {
+  tone(440, 0.12, 'sine', 0.25, 260);
+}
+
 /** A crowd cheer for runs / wins — a noise swell plus a rising sparkle. */
 export function cheer(): void {
   if (!ready()) return;

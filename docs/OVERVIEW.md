@@ -4067,3 +4067,25 @@ A player missed the moving basepaths in 3D. The same orders are now
 available on the fixed diamond. The games explain Rafi’s bunts, Yaz’s
 closed eyes and what happens to a steal on contact. When Roya mixes up
 a throw in 3D the call names the base she actually threw to.
+
+### Putting the sweet spot on the arrows
+
+The ninth blind test found the pitcher fielded seven of eleven
+well-timed swings in 3D. A matched sweep across the roster explained
+why. The arrows put the middle of the barrel at ball height, sending
+the ball low and straight up the middle. In solo games with arrows,
+the pointer now positions the bat’s existing line-drive sweet spot.
+The bat, green contact check and swing all use that placement. Timing
+still sets the direction. Bunting and swings without a guide keep
+their original aim. The umpire’s high and low calls now have pink
+arrows like pitches off the sides of the plate.
+
+The draft starts with the kids already posed in 3D. In Classic,
+a tap during the computer’s turn gets a response at the tapped kid.
+Classic also explains when a fielder will give chase on their own.
+
+Replaying the same swing exposed a second problem. The game told the
+runner to try for second because it expected the ball to roll to the
+fence. The fielder cut it off first. The runner’s decision and the advice
+now consider that earlier pickup on every base. If the throw could win,
+the diamond marks the extra base in orange and labels it Risk.

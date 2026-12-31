@@ -171,6 +171,7 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
   line-height: 1.05;
 }
 .field-throws.is-running .field-button:enabled { background: #8affaa; }
+.field-throws.is-running .field-button.is-risk { background: #ffad86; }
 .field-throws.is-running .field-button.is-stop { background: #ffd05f; }
 .field-throws.is-running .field-button:disabled { opacity: .54; cursor: default; }
 .field-button:nth-child(1) { grid-area: first; }

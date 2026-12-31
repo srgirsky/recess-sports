@@ -1,6 +1,6 @@
 import { runnerOrder } from '../../ui/basepaths';
 import { basePos, type Vec2 } from '../sim/field';
-import { baseIsOpen, isForced, isCatchableFly, type PlayState } from '../sim/play';
+import { extraBaseRisk, baseIsOpen, isForced, isCatchableFly, type PlayState } from '../sim/play';
 import { chaseTarget } from '../sim/fielders';
 import { showRunningTargets } from './playGuidance';
 import './styles/fieldGuidance.css';
@@ -130,13 +130,16 @@ export class FieldGuidance {
     this.diamond.hidden = !available;
     this.diamond.classList.toggle('is-running', running);
     this.dive.hidden = !field || !loose;
+    const extra = running ? extraBaseRisk(play) : null;
     if (available) this.bags.forEach((el, i) => {
       const action = running ? runnerButton(play, (i + 1) as Bag) : null;
-      const label = action ? action + '\n' + BAGS[i] : BAGS[i];
+      const risky = action === 'GO' && extra?.risky && extra.base === i + 1;
+      const label = action ? (risky ? 'RISK' : action) + '\n' + BAGS[i] : BAGS[i];
       if (el.textContent !== label) el.textContent = label;
       el.disabled = running ? !action : !!play.throw;
-      el.setAttribute('aria-label', running ? label.replace('\n', action === 'STOP' ? ' at ' : ' to ') : 'Throw to ' + label.toLowerCase());
+      el.setAttribute('aria-label', risky ? 'Risk a run to ' + BAGS[i] : running ? label.replace('\n', action === 'STOP' ? ' at ' : ' to ') : 'Throw to ' + label.toLowerCase());
       el.setAttribute('aria-pressed', String(field && selected === i + 1));
+      el.classList.toggle('is-risk', !!risky);
       el.classList.toggle('is-stop', action === 'STOP' || action === 'BACK');
     });
 

@@ -1096,9 +1096,18 @@ export class SchoolyardScene extends Phaser.Scene {
     kid.root.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
       if (!this.passplay && !this.netDraft &&
           (this.phase === 'cpuScan' || this.phase === 'cpuRun' || this.phase === 'playerRun')) {
-        // A wait is never a queued pick. Animate the existing status, so
-        // this feedback cannot roll a new CPU pick via a Phaser Text UUID.
         event.stopPropagation();
+        // Point at the actual tap even with audio muted. Keep the front
+        // row's tag below the feet, clear of the kids standing behind.
+        this.clearHover();
+        const { x, y, h, row } = kid.home;
+        this.hoverTag?.wait(x, row === 0 ? y - h : y, row === 1);
+        this.hoverHideTimer = this.time.delayedCall(DRAFT.WAIT_TAG_MS, () => this.clearHover());
+        this.tweens.add({
+          targets: kid.img, x: { from: -5, to: 5 }, duration: 65, yoyo: true, repeat: 1,
+          onComplete: () => kid.img.setX(0),
+        });
+        audio.waitTurn();
         this.pillPulse?.stop();
         this.turnPill.container.setScale(1);
         this.turnPill.setText(this.state.playerTeam.length < TEAM_SIZE
@@ -1132,6 +1141,7 @@ export class SchoolyardScene extends Phaser.Scene {
 
   /** Grace period so sliding from one kid to the next doesn't strobe the tag. */
   private scheduleHoverHide(): void {
+    if (!this.hoveredId) return; // a touch release must not dismiss the wait tag
     this.hoverHideTimer?.remove(false);
     this.hoverHideTimer = this.time.delayedCall(DRAFT.HOVER_HIDE_MS, () => this.clearHover());
   }
@@ -1387,7 +1397,7 @@ export class SchoolyardScene extends Phaser.Scene {
   }
 
   private commitCpuPick(id: string): void {
-    this.clearHover();
+    // Keep a recent wait tap visible across the scan-to-walk boundary.
     const kid = this.kids.get(id);
     this.state = applyPick(this.state, id);
     audio.pop();
@@ -1548,6 +1558,7 @@ export class SchoolyardScene extends Phaser.Scene {
       return;
     }
     if (this.phase === 'idle' && this.state.turn === 'player') {
+      this.clearHover();
       this.turnPill.setText(`YOUR PICK!  ${mine}/${TEAM_SIZE}`, COLORS.gold);
       this.pillPulse = pulse(this, this.turnPill.container, { scale: 1.06, dur: 420 });
     } else if (this.phase === 'inspect') {

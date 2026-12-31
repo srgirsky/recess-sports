@@ -125,7 +125,7 @@ export class TeamScreen implements Screen {
       b.setAttribute('aria-label', `${choice.label}, ${choice.innings} innings, about ${choice.minutes} minutes`);
       b.append(
         el('span', 'length__label', `${choice.innings} INNINGS`),
-        el('span', 'length__mins', `${choice.label} · ${choice.minutes} min`)
+        el('span', 'length__mins', `${choice.label} · ~${choice.minutes} min`)
       );
       lengths.appendChild(b);
     }
@@ -174,10 +174,10 @@ export class TeamScreen implements Screen {
     const guide = setupHelp([
       ['T-Ball', 'Fastballs down the middle. Lots of swing help. Rivals won’t steal.'],
       ['Rookie', 'Mixed pitches and some swing help. Rivals won’t steal.'],
-      ['Normal', 'Aim at the gold arrows. Time your swing. Watch for steals!'],
+      ['Normal', 'Aim at gold arrows. Pink arrows mean wait. Watch for steals!'],
       ['All-Star', 'Tougher hitters. Pitches aimed at the edges of the box.'],
-      ['Pitching', 'Tap inside the box. A wide pink ring means the pitch can stray farther. Aim for the middle! When time runs out, your pitcher throws for you.'],
-      ['Game length', 'Each inning gives both teams a turn to bat. Minutes are an estimate.'],
+      ['Pitching', 'Tap blue for a pitch that bends. Otherwise tap the box. Bigger pink rings mean less control. At zero, your pitcher throws for you.'],
+      ['Game length', 'Minutes are an estimate. A tie can add extra innings.'],
       ['Team name', 'Pick a jersey color and a logo to name your team.'],
       ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
       ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to use the suggested order.'] as const] : []),

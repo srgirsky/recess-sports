@@ -379,8 +379,16 @@ async function three(page, url, shot, trace) {
           'The batting cue must match the actual crossing height');
         await shot('batter');
       }
+      const guided = await page.evaluate(() => game.guideBat && !game.buntArmed);
       await page.mouse.click(454, [251, 265, 272, 258, 278][bats % 5], { delay: bats ? 0 : 330 });
       assert.equal(await page.evaluate(() => verbs.filter(v => v === 'swing').length), waits ? 0 : 1, 'One swing per press');
+      if (guided) {
+        const offset = await page.evaluate(async () => {
+          const { SWEET_UNDERCUT_FT } = await import('/src/v2/sim/assist.ts');
+          return game.cursorHeightFt - game.inputs.swing.aimHeightFt - SWEET_UNDERCUT_FT;
+        });
+        assert.ok(Math.abs(offset) < 1e-6, 'Guided tap must place the line-drive sweet spot on the pointer');
+      }
       await page.evaluate(() => seek(f => f.phase !== 'pitch'));
       bats++;
     } else if (state.mode === 'pitch') {

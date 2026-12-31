@@ -1260,15 +1260,18 @@ function ballSecTo(s: PlayState, base: 1 | 2 | 3 | 4): number {
     const releaseLeft = Math.max(0, s.heldAtSec + DEFENSE.RELEASE_SEC - s.elapsedSec);
     return releaseLeft + throwOrRelaySec(s, c.p, base, c.arm);
   }
-  // Loose. Somebody has to reach it first.
-  const ch = s.fielders[s.active];
-  const at =
-    s.ballPhase === 'atRest' ? { x: s.ball.p.x, z: s.ball.p.z }
-      : s.humanRunning && base === 4 && s.chase.index === s.active
-        ? chaseTarget(s.trace, s.ball.p, s.chase, isCatchableFly(s))
-        : s.trace.settle;
+  // A new cutoff can be visible a full election before control switches.
+  // Use that kid's legs AND arm for the runner's decision and the prompt.
+  // A reachable point still has to wait for the ball on the trace clock.
+  const cutoff = s.humanRunning && s.ballPhase !== 'atRest' && !isCatchableFly(s);
+  const ch = s.fielders[cutoff ? s.chase.index : s.active];
+  const at = s.ballPhase === 'atRest' ? s.ball.p
+    : cutoff ? chaseTarget(s.trace, s.ball.p, s.chase, false)
+    : s.humanRunning && base === 4 && s.chase.index === s.active
+      ? chaseTarget(s.trace, s.ball.p, s.chase, true) : s.trace.settle;
   const gap = Math.max(0, dist(ch.p, at) - reachFt());
-  const get = sprintTimeForFt(gap, ch.topFts, ch.accelFtS2, ch.speedFts);
+  const arrival = cutoff && Number.isFinite(s.chase.sec) ? s.traceAtSec + s.chase.sec - s.elapsedSec : 0;
+  const get = Math.max(arrival, sprintTimeForFt(gap, ch.topFts, ch.accelFtS2, ch.speedFts));
   return get + DEFENSE.RELEASE_SEC + throwOrRelaySec(s, at, base, ch.arm);
 }
 

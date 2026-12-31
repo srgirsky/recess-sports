@@ -74,6 +74,24 @@ try {
   assert.match(await page.evaluate(() => window.spoken), /Switch/);
   await page.locator('.setup-guide-close').tap();
 
+  // A CPU-turn tap must acknowledge the specific kid even on mute.
+  // A finger lifting off the shirt used to dismiss the hover tag early.
+  await page.mouse.click(305, 265);
+  await painted();
+  await page.mouse.click(730, 575);
+  await page.waitForFunction(() => yard.phase === 'cpuScan');
+  await page.touchscreen.tap(130, 265);
+  await painted();
+  assert.ok(await page.evaluate(() => {
+    const tag = yard.hoverTag.container;
+    return tag.visible && Math.abs(tag.x - 130) < 10 && tag.y < 220 &&
+      tag.list.some(o => o.text === 'WAIT!');
+  }), 'CPU wait cue must point at the tapped shirt');
+  await page.waitForFunction(() => yard.phase === 'idle');
+  assert.deepEqual(await page.evaluate(() => [
+    yard.state.playerTeam.length, yard.state.aiTeam.length, yard.inspectedId ?? null, yard.hoverTag.container.visible
+  ]), [1, 1, null, false], 'A CPU-turn tap must never queue another pick');
+
   // The trial tapped NEXT during the draft celebration and BLUE as the
   // yard faded. NEXT must advance immediately, with Blue ready on arrival.
   await page.mouse.click(800, 92);

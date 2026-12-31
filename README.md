@@ -59,8 +59,10 @@ can still play, but saves and preferences may disappear on reload.
   you can tap grow together. Pick Off appears beside the pitches
   or below them on tall phones.
 - In solo 3D games through Normal, the gold arrows show the height to hit.
-  Move the bat until it turns green, then tap as the ball arrives. On touch,
-  tap at that height. Yaz closes her eyes, so watch the ball early
+  Match the bat’s sweet spot to their height and tap as the ball arrives.
+  The green bar confirms the pitch is within reach. Pink arrows point
+  toward the missed edge of the zone. Let those pitches go by. On touch,
+  tap at the gold arrows’ height. Yaz closes her eyes, so watch the ball early
   without arrows. When pitching, the pink ring shows where the pitch
   should finish. A larger ring means more uncertainty. Tap the blue
   target to aim a breaking pitch back toward the middle. If you let the clock run out the

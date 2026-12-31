@@ -120,7 +120,7 @@ import {
 import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from '../sim/game';
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
-import { DEFAULT_SKILL, type Skill } from '../sim/assist';
+import { DEFAULT_SKILL, SWEET_UNDERCUT_FT, type Skill } from '../sim/assist';
 import { FieldGuidance, runnerButton, type Bag } from '../ui/FieldGuidance';
 import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
@@ -422,8 +422,15 @@ export class GameView {
    * verbs, and the sim still never sees a pixel.
    */
   private readonly platePlane = new Plane(new Vector3(0, 0, 1), 0);
-  /** Where the player is holding the barrel, ft above the plate. */
-  private aimHeightFt = 2;
+  /** Cursor height in feet. On a guided swing the cursor holds the sweet
+   * spot, slightly above the middle of the barrel. The ball does not enter
+   * this conversion. Drawing, green feedback and contact share one height. */
+  private cursorHeightFt = 2;
+  private get aimHeightFt(): number {
+    if (this.inputs.swing) return this.inputs.swing.aimHeightFt;
+    if (this.buntArmed || !this.guideBat) return this.cursorHeightFt;
+    return clampBarrelFt(this.cursorHeightFt - SWEET_UNDERCUT_FT, this.batterHeightFt());
+  }
   /** Where the player is aiming the PITCH, in plate coordinates, ft. */
   private spot = { x: 0, y: 2 };
   private pitchKind: PitchKind = 'fastball';
@@ -501,7 +508,7 @@ export class GameView {
   private zoneBox: LineSegments | null = null;
   private aimBar: Mesh | null = null;
   private readonly heightGuide = new Group();
-  private widePitch = false;
+  private outsidePitch = false;
   private readonly spreadGuide = pitchSpreadGuide();
   private readonly breakTarget = pitchBreakTarget();
   private autoPitch = false;
@@ -836,7 +843,7 @@ export class GameView {
     if (this.batting) {
       if (this.inputs.swing || this.waitsForWalk) return;
       const h = this.toPlateHeight(e);
-      if (h !== null) this.aimHeightFt = h;
+      if (h !== null) this.cursorHeightFt = h;
       this.act();
       return;
     }
@@ -868,7 +875,7 @@ export class GameView {
     // exactly when it matters.
     if (this.batting || (this.humanBats && !this.onTheMound && this.frame?.phase === 'windup')) {
       const h = this.toPlateHeight(e);
-      if (h !== null && !this.inputs.swing) this.aimHeightFt = h;
+      if (h !== null && !this.inputs.swing) this.cursorHeightFt = h;
       return;
     }
     if (this.onTheMound) {
@@ -1573,7 +1580,7 @@ export class GameView {
     this.zoneBox.position.set(HOME.x, (lo + hi) / 2, HOME.z);
     this.zoneBox.renderOrder = 40;
     this.scene.add(this.zoneBox);
-    this.aimHeightFt = (lo + hi) / 2;
+    this.cursorHeightFt = (lo + hi) / 2;
 
     // The barrel, at the height he is holding it. Its THICKNESS is the real
     // tolerance — `BALL_RADIUS_FT + BAT.BARREL_RADIUS_FT`, 2.70in — so what he
@@ -1720,9 +1727,9 @@ export class GameView {
       this.aimBar.position.y = this.aimHeightFt;
       this.heightGuide.visible = this.guideBat;
       const crossing = this.frame?.pitch?.crossing;
-      this.widePitch = this.heightGuide.visible && !!crossing &&
+      this.outsidePitch = this.heightGuide.visible && !!crossing &&
         pointAtPitch(this.heightGuide, crossing, zoneHalfWidthFt() * (this.zoneBox?.scale.x ?? 1));
-      const linedUp = this.heightGuide.visible && !this.widePitch && crossing &&
+      const linedUp = this.heightGuide.visible && !this.outsidePitch && crossing &&
         Math.abs(this.aimHeightFt - crossing.y) <= BALL_RADIUS_FT + BAT.BARREL_RADIUS_FT;
       const bar = this.aimBar.material as MeshStandardMaterial;
       bar.color.setHex(linedUp ? 0x49ff95 : 0xffd23f);
@@ -2249,11 +2256,12 @@ export class GameView {
     for (const castId of cast.all) {
       this.teamDressed.delete(castId);
       this.paintTeamBandFor(castId);
+      this.poseDraftKid(castId, !previous?.cast.all.includes(castId));
+      // A personal kit can replace the model and its director after the
+      // selection changes. Recheck the current cast when it arrives.
+      void this.dressCharacter(castId, this.character(castId).visual.uniform)
+        .then(() => this.poseDraftKid(castId));
     }
-    void Promise.all(cast.all.map((castId) => {
-      const character = this.character(castId);
-      return this.dressCharacter(castId, character.visual.uniform);
-    }));
   }
 
   /** Pull the next frame out of the sim. Null once the game is over. */
@@ -2587,11 +2595,23 @@ export class GameView {
     const draft = this.draftSpotlight;
     if (!draft) return;
     draft.ageSec += dt;
-    const hero = draftHeroPose(draft.ageSec, draft.mode, draft.walkIn, draft.id, draft.final);
-    this.refs.directors.get(draft.id)?.play(hero.clip);
-    for (const id of draft.cast.waiting) this.refs.directors.get(id)?.play('idle');
-    for (const id of [...draft.cast.player, ...draft.cast.cpu]) {
-      this.refs.directors.get(id)?.play(heroClipFor(performanceFor(id)));
+    for (const id of draft.cast.all) this.poseDraftKid(id);
+  }
+
+  private poseDraftKid(id: string, entering = false): void {
+    const draft = this.draftSpotlight;
+    const director = this.refs.directors.get(id);
+    if (!draft || !director || !this.draftProtected.has(id)) return;
+    const clip = id === draft.id
+      ? draftHeroPose(draft.ageSec, draft.mode, draft.walkIn, id, draft.final).clip
+      : draft.cast.waiting.includes(id) ? 'idle' : heroClipFor(performanceFor(id));
+    // The bridge has already advanced the mixers by the time the stage
+    // selects clips. Sample a new arrival now or it draws at bind for a frame.
+    if (entering || !director.playing) {
+      director.play(clip, { fadeMs: 0, restart: true });
+      director.update(0);
+    } else {
+      director.play(clip);
     }
   }
 
@@ -3552,10 +3572,10 @@ export class GameView {
         const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
         if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
         else if (this.breakTarget.visible && this.controlMode !== 'versus') {
-          hint = this.breakTarget.position.x > 0 ? 'BENDS LEFT · TAP BLUE →' : 'BENDS RIGHT · ← TAP BLUE';
+          hint = this.breakTarget.position.x > 0 ? 'BENDS LEFT · TAP BLUE TO CENTER →' : 'BENDS RIGHT · ← TAP BLUE TO CENTER';
         } else if (this.controlMode !== 'versus') {
           hint = this.spreadGuide.scale.x >= zoneHalfWidthFt() * 0.75
-            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK = SPREAD';
+            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK SHOWS RANGE';
         }
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
@@ -3584,7 +3604,7 @@ export class GameView {
         } else if (this.buntArmed && controls.bat && !controls.pitch && frame.phase === 'windup') {
           hint = this.buntForced ? '🤏 RAFI ALWAYS BUNTS' : '🤏 BUNT ON · TAP BUNT TO CANCEL';
         } else if (this.guideBat) {
-          hint = this.widePitch ? '✋ WIDE · LET IT GO'
+          hint = this.outsidePitch ? '✋ BALL · LET IT GO'
             : this.timingRingOn ? '🏏 AIM AT ARROWS · TAP AS RING CLOSES' : '🏏 MATCH ARROWS · TAP AS BALL ARRIVES';
         } else if (controls.bat && this.foulStreak >= 2 && !controls.pitch) {
           hint = '↕ MOVE THE BAT TO THE BALL';

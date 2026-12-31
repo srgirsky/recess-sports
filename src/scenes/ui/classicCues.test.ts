@@ -78,9 +78,9 @@ describe('Classic action prompts', () => {
   });
 
   it('distinguishes automatic fielding from active steering and explains folded tactics', () => {
-    expect(chasePrompt('Toby Okonkwo', false, 'auto', false)).toMatch(/TOBY RUNS.*DRAG TO BALL/);
-    expect(chasePrompt('Toby Okonkwo', false, 'magnet', true)).toContain('DRAG TOBY TO THE WHITE RING');
-    expect(chasePrompt('Toby Okonkwo', false, 'magnet', false)).toContain('DRAG TOBY TO THE BALL');
+    expect(chasePrompt('Toby Okonkwo', false, 'auto', false)).toMatch(/TOBY RUNS.*OR DRAG TO BALL/);
+    expect(chasePrompt('Toby Okonkwo', false, 'magnet', true)).toContain('AUTO CHASE · OR DRAG TO WHITE RING');
+    expect(chasePrompt('Toby Okonkwo', false, 'magnet', false)).toContain('AUTO CHASE · OR DRAG TO BALL');
     for (const assist of ['magnet', 'auto'] as const) {
       expect(chasePrompt('Toby Okonkwo', true, assist, true)).toMatch(/STEER TOBY TO RING.*LIFT FOR AUTO CHASE/);
       expect(chasePrompt('Toby Okonkwo', true, assist, false)).toMatch(/STEER TOBY TO BALL.*LIFT FOR AUTO CHASE/);

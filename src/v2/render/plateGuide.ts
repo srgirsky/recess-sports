@@ -1,17 +1,20 @@
 import { BackSide, type BufferGeometry, DoubleSide, GreaterDepth, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
+import { zoneMiss } from '../sim/atbat';
+import { zoneHalfWidthFt } from '../sim/athletes';
 
-/** A height match alone can turn the bar green for a pitch well off
- * the plate. Keep its actual height, but point outward on the missed side. */
+/** Match the umpire on all four edges, even when the bat can reach a ball.
+ * Keep the real height so the player can still choose to chase it. */
 export function pointAtPitch(guide: Group, crossing: { x: number; y: number }, halfWidth: number): boolean {
-  const wide = Math.abs(crossing.x) > halfWidth;
+  const miss = zoneMiss(crossing, undefined, halfWidth / zoneHalfWidthFt());
   guide.position.y = crossing.y;
   for (const arrow of guide.children) {
     const side = Math.sign(arrow.position.x);
-    arrow.visible = !wide || side === Math.sign(crossing.x);
-    arrow.rotation.z = side * (wide ? -1 : 1) * Math.PI / 2;
-    if (arrow instanceof Mesh && arrow.renderOrder === 41) arrow.material.color.setHex(wide ? 0xff5577 : 0xffd23f);
+    arrow.visible = miss !== 'wide' || side === Math.sign(crossing.x);
+    arrow.rotation.z = miss === 'high' ? 0 : miss === 'low' ? Math.PI
+      : side * (miss === 'wide' ? -1 : 1) * Math.PI / 2;
+    if (arrow instanceof Mesh && arrow.renderOrder === 41) arrow.material.color.setHex(miss ? 0xff5577 : 0xffd23f);
   }
-  return wide;
+  return miss !== null;
 }
 
 /** A contrasting bullseye shows where to tap for a centre finish. It

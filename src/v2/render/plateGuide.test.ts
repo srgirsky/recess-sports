@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { GreaterDepth, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
 import { getCharacter } from '../../data/characters';
-import { zoneHalfWidthFt } from '../sim/athletes';
+import { zoneBandFt, zoneHalfWidthFt } from '../sim/athletes';
 import { releaseScatterFt } from '../sim/atbat';
 import type { LiveFrame } from '../sim/game';
 import { AnimationDirector } from './AnimationDirector';
@@ -30,6 +30,25 @@ it('points out on either wide side and restores both arrows on the strike-zone e
     expect(Math.sign(arrow.rotation.z)).toBe(-side);
     expect(pointAtPitch(guide, { x, y: 1.8 }, width)).toBe(false);
     expect(guide.children.every(a => a.visible && a.rotation.z * a.position.x > 0)).toBe(true);
+  }
+});
+
+it('marks high and low takes even when the swing could reach them', () => {
+  const guide = new Group();
+  const arrow = new Mesh(new SphereGeometry(), new MeshBasicMaterial());
+  arrow.renderOrder = 41;
+  arrow.position.x = 1;
+  guide.add(arrow);
+  const [low, high] = zoneBandFt();
+  for (const y of [low - .01, high + .01]) {
+    expect(pointAtPitch(guide, { x: 0, y }, zoneHalfWidthFt())).toBe(true);
+    expect(arrow.visible).toBe(true);
+    expect(arrow.material.color.getHex()).toBe(0xff5577);
+    expect(Math.sign(Math.cos(arrow.rotation.z))).toBe(y < low ? -1 : 1);
+  }
+  for (const y of [low, high]) {
+    expect(pointAtPitch(guide, { x: 0, y }, zoneHalfWidthFt())).toBe(false);
+    expect(arrow.material.color.getHex()).toBe(0xffd23f);
   }
 });
 

@@ -74,6 +74,10 @@ including behavior seen only with a clock driver or a simulated device.
 | 63 | Classic | Tap during the CPU pick. Confirm a wait cue and no pick. On a fly, drag off target then hold still. The chase resumes. Pick up while pressed and follow the lift and throw cues to the highlighted bag. |
 | 64 | Both | Confirm Rafi’s bunt restriction and Yaz’s lost pitch have named explanations. Order a steal, cancel it, order again and hit the pitch. No separate steal should be awarded. |
 | 65 | 3D | Run an extra leg and cancel using both the path and the diamond. Check forced and occupied bases, retreats and a fly catch. With Roya throwing to the wrong base, check the actual destination at release and between plays. |
+| 66 | 3D | Check the first frame of the draft before any animation step and after a uniform load. Everyone has a pose. Check that time estimates and extra innings are explained. |
+| 67 | 3D | Compare gold and pink arrow directions with called strikes and high, low and wide takes. Match the arrows and tap on time. The sweet spot should meet the ball. Check early and late swings, bunts, hidden guides and the All-Star level. |
+| 68 | Classic | Tap a waiting kid during the team walk and CPU scan. Confirm a local response with no queued pick. Leave the fielder alone and check that the hint explains automatic chasing. |
+| 69 | 3D | Hit a low liner that can be cut off before the fence. Compare the runner advice and the Risk button with the projected pickup. Tap to try anyway, then cancel. |
 
 ## Fresh-player pass
 

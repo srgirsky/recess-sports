@@ -112,6 +112,21 @@ describe('advice on stretching a hit', () => {
     expect(extraBaseRisk(s)).toBeNull();
   });
 
+  it('warns about an early pickup before a liner could roll to the fence', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run' }), makeRng('cutoff'));
+    stepPlay(s, TICK);
+    s.trace.settle = { x: 0, z: 190 };
+    s.fielders[s.active].p = { x: 0, z: 95 };
+    s.chase = { index: s.active, point: { x: 0, z: 100 }, sec: 2 };
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    // The election can see a cutoff before the control handoff is allowed.
+    s.active = (s.active + 1) % s.fielders.length;
+    s.fielders[s.active].p = basePos(1);
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    s.chase.point = s.trace.settle;
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: false });
+  });
+
   it('leaves the catch and tag-up decision alone', () => {
     const s = beginPlay(spec(GAP, { control: 'run' }), makeRng('air'));
     expect(extraBaseRisk(s)).toBeNull();

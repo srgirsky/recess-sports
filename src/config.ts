@@ -540,6 +540,7 @@ export const KID_SIZE = {
  * ui/PlayerCard.ts + ui/statbars.ts.
  */
 export const DRAFT = {
+  WAIT_TAG_MS: 850, // CPU-turn tap acknowledgment, independent of the scan hops
   HOVER_HIDE_MS: 90, // grace before the hover tag hides — kills slide-across strobe
   TAG_W: 176, // hover-tag size
   TAG_H: 78,

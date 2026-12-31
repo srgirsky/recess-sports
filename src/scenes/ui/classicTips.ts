@@ -8,7 +8,8 @@ export function chasePrompt(name: string, steering: boolean, assist: 'auto' | 'm
   const first = name.split(' ')[0].toUpperCase();
   const target = airborne ? 'RING' : 'BALL';
   if (steering) return `STEER ${first} TO ${target} · LIFT FOR AUTO CHASE`;
-  return assist === 'auto' ? `${first} RUNS · DRAG TO ${target}` : `DRAG ${first} TO THE ${airborne ? 'WHITE RING' : 'BALL'}`;
+  const chase = assist === 'auto' ? `${first} RUNS` : 'AUTO CHASE';
+  return `${chase} · OR DRAG TO ${airborne ? 'WHITE RING' : 'BALL'}`;
 }
 
 const TRAIT: Record<Quirk, string> = {
@@ -63,7 +64,7 @@ export function classicTips(
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
     ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
     : 'Tap when the white ring meets the gold one.'];
-  const field: Tip = ['🧤 Field and throw', 'Drag to the white ring or the ball. Lift to let your fielder chase. Once you have it, hold a base and let go in the green.'];
+  const field: Tip = ['🧤 Field and throw', 'Your fielder chases the ball. Drag to the ring or ball to help. Lift to stop steering. With the ball, hold a base and let go in the green.'];
   const run: Tip = ['👟 Run', features.manualBaserunning
     ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
     : 'Tap to run to the next base.'];

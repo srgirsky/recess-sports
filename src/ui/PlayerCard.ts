@@ -103,6 +103,7 @@ export function playerCard(
 export function statTag(scene: Phaser.Scene): {
   container: Phaser.GameObjects.Container;
   show(char: Character, x: number, y: number): void;
+  wait(x: number, y: number, below: boolean): void;
   hide(): void;
 } {
   const W = DRAFT.TAG_W;
@@ -131,8 +132,28 @@ export function statTag(scene: Phaser.Scene): {
   const meter = scene.add.graphics();
   container.add([skill, meter]);
 
+  const place = (x: number, y: number, below: boolean, scale: number): void => {
+    const edge = W * scale / 2 + 6;
+    const cx = Phaser.Math.Clamp(x, edge, GAME_WIDTH - edge);
+    arrow.setX(Phaser.Math.Clamp((x - cx) / scale, 24 - W / 2, W / 2 - 24));
+    arrow.setScale(1, below ? -1 : 1);
+    const dy = DRAFT.TAG_GAP + (H / 2 + 11) * scale;
+    container.setScale(scale).setPosition(cx, below ? y + dy : Math.max(H * scale / 2 + 6, y - dy));
+    container.setVisible(true);
+  };
+
+  // Reuse the tag's labels. Creating another Phaser Text during a CPU scan
+  // would consume random numbers before the CPU chooses a teammate.
+  const wait = (x: number, y: number, below: boolean): void => {
+    label.setText('WAIT!').setFontSize(26).setY(-14);
+    skill.setText('CPU is picking').setY(15);
+    meter.setVisible(false);
+    place(x, y, below, 0.82);
+  };
+
   const show = (char: Character, x: number, y: number): void => {
-    label.setText(char.name).setFontSize(20);
+    label.setText(char.name).setFontSize(20).setY(-H / 2 + 20);
+    skill.setY(5);
     for (let size = 19; size >= 13 && label.width > W - 14; size--) label.setFontSize(size);
     const best = STAT_BARS.reduce((a, b) => char.stats[b.key] > char.stats[a.key] ? b : a);
     const score = char.stats[best.key];
@@ -145,14 +166,11 @@ export function statTag(scene: Phaser.Scene): {
       meter.fillStyle(i < score ? best.color : 0xd8cdb5);
       meter.fillRoundedRect(-W / 2 + 14 + step * i, 20, step - 2, 9, 3);
     }
-    const cx = Phaser.Math.Clamp(x, W / 2 + 6, GAME_WIDTH - W / 2 - 6);
-    arrow.setX(Phaser.Math.Clamp(x - cx, 24 - W / 2, W / 2 - 24));
-    container.setPosition(cx, Math.max(H / 2 + 6, y - DRAFT.TAG_GAP - (H / 2 + 11)));
-    container.setVisible(true);
+    place(x, y, false, 1);
   };
   const hide = (): void => {
     container.setVisible(false);
   };
 
-  return { container, show, hide };
+  return { container, show, wait, hide };
 }
