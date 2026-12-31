@@ -1200,7 +1200,7 @@ export class ProxyCharacter {
   }
 
   setFacing(radians: number): void {
-    this.root.rotation.y = radians;
+    this.root.rotation.set(0, radians, 0);
   }
 
   dispose(): void {

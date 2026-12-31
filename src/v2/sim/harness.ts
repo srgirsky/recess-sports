@@ -99,6 +99,10 @@ export interface HarnessTotals {
   battedFoul: number;
   byKind: Record<BattedBallKind, number>;
   byHit: { out: number; '1B': number; '2B': number; '3B': number; HR: number };
+  /** A runner was forced out and the batter was not retired. */
+  fieldersChoices: number;
+  /** A batter was tagged after earning a hit. */
+  outsAdvancing: number;
   flyCaught: number;
   evBins: number[];
   laBins: number[];
@@ -130,6 +134,8 @@ export function newTotals(): HarnessTotals {
     byKind: { ground: 0, line: 0, fly: 0, popup: 0 },
     byHit: { out: 0, '1B': 0, '2B': 0, '3B': 0, HR: 0 },
     flyCaught: 0,
+    fieldersChoices: 0,
+    outsAdvancing: 0,
     evBins: new Array(EV_BINS).fill(0),
     laBins: new Array(LA_BINS).fill(0),
     evSumMph: 0,
@@ -171,6 +177,11 @@ export function observe(t: HarnessTotals, e: SimEvent): void {
   t.battedFair += 1;
   t.byKind[classifyLaunch(e.launch.launchAngleDeg)] += 1;
   t.byHit[e.hit] += 1;
+  const play = e.play;
+  if (play && play.outs.some(o => o.forced) && play.outs.every(o => o.runner !== play.batterId)) {
+    t.fieldersChoices++;
+  }
+  if (e.hit !== 'out' && play?.outs.some(o => o.runner === play.batterId)) t.outsAdvancing++;
   if (e.flyCaught) t.flyCaught += 1;
 
   const mph = ftsToMph(e.launch.exitVelocityFts);

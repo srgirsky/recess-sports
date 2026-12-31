@@ -502,3 +502,56 @@ export function damp(current: number, target: number, vel: number, dt: number, o
   const detV = (vel + (target - current) * hoo) * det;
   return [detX, detV];
 }
+
+/**
+ * Interactive play needs one view from contact through the throw. Fit the
+ * diamond and the original trajectory once in angular space. No moving runner,
+ * pickup, throw or close-play cut can take a bag from under a finger. This
+ * also works when several sim ticks elapse before the first painted frame.
+ * Spectators and replays still get the broadcast camera.
+ */
+export function controlCamera(
+  trace: {
+    landing: { x: number; z: number } | null;
+    settle: { x: number; z: number };
+    apexFt: number;
+    samples?: readonly { p: { x: number; z: number } }[];
+  },
+  secondZ: number,
+  aspect: number,
+  posts: readonly { home: { x: number; z: number } }[] = []
+): CameraCue {
+  const landing = trace.landing ?? trace.settle;
+  // A fence carom can land near home and rest well inside the corner.
+  // Include its widest excursion, plus the outfielders if the ball can
+  // reach them. Remote frames omit the samples but still have the posts.
+  let widest = trace.settle;
+  let farZ = Math.max(secondZ, landing.z, trace.settle.z);
+  for (const { p } of trace.samples ?? []) {
+    if (Math.abs(p.x) > Math.abs(widest.x)) widest = p;
+    farZ = Math.max(farZ, p.z);
+  }
+  const fit = [landing, trace.settle, widest, { x: secondZ / 2, z: secondZ / 2 }];
+  if (farZ > secondZ || Math.abs(widest.x) > secondZ / 2) {
+    for (const { home } of posts) {
+      fit.push(home);
+      farZ = Math.max(farZ, home.z);
+    }
+  }
+  const farX = Math.max(secondZ / 2, Math.abs(landing.x), Math.abs(widest.x));
+  const preset = farZ > 145 || trace.apexFt > 45 || farX > 96 ? 'DEEP' : farZ > 105 ? 'FIELD' : 'PLAY';
+  const eye = RIGS[preset].eye;
+  const angle = (z: number, y: number) => Math.atan2(eye[1] - y, z - eye[2]);
+  // Include the fielder's head and tag above the landing point. The apex is
+  // near halfway out, while home stays centred at the bottom of the picture.
+  const near = angle(0, 0);
+  const far = Math.min(angle(farZ, 12), angle(landing.z / 2, trace.apexFt));
+  const mid = (near + far) / 2;
+  const focus: CameraCue['focus'] = [0, eye[1] - Math.sin(mid) * 100, eye[2] + Math.cos(mid) * 100];
+  let tangent = Math.tan((near - far) / 2) / SAFE_RECT;
+  for (const { x, z } of fit) {
+    const depth = (z - eye[2]) * Math.cos(mid) + eye[1] * Math.sin(mid);
+    tangent = Math.max(tangent, Math.abs(x) / (Math.max(1, depth) * aspect * SAFE_RECT));
+  }
+  return { preset, focus, fov: Math.min(135, Math.atan(tangent) * 360 / Math.PI), transition: 'cut' };
+}

@@ -33,7 +33,7 @@ export interface Scoreboard {
   /** Redraw the strip; pulses whichever of B/S/OUT grew since the last call. */
   refresh(s: ScoreboardState): void;
   /** The AT BAT block: who's up + their game line ('' hides the line). */
-  setBatter(name: string, statLine: string): void;
+  setBatter(name: string, statLine: string, waitsForWalk?: boolean): void;
   /** Umpire call anchored above the strip: 'BALL!', 'STRIKE!', 'FOUL!'. */
   umpCall(text: string, color: number): void;
   /**
@@ -156,6 +156,11 @@ export function createScoreboard(
   dg.lineStyle(2.5, 0xffffff, 0.55);
   dg.strokePoints(pts, true, true);
   diamond.add(dg);
+  // A walk goes home → first. Keep occupancy dots visible over the arrow.
+  const walkPath = scene.add.graphics().setVisible(false);
+  walkPath.lineStyle(5, COLORS.gold).lineBetween(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+  walkPath.fillStyle(COLORS.gold).fillTriangle(7, 9, 17, 6, 14, 17);
+  diamond.add(walkPath);
   diamond.add(scene.add.circle(0, 24, 3.5, 0xffffff, 0.9));
   const baseDots = [pts[1], pts[2], pts[3]].map((p) => {
     const dot = scene.add.circle(p.x, p.y, 5.5, 0xffffff, 0.85).setStrokeStyle(2, COLORS.ink);
@@ -202,7 +207,8 @@ export function createScoreboard(
       );
     },
 
-    setBatter(name: string, statLine: string): void {
+    setBatter(name: string, statLine: string, waitsForWalk = false): void {
+      walkPath.setVisible(waitsForWalk);
       batterName.setText(name);
       batterLine.setText(statLine);
     },

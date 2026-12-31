@@ -13,6 +13,8 @@ export type GameResult = 'W' | 'L' | 'T';
 
 export interface SeasonState {
   v: number;
+  /** Older saves begin on the Playground with their current week intact. */
+  career?: { week: number; tier: 0 | 1 | 2; titles: number };
   /** 0..GAMES — the NEXT game to play; >= GAMES means the week is done. */
   gameIndex: number;
   results: GameResult[];
@@ -24,7 +26,7 @@ export interface SeasonState {
   rivalTeams: string[][];
   stats: Record<string, KidStats>;
   /**
-   * Saturday's championship (v1's league, systems/league.ts). Absent until
+   * Saturday's championship (systems/league.ts). Absent until
    * it is played; the five weekday `results` never include it. Optional, so
    * a week saved by either game loads in both.
    */

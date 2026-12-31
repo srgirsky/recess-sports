@@ -29,6 +29,37 @@ describe('announcer', () => {
     expect(second).not.toBe(first);
   });
 
+  it('deals each pool once, even across other events, and avoids repeats at refills', () => {
+    const sizes = poolSizes();
+    const kinds = Object.keys(sizes) as AnnounceKind[];
+    const a = new Announcer(() => 0.999);
+    const heard = new Map<AnnounceKind, string[]>();
+    for (let i = 0; i < 12; i++) {
+      for (const kind of kinds) {
+        const words = a.line(kind, i, {}, 2)![0].text;
+        const history = heard.get(kind) ?? [];
+        if (i > 0) expect(words, kind).not.toBe(history[i - 1]);
+        history.push(words);
+        heard.set(kind, history);
+        const size = sizes[kind];
+        if (history.length % size === 0) expect(new Set(history.slice(-size)).size, kind).toBe(size);
+      }
+    }
+  });
+
+  it('rotates replies independently and takes one draw per choice, including a refill', () => {
+    let draws = 0;
+    const a = new Announcer(() => { draws++; return 0; });
+    const replies = new Set<string>();
+    for (let i = 0; i < 3; i++) replies.add(a.line('homer', i, {}, 2)![1].text);
+    expect(replies.size).toBe(3);
+    expect(draws).toBe(9); // main call, chance, reply
+    expect(a.line('walk', 100)).toBeNull();
+    expect(draws).toBe(9);
+    for (let i = 0; i < 10; i++) a.line('walk', 5000 + i * ANNOUNCE_COOLDOWN_MS);
+    expect(draws).toBe(19);
+  });
+
   it('rate-limits chatter but lets big moments through', () => {
     const a = new Announcer(() => 0.4);
     expect(a.line('hitSafe', 1000)).toBeTruthy();

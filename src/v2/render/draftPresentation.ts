@@ -13,9 +13,9 @@ export type DraftSpotlightMode = 'pick' | 'mine' | 'cpu';
 /** A short, readable entrance before the candidate holds their card pose. */
 export const DRAFT_WALK_SEC = 0.55;
 /** A picked kid gets a reaction before returning to the authored hero pose. */
-export const DRAFT_REACT_SEC = 1.55;
+export const DRAFT_REACT_SEC = 0.65;
 /** The physical walk from the chalk mark to the picked side's bench. */
-export const DRAFT_WALK_OFF_SEC = 0.85;
+export const DRAFT_WALK_OFF_SEC = 0.64;
 /** Where the two benches sit around the centre mark, render-only feet. */
 export const DRAFT_BENCH_X_FT = 7.2;
 

@@ -13,21 +13,25 @@
 // flight time, so "swing when the ring closes" is true by construction.
 // ---------------------------------------------------------------------------
 
-export type CoachVerb = 'pitch' | 'watch' | 'bat' | 'field' | 'run' | 'throw';
+export type CoachVerb = 'pitch' | 'watch' | 'bat' | 'field' | 'run' | 'throw' | 'walk' | 'aim';
 
 /** What the coach says for each verb — short, concrete, no baseball words a six-year-old lacks. */
 export const COACH_LINES: Readonly<Record<CoachVerb, string>> = Object.freeze({
   pitch: 'Your turn to pitch! Tap where you want the ball to go.',
   watch: 'Get ready! Watch the pitcher.',
-  bat: 'Tap when the ball gets to you. Swing when the ring closes!',
-  field: 'Catch it! Drag to run to the ball, then tap a base to throw.',
-  run: 'Run! Tap the next base to keep running.',
+  bat: 'Tap at the height of the ball as it reaches the plate!',
+  walk: 'Winnie waits for a walk. Four balls send her to first!',
+  aim: 'Move the yellow bat up or down to meet the ball!',
+  field: 'Drag on the field to steer. Let go to chase the ball. Tap a base to throw!',
+  run: 'Tap the path to run. Tap the old base to stay or turn back.',
   throw: 'He is running! Tap to throw him out!',
 });
 
 /** Which verb a control hint names, by its leading icon. Null for no hint. */
 export function verbOfHint(hint: string): CoachVerb | null {
   // Pass and play prefixes the player ("👆 P2: …"); the icon still leads.
+  if (hint.startsWith('🚶')) return 'walk';
+  if (hint.startsWith('↕')) return 'aim';
   if (hint.startsWith('👆')) return 'pitch';
   if (hint.startsWith('👀')) return 'watch';
   if (hint.startsWith('🏏')) return 'bat';

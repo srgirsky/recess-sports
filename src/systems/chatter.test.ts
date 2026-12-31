@@ -64,6 +64,14 @@ describe('chatter', () => {
     expect(second).not.toBe(first);
   });
 
+  it('keeps the same generic line from bouncing between different kids', () => {
+    const c = new Chatter(() => 0);
+    const kids = ROSTER.filter((kid) => !kid.silentInGame);
+    const heard = kids.slice(0, VOICE.CHATTER.MEMORY + 1).map((kid, i) =>
+      c.pick('fielding', i * COOLDOWN, { ...kid, chatterLines: undefined })!.text);
+    expect(new Set(heard).size).toBe(heard.length);
+  });
+
   it('speaks in the kid’s derived voice', () => {
     const c = new Chatter(() => 0);
     const kid = getCharacter('turbo');

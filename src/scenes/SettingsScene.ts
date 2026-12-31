@@ -1,18 +1,18 @@
 // ---------------------------------------------------------------------------
 // Settings (gear on the title): two fat volume sliders — 🔊 sound effects and
-// 🗣 voices, independent pipelines — and a 1/2/3-inning game-length pick.
+// 🗣 voices, independent pipelines — and the same inning choices as Game Setup.
 // Everything applies LIVE with audible feedback (drag the voice slider and a
 // kid says hi at the new volume) so no reading is needed to understand it.
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
-import { getSettings, saveSettings, type Settings } from '../systems/settings';
+import { getSettings, saveSettings, INNING_CHOICES, type Settings } from '../systems/settings';
 import * as audio from '../systems/audio';
 import { commentatorProfile } from '../systems/voices';
 import { makeButton } from '../ui/Button';
 import { ribbon, pill, heading } from '../ui/theme';
-import { hitFromBox, tagUi } from '../ui/layout';
+import { hitFromBox, row, tagUi } from '../ui/layout';
 import { mountLayoutOverlay } from '../dev/LayoutOverlay';
 
 const TRACK_W = 420;
@@ -109,9 +109,9 @@ export class SettingsScene extends Phaser.Scene {
   private buildInningPills(): void {
     for (const p of this.inningPills) p.destroy();
     this.inningPills = [];
-    [1, 2, 3].forEach((n, i) => {
+    INNING_CHOICES.forEach((n) => {
       const selected = this.settings.innings === n;
-      const { container } = pill(this, GAME_WIDTH / 2 + (i - 1) * 130, 440, `${n}`, {
+      const { container } = pill(this, 0, 0, `${n}`, {
         fill: selected ? COLORS.gold : COLORS.cream,
         fontSize: 30,
         minW: 92,
@@ -126,5 +126,6 @@ export class SettingsScene extends Phaser.Scene {
       });
       this.inningPills.push(container);
     });
+    row(this.inningPills, { centerX: GAME_WIDTH / 2, y: 440, gap: 20 });
   }
 }

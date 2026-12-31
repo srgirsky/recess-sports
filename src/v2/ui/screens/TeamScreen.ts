@@ -13,6 +13,7 @@
 // does not clash.
 // ---------------------------------------------------------------------------
 
+import { setupHelp } from '../../../ui/setupHelp';
 import { button, el } from '../dom';
 import type { Screen } from '../Router';
 import {
@@ -75,8 +76,9 @@ export class TeamScreen implements Screen {
     private readonly onReady: (t: TeamIdentity) => void,
     startSkill: Skill = 'normal',
     private readonly onSkill: (s: Skill) => void = () => {},
-    /** Opens the batting order; the drafted order bats if it is never tapped. */
-    private readonly onOrder?: () => void
+    /** Opens the batting order; the suggested order bats if it is never tapped. */
+    private readonly onOrder?: () => void,
+    private readonly read?: (line: string) => void
   ) {
     this.skill = startSkill;
     this.choice = { ...start };
@@ -89,7 +91,7 @@ export class TeamScreen implements Screen {
     this.root = el('div', 'screen screen--team');
 
     const head = el('div', 'draft-head');
-    head.appendChild(el('h1', 'draft-head__title', 'NAME YOUR TEAM'));
+    head.appendChild(el('h1', 'draft-head__title', 'GAME SETUP'));
     this.nameEl = el('p', 'team-name');
     head.appendChild(this.nameEl);
 
@@ -112,7 +114,7 @@ export class TeamScreen implements Screen {
       logos.appendChild(b);
     });
 
-    // ★ HOW LONG, IN MINUTES RATHER THAN INNINGS. "Three innings" means nothing
+    // Show both the rule and the estimate. "Three innings" means nothing
     // to a six-year-old or to the adult deciding whether there is time before
     // dinner; "9 min" means something to both. The numbers are measured, not
     // guessed — see GAME_LENGTHS.
@@ -120,10 +122,10 @@ export class TeamScreen implements Screen {
     for (const choice of GAME_LENGTHS) {
       const b = button('', () => this.setInnings(choice.innings), 'length');
       b.dataset.innings = String(choice.innings);
-      b.setAttribute('aria-label', `${choice.label}, about ${choice.minutes} minutes`);
+      b.setAttribute('aria-label', `${choice.label}, ${choice.innings} innings, about ${choice.minutes} minutes`);
       b.append(
-        el('span', 'length__label', choice.label),
-        el('span', 'length__mins', `${choice.minutes} min`)
+        el('span', 'length__label', `${choice.innings} INNINGS`),
+        el('span', 'length__mins', `${choice.label} · ~${choice.minutes} min`)
       );
       lengths.appendChild(b);
     }
@@ -169,15 +171,49 @@ export class TeamScreen implements Screen {
     // The choice rows scroll inside `.screen-scroll`; the head and the hero
     // stay on glass, so PLAY BALL is always visible (round-2 re-audit).
     const scroll = el('div', 'screen-scroll');
-    scroll.append(colours, logos, venues, skills, lengths, times);
+    const guide = setupHelp([
+      ['T-Ball', 'Fastballs down the middle. Lots of swing help. Rivals won’t steal.'],
+      ['Rookie', 'Mixed pitches and some swing help. Rivals won’t steal.'],
+      ['Normal', 'Aim at gold arrows. Pink arrows mean wait. Watch for steals!'],
+      ['All-Star', 'Tougher hitters. Pitches aimed at the edges of the box.'],
+      ['Pitching', 'Tap blue for a pitch that bends. Otherwise tap the box. Bigger pink rings mean less control. At zero, your pitcher throws for you.'],
+      ['Game length', 'Minutes are an estimate. A tie can add extra innings.'],
+      ['Team name', 'Pick a jersey color and a logo to name your team.'],
+      ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
+      ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to use the suggested order.'] as const] : []),
+    ], this.read);
+    // Keep all four levels together, including on short landscape screens.
+    guide.classList.add('setup-guide-levels');
+    this.root.append(guide);
+    const actions = el('div', 'team-actions');
+    const help = button('? HELP', () => guide.showModal(), 'btn--small btn--quiet');
+    // Flip whole groups instead of leaving a half-hidden row behind Play.
+    // Keep every control mounted so previews, selection and focus survive.
+    const basics = el('div', 'setup-page setup-page--game');
+    const extras = el('div', 'setup-page setup-page--park');
+    extras.hidden = true;
+    const more = button('PARK & ORDER →', () => {
+      extras.hidden = !extras.hidden;
+      basics.hidden = !extras.hidden;
+      more.textContent = extras.hidden ? (this.onOrder ? 'PARK & ORDER →' : 'PARK →') : '← TEAM';
+      more.setAttribute('aria-expanded', String(!extras.hidden));
+      scroll.scrollTop = 0;
+    }, 'btn--small btn--quiet setup-switch');
+    if (!this.onOrder) more.textContent = 'PARK →';
+    more.setAttribute('aria-expanded', 'false');
+    actions.append(help, button('⚾ PLAY BALL', () => this.onReady(this.choice), 'btn--hero'), more);
+    basics.append(skills, lengths, colours, logos);
+    extras.append(times);
     if (this.onOrder) {
       const order = el('div', 'team-row team-row--order');
       const b = button('', () => this.onOrder?.(), 'timechip btn--order');
       b.append(el('span', 'timechip__icon', '📋'), el('span', 'timechip__label', 'BATTING ORDER'));
       order.appendChild(b);
-      scroll.appendChild(order);
+      extras.appendChild(order);
     }
-    this.root.append(head, scroll, button('⚾  PLAY BALL', () => this.onReady(this.choice), 'btn--hero'));
+    extras.appendChild(venues);
+    scroll.append(basics, extras);
+    this.root.append(head, scroll, actions);
     this.paint();
     return this.root;
   }

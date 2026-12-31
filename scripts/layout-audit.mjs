@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
+import { createServer } from 'vite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -43,22 +43,13 @@ const STEP_MS = 60_000;
 
 const c = { red: '\x1b[31m', green: '\x1b[32m', yellow: '\x1b[33m', dim: '\x1b[2m', off: '\x1b[0m' };
 
-function startVite() {
-  const p = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], {
-    cwd: join(here, '..'),
-    stdio: ['ignore', 'pipe', 'pipe'],
+// Hot reload during a pass destroys the page's in-memory audit helpers.
+async function startVite() {
+  const server = await createServer({
+    root: join(here, '..'),
+    server: { port: PORT, strictPort: true, hmr: false, watch: null },
   });
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('vite did not start in 30s')), 30_000);
-    p.stdout.on('data', (d) => {
-      if (String(d).includes('ready in')) {
-        clearTimeout(t);
-        resolve(p);
-      }
-    });
-    p.stderr.on('data', (d) => process.stderr.write(c.dim + String(d) + c.off));
-    p.on('exit', (code) => reject(new Error(`vite exited early (${code})`)));
-  });
+  return server.listen();
 }
 
 /** Reject rather than hang, and say WHICH step wedged. */
@@ -306,7 +297,6 @@ let browser;
 // case a Playwright handle keeps the event loop alive after we're done.
 const hardStop = setTimeout(() => {
   console.error(`${c.red}audit exceeded ${RUN_BUDGET_MS / 1000}s — killing.${c.off}`);
-  if (vite) vite.kill('SIGKILL');
   process.exit(1);
 }, RUN_BUDGET_MS);
 hardStop.unref?.();
@@ -346,8 +336,8 @@ try {
 } finally {
   clearTimeout(hardStop);
   if (browser) await browser.close().catch(() => {});
-  if (vite) vite.kill();
-  // Playwright and the vite child can both leave handles open; the exit code is
+  if (vite) await vite.close();
+  // Playwright and Vite can both leave handles open; the exit code is
   // already decided, so leaving would just stall the runner.
   process.exit(process.exitCode ?? 0);
 }

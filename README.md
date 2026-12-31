@@ -43,15 +43,83 @@ can still play, but saves and preferences may disappear on reload.
 
 - Tap to swing or pitch. With a keyboard, use **Space** at the plate and
   **Esc** to pause or resume. A focused 3D button takes Space for itself.
+- On the 3D title screen, **Play** opens the draft. **T-Ball** goes straight
+  to Game Setup with two automatic teams. You can still choose the difficulty,
+  lineup, park and team colors. Automatic teams skip the draft vote tally.
+  In both drafts, pick Winnie yourself if you want to try her walk-only
+  challenge. Auto leaves her off your team unless you already picked her.
+  In 3D setup use **Park & Order** for the field, day or night, and batting order.
+  **Team** returns to colors, logos, difficulty and innings.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
   rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
-  starts a coached inning.
+  starts a coached inning. Team cuffs and the markers under players match the score and
+  matchup cards. When the camera pulls back, the base rings and the area
+  you can tap grow together. Pick Off appears beside the pitches
+  or below them on tall phones.
+- In solo 3D games through Normal, the gold arrows show the height to hit.
+  Match the bat’s sweet spot to their height and tap as the ball arrives.
+  The green bar confirms the pitch is within reach. Pink arrows point
+  toward the missed edge of the zone. Let those pitches go by. On touch,
+  tap at the gold arrows’ height. Yaz closes her eyes, so watch the ball early
+  without arrows. When pitching, the pink ring shows where the pitch
+  should finish. A larger ring means more uncertainty. Tap the blue
+  target to aim a breaking pitch back toward the middle. If you let the clock run out the
+  pitcher throws for you.
+- On defense in 3D, follow the highlighted ball to the landing marker. Drag
+  to help the named fielder. Pick a base on the field or the fixed diamond
+  before the pickup to queue a throw. A short arm can use a teammate
+  to relay the ball. Near an uncovered base the fielder runs it in.
+  **Dive** is a separate button.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
   On the lineup screen, select two names to swap batting order or two
   fielders to swap positions. **Play Ball** sits beside **Auto**.
+- In Classic, tap **?** to pause and see one tip for the current play. Tap
+  **More tips** to hear another topic. On the mound, **More** reveals Walk,
+  field positioning in solo games, and special pitches. **Tired · Switch?**
+  opens the list of replacement pitchers.
+- Classic fielders chase the ball on their own. Drag toward the white
+  ring or ball to steer. Lift to resume the chase. A finger parked away
+  from the ball also gives control back. Once the fielder has the ball,
+  hold the highlighted base and release in the green. A team-colored oval marks each runner.
+  An automatic advance tells you why the runner is going. If you miss the
+  second pitching tap, your pitcher uses ordinary timing. For a manual
+  release, tap when the meter turns green. The white ring keeps shrinking
+  after it passes the target. Boost buttons
+  explain what they do and show when they are on.
+- Aim to swing when the rings meet in Classic. A tap a little before or
+  after that instant still counts. Tap during an instant replay to skip it.
+- In either game, holding the landing marker keeps your fielder chasing
+  after a bounce. Drag away to steer somewhere else. When you’re batting,
+  **Eyes Closed** means Yaz loses sight of the pitch partway through.
+  Watch early and time your tap.
+- When stretching a hit, **Risky** means the defense may reach the next
+  base first. Tap the path to try anyway. To cancel a second leg before
+  reaching first, tap first. In 3D, blue **Go** sends a runner.
+  Orange **Risk** lets you try while a catch or throw could still beat
+  you. **Stop** cancels an extra base and **Back** turns the runner
+  around when legal. You can wait on a base while the outfielder chases.
+- Tap **Steal** before a pitch and tap again to cancel. If you put the
+  ball in play, run as usual. In Classic the steal call names the bag and
+  stays up with the pitch result. In 3D, **Steal** stays in place when
+  **Bunt** appears. Tap **Throw!** as soon as an
+  opponent starts to steal. **Ready!** confirms your tap. Watch for
+  the call when the runner reaches the base or gets tagged.
+- In 3D, drag anywhere on the field to steer the highlighted player.
+  A blue arrow points to your target. Lift to let the team chase again.
+  If the ball sits still for three seconds during a drag, your fielder
+  chases it automatically. Lift and drag again to take over.
+- In Classic, a small finger tremor won’t interrupt the chase. After a
+  pickup, move again to carry the ball or hold a base to charge a throw.
+  The selected ring turns white while charging. Let go when it gets
+  thicker and turns green.
+- In both games a tag while trying for an extra base still leaves you
+  with the hit you earned. A catch or a force out on a teammate takes
+  away the hit.
+- With fewer than two outs, wait for a fly to land or be caught before
+  sending a runner. An early start can cost an extra out on a catch.
 
 ### 3D review flags
 
@@ -133,6 +201,36 @@ Phaser, so they're unit-tested headlessly:
 ```bash
 npm test
 ```
+
+## Verifying gameplay changes
+
+Choose relevant cases from the [gameplay checklist](docs/playtests/GAMEPLAY.md).
+Use Node 22.18+ and install the test browser once with `npx playwright install chromium`.
+
+1. Capture the failing play before editing. Record the game, settings, input,
+   what the player saw and what actually happened. Keep a seed or a clip.
+2. Turn that play and a nearby legal alternative into persistent checks. For
+   example, a third-out catch erases a crossing, a dropped ball can score.
+3. Run `npm run verify:gameplay` on the final changes. It builds, runs the tests,
+   probes mouse and touch, plays both games and checks both layouts.
+   The 3D HUD audit uses a six-inning game and a stepped clock so every
+   size reaches the same plays, including tired pitchers and power-ups. Menu checks use normal browser frames. For
+   changes to the seeded Classic path also compare `scripts/goldlog.browser.js`.
+4. Review the screenshots and traces. Retest the original gesture at normal
+   speed on the affected screen sizes. For discoverability or feel, have a
+   fresh player try without hints. Record any untested devices or modes.
+5. Fix failures and repeat the checks on the same revision. Attach the evidence
+   and remaining uncertainties to the pull request.
+
+`npm run audit:games` runs just the two browser games, from title to results,
+with a fresh profile per game. It uses stepped clocks, Canvas for Classic
+and proxy players for 3D. It checks selected pitches against delivery,
+runner commands and cancellation, scores and restart behavior. It also checks
+shirt changes, half-inning cleanup, auto pitches, setup pages, batting cues
+and the player's highlight. The controls audit checks the field camera, all
+four base buttons, drag safety and the separate Dive action. Inspect
+`.art-review/game-replays/` locally or the `game-replays` CI artifact.
+The separate batting and draft audits cover the delivered character models.
 
 ## Playtesting with kids
 
@@ -590,6 +688,7 @@ small to tap:
 ```bash
 npx playwright install chromium   # once
 npm run audit:layout
+npm run audit:controls  # Classic and 3D, mouse and emulated touch
 ```
 
 It checks venues, difficulty settings, solo and second-player lineups,
@@ -597,6 +696,13 @@ long team names and results with Fredoka loaded and blocked. Tap checks
 include Phaser's display origin for both text and containers. Deliberate exceptions live in
 `scripts/layout-audit.json` with a written reason. It also runs in CI
 (`.github/workflows/ci.yml`) on every pull request.
+
+The controls audit taps all 30 shirts during the Classic draft, checks the
+spoken tip selection, automatic steals and folded pitch menu, then clicks centers and outer
+edges on ten Classic buttons and checks for accidental swings or throws. It also plays to the 3D mound,
+tests pitch names, icons and all four edges, pauses, delivers the selected
+pitch and lets the idle clock expire. It uses a fixed clock and proxy models
+for repeatability. Check timing and legibility on a real phone as well.
 
 While playing locally, **press `L` on any menu screen** for the same check as an
 overlay: chrome boxes in green, tap targets in blue, collisions flashing red.

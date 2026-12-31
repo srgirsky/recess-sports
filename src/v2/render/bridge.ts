@@ -71,7 +71,7 @@ export interface FrameViewOptions {
    * `stealRun` with `back` set.
    */
   pickoffThrow?: { base: 1 | 2; frac: number };
-  /** Last frame's camera eye, for the ball's apparent-size cue. */
+  /** Current camera eye, for the ball's apparent-size cue. */
   cameraAt?: { x: number; y: number; z: number };
   /**
    * Seconds into a play-end hold, when the frame's play is a finished one the
@@ -81,7 +81,8 @@ export interface FrameViewOptions {
 }
 
 const NO_PROTECTED_IDS: ReadonlySet<string> = new Set();
-const throwBallOrigins = new WeakMap<SceneRefs, { flight: NonNullable<PlayState['throw']>; offset: Vector3 }>();
+// A guest resync can rebuild the same flight as a new object.
+const throwBallOrigins = new WeakMap<SceneRefs, { releasedAtSec: number; offset: Vector3 }>();
 const lastThrowCarrier = new WeakMap<SceneRefs, string>();
 
 /** Character display scale raises the throwing hand above the sim's release
@@ -99,9 +100,12 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
   if (hand && id && refs.directors.get(id)?.playing === 'throw_overhand') {
     kid!.root.updateMatrixWorld(true);
     const palm = hand.localToWorld(new Vector3(.12,-.04,0));
+    // The field mirrors x. The hand is already in world space, while both
+    // the held position and the release offset live under the field root.
+    refs.ball.parent?.worldToLocal(palm);
     if (held) refs.ball.position.copy(palm);
-    else if (play.throw && throwBallOrigins.get(refs)?.flight !== play.throw) {
-      throwBallOrigins.set(refs,{flight:play.throw,offset:palm.sub(refs.ball.position)});
+    else if (play.throw && throwBallOrigins.get(refs)?.releasedAtSec !== play.throw.releasedAtSec) {
+      throwBallOrigins.set(refs,{releasedAtSec:play.throw.releasedAtSec,offset:palm.sub(refs.ball.position)});
     }
   }
   if (!play.throw) {
@@ -110,7 +114,7 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
     return;
   }
   const origin=throwBallOrigins.get(refs);
-  if (origin?.flight !== play.throw) return;
+  if (origin?.releasedAtSec !== play.throw.releasedAtSec) return;
   const progress=(play.elapsedSec-play.throw.releasedAtSec)/(play.throw.arrivesAtSec-play.throw.releasedAtSec);
   const t=Math.min(1,Math.max(0,progress*4));
   refs.ball.position.addScaledVector(origin.offset,1-t*t*(3-2*t));
@@ -198,7 +202,7 @@ export interface SnapshotViewOptions {
   ballProjection?: BallProjection;
   /** Put each kid's clip back at its recorded time (playback), or leave motion alone. */
   seekClips: boolean;
-  /** Last frame's camera eye, for the ball's apparent-size cue. */
+  /** Current camera eye, for the ball's apparent-size cue. */
   cameraAt?: { x: number; y: number; z: number };
 }
 
@@ -266,6 +270,19 @@ function applyReadability(refs: SceneRefs, frame: LiveFrame, view: FrameViewOpti
   }
 }
 
+/** A slide or dive belongs to one play. On a sparse render clock a kid
+ * can change sides before the old clip has finished. Even its crossfade
+ * would show the fielder horizontal above a perfectly ordinary post. */
+export function clearGroundPoses(refs: SceneRefs, protectedIds: ReadonlySet<string>): void {
+  for (const [id, dir] of refs.directors) {
+    if (protectedIds.has(id)) continue;
+    const clip = dir.playing;
+    if (clip === 'slide' || clip === 'getup' || clip === 'dive_left' || clip === 'dive_right') {
+      dir.seek('idle', 0);
+    }
+  }
+}
+
 /** A reaction or action gets to finish before an idle/locomotion loop replaces
  * it. Position still comes from the sim every tick; this protects motion only. */
 function holdsOneShot(dir: AnimationDirector | undefined): boolean {
@@ -293,8 +310,11 @@ function applyIdleDefence(
     const kid = refs.kids.get(id);
     if (!kid) continue;
     const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
-    kid.setPosition(at.x, at.z);
-    kid.setFacing(Math.atan2(HOME.x - at.x, HOME.z - at.z));
+    // Open a clear receiving lane for the plate camera. This is only
+    // staging while at the plate. The sim's post owns every live play.
+    const x = pos === 'C' ? at.x + 0.85 : at.x;
+    kid.setPosition(x, at.z);
+    kid.setFacing(Math.atan2(HOME.x - x, HOME.z - at.z));
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post
     // is z -5 and the PITCH rig watches from z -18, so he is the nearest thing
     // to the lens by a factor of three and a standing catcher fills the middle
@@ -320,9 +340,11 @@ function applyIdleDefence(
     dir?.setGloveVisible(true);
     // A new pitch needs the catcher below the plate camera even if the
     // last play's reaction is still running when the teams change sides.
-    const crouch = pos === 'C' && frame.phase === 'windup';
+    const crouch = pos === 'C' && (frame.phase === 'windup' || frame.phase === 'pitch');
     if (!protectedIds.has(id) && (crouch || !holdsOneShot(dir))) {
-      if (pos === 'C') dir?.play(CATCHER_STANCE);
+      // A slow frame can skip the entire transition between sides. Start
+      // fully crouched even if the outgoing kid was standing or celebrating.
+      if (pos === 'C') dir?.play(CATCHER_STANCE, { fadeMs: 0 });
       else dir?.setLocomotionSpeed(0);
     }
   }

@@ -3,10 +3,10 @@
 // small hover "stat tag". Both take a Character and coordinates and know
 // nothing about the draft, so Lineup/Album can reuse them later.
 //
-//  • playerCard  — the click-tier card: framed portrait, name + emoji, tagline,
+//  • playerCard  — the click-tier card: framed portrait, name, tagline,
 //    a signature-ability chip (the 3 special kids + the 🤪 bunt kid), and the
 //    stats as 1-10 dot ratings. Buttons (PICK/✕) are the caller's job.
-//  • statTag     — the hover-tier tag: emoji + name + a mini equalizer, with a
+//  • statTag     — the hover-tier tag: name and strongest rating, with a
 //    little pointer aimed at the kid. Built ONCE and re-targeted per hover.
 // ---------------------------------------------------------------------------
 
@@ -16,7 +16,7 @@ import type { Character, AbilityId } from '../data/types';
 import { quirkLabel } from '../data/quirkLabels';
 import { poseKey } from '../art/textureFactory';
 import { panel, pill, FONT, OUTLINE } from './theme';
-import { drawStatBars, drawStatDots } from './statbars';
+import { STAT_BARS, drawStatDots } from './statbars';
 
 /** Display labels for the signature abilities (a card concern, not data). */
 const ABILITY_LABEL: Partial<Record<AbilityId, string>> = {
@@ -53,18 +53,14 @@ export function playerCard(
   portrait.setScale(190 / portrait.height);
   card.add(portrait);
 
-  // Right region: name + emoji, tagline, optional ability chip, dot ratings.
+  // Right region: name, tagline, optional ability chip, dot ratings.
   const textX = frameX + 96; // left edge of the name/tagline/dots column
   const name = scene.add
     .text(textX, -H / 2 + 24, char.name, { fontFamily: FONT, fontSize: '28px', color: '#14202e', fontStyle: '700' })
     .setOrigin(0, 0.5);
   card.add(name);
-  if (char.emoji) {
-    const badge = scene.add.text(W / 2 - 92, -H / 2 + 26, char.emoji, { fontSize: '30px' }).setOrigin(0.5);
-    card.add(badge);
-  }
   const tag = scene.add
-    .text(textX, -H / 2 + 52, char.tagline, {
+    .text(textX, -H / 2 + 52, char.quirk === 'never_swings' ? 'She waits for four balls to walk to first.' : char.tagline, {
       fontFamily: FONT,
       fontSize: '15px',
       color: '#3a4654',
@@ -89,6 +85,7 @@ export function playerCard(
   }
   // No chip → shift the block up so ordinary kids don't get a hole in the card.
   drawStatDots(scene, card, char.stats, {
+    waitsForWalk: char.quirk === 'never_swings',
     x: textX,
     y: label ? 6 : -14,
     radius: DRAFT.DOT_R,
@@ -106,6 +103,7 @@ export function playerCard(
 export function statTag(scene: Phaser.Scene): {
   container: Phaser.GameObjects.Container;
   show(char: Character, x: number, y: number): void;
+  wait(x: number, y: number, below: boolean): void;
   hide(): void;
 } {
   const W = DRAFT.TAG_W;
@@ -124,25 +122,55 @@ export function statTag(scene: Phaser.Scene): {
   container.add(arrow);
 
   const label = scene.add
-    .text(0, -H / 2 + 16, '', { fontFamily: FONT, fontSize: '18px', color: '#14202e', fontStyle: '700' })
+    .text(0, -H / 2 + 20, '', { fontFamily: FONT, fontSize: '20px', color: '#14202e', fontStyle: '700' })
     .setOrigin(0.5);
   container.add(label);
 
-  // Reusable mini-equalizer slot; redrawn per show().
-  let bars: Phaser.GameObjects.GameObject[] = [];
+  const skill = scene.add.text(0, 5, '', {
+    fontFamily: FONT, fontSize: '16px', fontStyle: '600', color: '#285579',
+  }).setOrigin(0.5);
+  const meter = scene.add.graphics();
+  container.add([skill, meter]);
+
+  const place = (x: number, y: number, below: boolean, scale: number): void => {
+    const edge = W * scale / 2 + 6;
+    const cx = Phaser.Math.Clamp(x, edge, GAME_WIDTH - edge);
+    arrow.setX(Phaser.Math.Clamp((x - cx) / scale, 24 - W / 2, W / 2 - 24));
+    arrow.setScale(1, below ? -1 : 1);
+    const dy = DRAFT.TAG_GAP + (H / 2 + 11) * scale;
+    container.setScale(scale).setPosition(cx, below ? y + dy : Math.max(H * scale / 2 + 6, y - dy));
+    container.setVisible(true);
+  };
+
+  // Reuse the tag's labels. Creating another Phaser Text during a CPU scan
+  // would consume random numbers before the CPU chooses a teammate.
+  const wait = (x: number, y: number, below: boolean): void => {
+    label.setText('WAIT!').setFontSize(26).setY(-14);
+    skill.setText('CPU is picking').setY(15);
+    meter.setVisible(false);
+    place(x, y, below, 0.82);
+  };
 
   const show = (char: Character, x: number, y: number): void => {
-    label.setText(`${char.emoji ? char.emoji + ' ' : ''}${char.name}`);
-    bars.forEach((o) => o.destroy());
-    bars = drawStatBars(scene, container, char.stats, { x: -72, y: 24, width: 144, height: 18 });
-    // Clamp x so end-of-row tags stay on screen; sit the pointer TAG_GAP above y.
-    const cx = Phaser.Math.Clamp(x, W / 2 + 6, GAME_WIDTH - W / 2 - 6);
-    container.setPosition(cx, y - DRAFT.TAG_GAP - (H / 2 + 11));
-    container.setVisible(true);
+    label.setText(char.name).setFontSize(20).setY(-H / 2 + 20);
+    skill.setY(5);
+    for (let size = 19; size >= 13 && label.width > W - 14; size--) label.setFontSize(size);
+    const best = STAT_BARS.reduce((a, b) => char.stats[b.key] > char.stats[a.key] ? b : a);
+    const score = char.stats[best.key];
+    const waits = char.quirk === 'never_swings';
+    skill.setText(waits ? 'Waits for a walk' : `${best.label}   ${score}/10`);
+    meter.setVisible(!waits);
+    meter.clear();
+    const step = (W - 28) / 10;
+    for (let i = 0; i < 10; i++) {
+      meter.fillStyle(i < score ? best.color : 0xd8cdb5);
+      meter.fillRoundedRect(-W / 2 + 14 + step * i, 20, step - 2, 9, 3);
+    }
+    place(x, y, false, 1);
   };
   const hide = (): void => {
     container.setVisible(false);
   };
 
-  return { container, show, hide };
+  return { container, show, wait, hide };
 }

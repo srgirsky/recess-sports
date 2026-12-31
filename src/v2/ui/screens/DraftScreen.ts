@@ -23,6 +23,7 @@ import { button, el } from '../dom';
 import type { Screen } from '../Router';
 import {
   completeDraft,
+  autoPickSpotlight,
   isDraftComplete,
   pickByCpu,
   pickByFriend,
@@ -35,6 +36,7 @@ import { portrait } from '../portrait';
 import { getCharacter } from '../../../data/characters';
 import type { Rng } from '../../sim/rng';
 import type { Character } from '../../../data/types';
+import { neverSwings } from '../../sim/quirks';
 import { quirkLabel } from '../../../data/quirkLabels';
 
 /** Read once: the stories are on unless a review URL says `?stories=0` (`GameView.newGame`). */
@@ -83,6 +85,7 @@ export class DraftScreen implements Screen {
   private state: DraftState;
   private root!: HTMLElement;
   private board!: HTMLElement;
+  private sizing?: ResizeObserver;
   private spotlight!: HTMLElement;
   private slots!: HTMLElement;
   private status!: HTMLElement;
@@ -91,6 +94,7 @@ export class DraftScreen implements Screen {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Set while the CPU is picking, so a fast second tap cannot double-pick. */
   private busy = false;
+  private autoFilled = false;
   private spotlightId: string | null;
   private spotlightMode: DraftSpotlightMode = 'pick';
   private unhear: (() => void) | null = null;
@@ -138,14 +142,35 @@ export class DraftScreen implements Screen {
 
     this.slots = el('div', 'draft-slots');
     this.board = el('div', 'draft-board');
+    // Fit complete cards between the arrows. The short landscape layout
+    // uses two vertical columns and does not read this property.
+    this.sizing = new ResizeObserver(([entry]) => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const n = Math.max(1, Math.round(entry.contentRect.width / (6.2 * rem)));
+      this.board.style.setProperty('--cards', String(n));
+    });
+    this.sizing.observe(this.board);
     for (const id of this.state.pool) this.board.appendChild(this.card(id));
     this.spotlight = el('aside', 'draft-preview');
     const workbench = el('div', 'draft-workbench');
     // The place comes first: the board is a horizontal bench below the live
     // schoolyard, not a wall a child must cross before reaching the character.
-    workbench.append(this.spotlight, this.board);
+    const browse = el('div', 'draft-browse');
+    const page = (direction: number) => {
+      const vertical = getComputedStyle(this.board).gridAutoFlow === 'row';
+      const size = vertical ? this.board.clientHeight : this.board.clientWidth;
+      // Keep one familiar card visible between pages.
+      const distance = direction * size * 0.82;
+      this.board.scrollBy(vertical ? { top: distance } : { left: distance });
+    };
+    const prev = button('', () => page(-1), 'draft-browse__prev');
+    const next = button('', () => page(1), 'draft-browse__next');
+    prev.setAttribute('aria-label', 'Previous players');
+    next.setAttribute('aria-label', 'More players');
+    browse.append(prev, this.board, next);
+    workbench.append(this.spotlight, browse);
 
-    this.go = button('⚾  PLAY BALL', () => this.finish(), 'btn--hero');
+    this.go = button('TEAM SETUP →', () => this.finish(), 'btn--hero');
     this.go.classList.add('is-hidden');
 
     this.root.append(head, this.slots, workbench, this.go);
@@ -157,6 +182,7 @@ export class DraftScreen implements Screen {
   }
 
   unmount(): void {
+    this.sizing?.disconnect();
     this.unhear?.();
     this.unhear = null;
     if (this.readyTimer !== null) clearTimeout(this.readyTimer);
@@ -183,6 +209,7 @@ export class DraftScreen implements Screen {
 
     const bars = el('div', 'kid__bars');
     for (const [key, icon] of CARD_STATS) {
+      if (STORY_ON && neverSwings(c) && (key === 'contact' || key === 'power')) continue;
       const row = el('div', 'kid__bar');
       row.appendChild(el('span', 'kid__bar-icon', icon));
       const track = el('span', 'kid__bar-track');
@@ -270,8 +297,8 @@ export class DraftScreen implements Screen {
     this.paint(taken);
     // ★ AND THEN THE SPOTLIGHT COMES BACK. Leaving the CPU's kid up ended
     // the flow: `canPick` needs `spotlightMode === 'pick'`, nothing else
-    // re-armed it, so after every CPU reveal the hero slot showed a dead
-    // OFF THE BOARD stamp until the player discovered the card row —
+    // re-armed it, so after every CPU reveal the hero slot showed a static
+    // stamp until the player discovered the card row —
     // which, at short viewports, was below the fold. A 6-year-old is not
     // going to find that. After the same beat the reveal itself got, hand
     // the spotlight to the next candidate; a card tap during the beat
@@ -292,9 +319,13 @@ export class DraftScreen implements Screen {
     // Otherwise a late timer can repaint over PLAY BALL after autofill.
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    const picked = this.state.playerTeam.length;
     this.state = completeDraft(this.state, this.rng);
     this.busy = false;
-    this.spotlightId = this.state.playerTeam[this.state.playerTeam.length - 1] ?? null;
+    // An automatic pick can put a walk-only kid in the lineup without the
+    // player ever seeing that card. Introduce the exception before setup.
+    this.autoFilled = true;
+    this.spotlightId = autoPickSpotlight(this.state.playerTeam, picked, id => STORY_ON && neverSwings(this.lookup(id)));
     this.spotlightMode = 'mine';
     this.paint();
   }
@@ -334,7 +365,7 @@ export class DraftScreen implements Screen {
             ? 'your friend is picking… 🔍'
             : 'they’re picking…'
           : this.spotlightMode === 'pick'
-            ? `pick your favorite — ${9 - this.state.playerTeam.length} to go`
+            ? `your turn — ${9 - this.state.playerTeam.length} to go`
             : `tap a kid — ${9 - this.state.playerTeam.length} to go`;
 
     // Online: no auto-fill (every pick on the wire is a person's) and no PLAY
@@ -371,7 +402,7 @@ export class DraftScreen implements Screen {
       'div',
       `draft-preview__ribbon is-${this.spotlightMode}`,
       this.spotlightMode === 'mine'
-        ? 'YOU PICKED'
+        ? this.autoFilled ? 'AUTO PICK' : 'YOU PICKED'
         : this.spotlightMode === 'cpu'
           ? 'THEY PICKED'
           : 'PICK?'
@@ -393,7 +424,7 @@ export class DraftScreen implements Screen {
     // with the bench labels (2026-09-29 review).
     identity.appendChild(ribbon);
     identity.append(
-      el('h2', 'draft-preview__name', `${c.emoji ?? '⭐'} ${c.name}`),
+      el('h2', 'draft-preview__name', c.name),
       el('p', 'draft-preview__tagline', c.tagline)
     );
     // The kid's story, named (`GameSpec.stories`): the same words the classic
@@ -401,12 +432,19 @@ export class DraftScreen implements Screen {
     // actually playing the stories — a chip for a behaviour that is switched
     // off would be a promise the game does not keep.
     const story = STORY_ON ? quirkLabel(c) : undefined;
-    if (story) identity.appendChild(el('p', 'draft-preview__story', story));
+    // The walk-only rule replaces both batting ratings, including on small screens.
+    if (story && !neverSwings(c)) identity.appendChild(el('p', 'draft-preview__story', story));
     if (c.draftLine) identity.appendChild(el('p', 'draft-preview__line', `“${c.draftLine}”`));
 
     const ratings = el('div', 'draft-preview__ratings');
     for (const [key, icon, label] of SPOTLIGHT_STATS) {
       const row = el('div', 'draft-rating');
+      if (STORY_ON && neverSwings(c) && (key === 'contact' || key === 'power')) {
+        row.classList.add('draft-rating--wait');
+        row.appendChild(el('span', 'draft-rating__wait', key === 'contact' ? '🚶 NEVER SWINGS' : '4 BALLS → 1ST BASE'));
+        ratings.appendChild(row);
+        continue;
+      }
       row.setAttribute('aria-label', `${label} ${c.stats[key]} out of 10`);
       row.append(el('span', 'draft-rating__icon', icon), el('span', 'draft-rating__label', label));
       const dots = el('span', 'draft-rating__dots');
@@ -448,13 +486,13 @@ export class DraftScreen implements Screen {
       this.go.dataset.stageCover = '';
       this.spotlight.appendChild(this.go);
     } else {
-      // Online, the kid in the spotlight while the friend chooses is still on
-      // the board — it is simply not our turn.
-      const waiting = !!this.friend && this.spotlightMode === 'pick';
+      // The ribbon identifies who took this kid. Use the space where
+      // PICK ME was to say who can tap the remaining cards right now.
+      const waiting = this.busy || this.state.turn !== 'player';
       const stamp = el(
         'div',
-        `draft-preview__stamp is-${this.spotlightMode}`,
-        this.spotlightMode === 'mine' ? 'ON YOUR TEAM!' : waiting ? 'YOUR FRIEND’S TURN' : 'OFF THE BOARD'
+        `draft-preview__stamp is-${waiting ? 'cpu' : 'mine'}`,
+        waiting ? (this.friend ? 'YOUR FRIEND’S TURN' : 'THEIR TURN') : 'YOUR TURN!'
       );
       stamp.dataset.stageCover = '';
       this.spotlight.appendChild(stamp);

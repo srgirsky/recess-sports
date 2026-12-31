@@ -20,6 +20,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   beginPlay,
+  manualRoute,
+  plannedThrow,
+  extraBaseRisk,
   finishPlay,
   simulatePlay,
   stepPlay,
@@ -27,11 +30,12 @@ import {
   type PlaySpec,
   type PlayState,
 } from './play';
+import { startLeg } from './runners';
 import { traceLooseBall } from './bounce';
 import { launch, type LaunchSpec } from './launch';
 import { DEFENSE, PLAY } from './params';
 import { sprintTimeSec } from './athletes';
-import { BASEPATH, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
+import { BASEPATH, basePos, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
 import { makeRng } from './rng';
 import { mphToFts } from './units';
 import { autoAssign } from '../../systems/lineup';
@@ -87,6 +91,81 @@ function play(sp: PlaySpec, seed = 'play-tests', dt = TICK) {
   }
   return { s, events, trail, outcome: finishPlay(s) };
 }
+
+describe('advice on stretching a hit', () => {
+  it('compares the next leg with the throw without changing a runner’s orders', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'run' }), makeRng('stretch'));
+    stepPlay(s, TICK);
+    const runner = s.runners[0];
+    expect(runner.to).toBe(1);
+    s.heldBy = 0;
+    const before = { ...runner };
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    expect(runner).toEqual(before);
+    s.heldBy = null;
+    s.ballPhase = 'atRest';
+    s.ball.p.z = 190;
+    s.fielders[s.active].p = basePos(1);
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: false });
+    runner.queued = true;
+    expect(extraBaseRisk(s)).toBeNull();
+    runner.queued = false;
+    s.runners.push({ ...runner, charId: 'other', from: 2, to: 2 });
+    expect(extraBaseRisk(s)).toBeNull();
+  });
+
+  it('warns about an early pickup before a liner could roll to the fence', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run' }), makeRng('cutoff'));
+    stepPlay(s, TICK);
+    s.trace.settle = { x: 0, z: 190 };
+    s.fielders[s.active].p = { x: 0, z: 95 };
+    s.chase = { index: s.active, point: { x: 0, z: 100 }, sec: 2 };
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    // The election can see a cutoff before the control handoff is allowed.
+    s.active = (s.active + 1) % s.fielders.length;
+    s.fielders[s.active].p = basePos(1);
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: true });
+    s.chase.point = s.trace.settle;
+    expect(extraBaseRisk(s)).toEqual({ base: 2, risky: false });
+  });
+
+  it.each([false, true])('requires a tap to risk second when the carrier can run into range (tap %s)', tap => {
+    // Replayed from a no-input out. Peaches is just outside throwing
+    // range until a tag chase starts. Rocket can take third, Moose must wait.
+    const s = beginPlay(spec({
+      exitVelocityFts: 79.7075, launchAngleDeg: 21.2047, sprayDeg: -7.7521,
+      spinRpm: 1414.8487, heightFt: 2.5,
+    }, {
+      control: 'run', batter: getCharacter('moose'), outs: 1,
+      runners: [{ base: 1, char: getCharacter('rocket') }],
+      defence: {
+        ace_kid: 'P', turbo: 'LF', zippy: 'RF', dex: 'C', peaches: 'CF',
+        nostrike: '3B', sniffles: 'SS', chip: '2B', mimi_mash: '1B',
+      },
+    }), makeRng('carry into range'));
+    const dt = 1 / 60;
+    while (s.phase === 'live' && s.runners[0].to !== 3) stepPlay(s, dt);
+    expect(s.fielders[s.heldBy!].charId).toBe('peaches');
+    expect(s.runners[1].to).toBe(1);
+    expect(extraBaseRisk(s, 2)).toEqual({ base: 2, risky: true });
+    if (tap) {
+      stepPlay(s, dt, { sendRunner: 'moose' });
+      expect(s.runners[1].to).toBe(2);
+    }
+    while (s.phase === 'live') stepPlay(s, dt);
+    if (tap) expect(s.retirements).toEqual([{ base: 2, runner: 'moose', forced: false }]);
+    else expect(finishPlay(s).baseIds).toEqual(['moose', null, 'rocket']);
+  });
+
+  it('leaves the catch and tag-up decision alone', () => {
+    const s = beginPlay(spec(GAP, { control: 'run' }), makeRng('air'));
+    expect(extraBaseRisk(s)).toBeNull();
+    stepPlay(s, TICK);
+    expect(extraBaseRisk(s, 2)).toEqual({ base: 2, risky: true });
+    s.flyCaught = true;
+    expect(extraBaseRisk(s)).toBeNull();
+  });
+});
 
 const kinds = (events: PlayState['events']) => events.map((e) => e.t);
 
@@ -453,7 +532,7 @@ describe('★ who gets sent, which took three bugs to get right', () => {
 });
 
 describe('★ no play can hang', () => {
-  it('always terminates, and never on the clock', () => {
+  it.each([undefined, 'field', 'run'] as const)('always terminates, and never on the clock (control %s)', control => {
     // ★ THE CAP FIRING IS A BUG THAT WAS CAUGHT, NOT A RULE. v1's `MAX_PLAY_MS`
     // is 21862 and "NOT measured -- scaled with RUNNER_SPEED"; nothing there
     // asserts a legitimate play stays under it, so the cap silently became the
@@ -474,7 +553,7 @@ describe('★ no play can hang', () => {
               ],
             }
           );
-          const s = beginPlay(sp, makeRng(`hang${id}${sprayDeg}${ev}`));
+          const s = beginPlay({ ...sp, control }, makeRng(`hang${id}${sprayDeg}${ev}`));
           let ticks = 0;
           while (s.phase === 'live' && ticks++ < 60 * PLAY.MAX_PLAY_SEC + 60) stepPlay(s, 1 / 60);
           expect(s.phase, `${id} @${sprayDeg} ${ev}fts never ended`).toBe('done');
@@ -838,6 +917,100 @@ describe('★ PlayInputs is finally read', () => {
     );
   });
 
+  describe('holding a drag through the first bounce', () => {
+    const start = () => beginPlay(spec({
+      exitVelocityFts: 65, launchAngleDeg: 35, sprayDeg: -20, spinRpm: 1500, heightFt: 2.5,
+    }, { control: 'field', batter: getCharacter('turbo') }), makeRng('drag'));
+    const tick = 1 / 60;
+
+    it.each([0, 1])('follows the rolling ball from a landing-marker drag %i ft off centre', dx => {
+      const s = start();
+      const { x, z } = s.trace.landing!;
+      let pickup = 0;
+      for (let i = 0; i < 1501 && s.phase === 'live'; i++) {
+        // A network update can deliver fresh coordinates for the same hold.
+        stepPlay(s, tick, i < 6 ? {} : { pointer: { x: x + dx, z } });
+        if (!pickup && s.heldBy !== null) pickup = s.elapsedSec;
+      }
+      expect(pickup).toBeGreaterThan(s.landedAtSec!);
+      expect(pickup).toBeLessThan(9);
+      expect(s.runs).toBe(0);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    });
+
+    it('respects a new direction and restores the chase on release', () => {
+      const s = start();
+      const marker = { ...s.trace.landing! };
+      for (let i = 0; i < 185; i++) stepPlay(s, tick, { pointer: marker });
+      const away = { x: 80, z: 100 };
+      const f = s.fielders[s.active];
+      const gap = dist(f.p, away);
+      for (let i = 0; i < 30; i++) stepPlay(s, tick, { pointer: away });
+      expect(dist(f.p, away)).toBeLessThan(gap);
+      for (let i = 0; i < 600 && s.heldBy === null; i++) stepPlay(s, tick);
+      expect(s.heldBy).not.toBeNull();
+    });
+
+    it.each([[80, -40], [65, 0]])('recovers a missed %i° pop-up without running to the play clock', (launchAngleDeg, sprayDeg) => {
+      const s = beginPlay(spec({
+        exitVelocityFts: 120, launchAngleDeg, sprayDeg, spinRpm: 1800, heightFt: 2.5,
+      }, {
+        control: 'field', outs: 1, batter: getCharacter('tank'),
+        runners: [
+          { base: 1, char: getCharacter('moose') },
+          { base: 2, char: getCharacter('grizz') },
+          { base: 3, char: getCharacter('dex') },
+        ],
+      }), makeRng('hold'));
+      let stopped: number | undefined;
+      let resumed: number | undefined;
+      let pickup: number | undefined;
+      const bag = basePos(3);
+      for (let i = 0; i < 1501 && s.phase === 'live'; i++) {
+        // A held finger can jitter at every tick. Lift on possession.
+        stepPlay(s, tick, pickup ? {} : { pointer: { x: bag.x + i % 3, z: bag.z } });
+        if (s.ballPhase === 'atRest') stopped ??= s.elapsedSec;
+        if (s.drag?.expired) resumed ??= s.elapsedSec;
+        if (s.heldBy !== null) pickup ??= s.elapsedSec;
+      }
+      expect(s.flyCaught).toBe(false);
+      expect(s.runs).toBeGreaterThan(0);
+      expect(resumed! - stopped!).toBeCloseTo(PLAY.DRAG_REST_SEC, 1);
+      expect(pickup).toBeGreaterThan(resumed!);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+      if (launchAngleDeg === 65) {
+        expect(s.throw).not.toBeNull();
+        expect(s.runs).toBe(4);
+        expect(s.events.map(e => e.t)).toContain('score');
+      }
+    });
+
+    it('a lift and new drag can steer again after a stationary ball restarts the chase', () => {
+      const s = start();
+      const pointer = { x: 80, z: 100 };
+      for (let i = 0; i < 900 && !s.drag?.expired; i++) stepPlay(s, tick, { pointer });
+      expect(s.drag?.expired).toBe(true);
+      stepPlay(s, tick);
+      expect(s.drag).toBeUndefined();
+      stepPlay(s, tick, { pointer });
+      expect(s.drag).toMatchObject(pointer);
+      expect(s.drag?.expired).toBeFalsy();
+    });
+
+    it('ends at the last score even if a deliberate wrong-way drag leaves the ball loose', () => {
+      const s = start();
+      for (let i = 0; i < 1501 && !s.runs; i++) stepPlay(s, tick, { pointer: { x: 80, z: 100 } });
+      expect(s.runs).toBe(1);
+      expect(s.heldBy).toBeNull();
+      expect(s.homeRun).toBe(false);
+      expect(s.events.map(e => e.t)).toContain('score');
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    });
+  });
+
   it('★ a human dive fires where the CPU declines', () => {
     // The CPU dives only when the gap is OPENING; a player may dive whenever
     // the ball is inside the diving envelope, because that gate is its
@@ -1074,5 +1247,347 @@ describe('★ the runner verbs: a person may send, and may hold', () => {
     const batter = s.runners.find((r) => r.charId === s.batterId)!;
     expect(batter.from).toBeGreaterThanOrEqual(0);
     expect(outcome.baseIds.filter(Boolean).length + (outcome.batterOut ? 1 : 0)).toBeGreaterThan(0);
+  });
+});
+
+it('leaves a bounded chance to run after a deep pickup on the human side', () => {
+  const s = beginPlay(spec(GAP), makeRng('deep pickup'));
+  s.humanRunning = true;
+  const r = s.runners[0];
+  r.from = r.to = 1;
+  r.hold = true;
+  s.heldBy = s.active;
+  s.heldAtSec = s.elapsedSec;
+  s.fielders[s.active].p = { x: 0, z: 155 };
+  stepPlay(s, TICK);
+  expect(s.phase).toBe('live');
+  stepPlay(s, TICK, { sendRunner: r.charId });
+  expect(r.to).toBe(2);
+});
+
+describe('playtest replays on the diamond', () => {
+  const sprout = getCharacter('sprout');
+  const high: LaunchSpec = { exitVelocityFts: 75, launchAngleDeg: 75, sprayDeg: -5, spinRpm: 1600, heightFt: 2.5 };
+
+  it('relays a home tap from deep right on the normal release beat and preserves the chosen base', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'field' }), makeRng('right to home'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cut = s.fielders.findIndex(f => f.position === '2B');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 49, z: 132 };
+    s.fielders[rf].arm = 3;
+    s.fielders[cut].p = { x: 18, z: 82 };
+    s.fielders[cut].arm = 10;
+    for (let i = 0; i < 60 && !s.throw; i++) stepPlay(s, TICK, i === 2 ? { throwTo: { base: 4 } } : {});
+    expect(s.throw?.target.kind).toBe('fielder');
+    expect(s.throw?.relayBase).toBe(4);
+    expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
+    for (let i = 0; i < 400 && s.throw?.target.kind !== 'base'; i++) stepPlay(s, TICK);
+    expect(s.throw?.target).toEqual({ kind: 'base', base: 4 });
+  });
+
+  it.each([0.2, 0.9])('drops HOME when the runner scores %s seconds into the relay', seconds => {
+    const s = beginPlay(spec(GROUNDER(20), {
+      control: 'field', outs: 2, runners: [{ base: 3, char: sprout }],
+    }), makeRng('late relay'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cut = s.fielders.findIndex(f => f.position === '2B');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 49, z: 132 };
+    s.fielders[rf].arm = 3;
+    s.fielders[cut].p = { x: 18, z: 82 };
+    s.fielders[cut].arm = 10;
+    const lead = s.runners[0];
+    startLeg(lead, 4);
+    lead.speedFts = lead.topFts;
+    lead.alongFt = lead.legFt - seconds * lead.topFts;
+    stepPlay(s, TICK, { throwTo: { base: 4 } });
+    expect(manualRoute(s)?.base).toBe(4);
+    for (let i = 0; i < 300 && lead.done === null; i++) stepPlay(s, TICK);
+    expect(lead.done).toBe('scored');
+    // The run is provisional. The batter can still make a third force out.
+    expect(s.runs).toBe(0);
+    if (seconds > DEFENSE.RELEASE_SEC) {
+      expect(s.throw?.target.kind).toBe('fielder');
+      for (let i = 0; i < 300 && s.throw; i++) stepPlay(s, TICK);
+      expect(s.heldBy).toBe(cut);
+      expect(s.active).toBe(cut);
+      expect(s.outs).toBe(0);
+    }
+    expect(s.queuedThrow).toBeUndefined();
+    expect(manualRoute(s)?.base).toBe(1);
+    for (let i = 0; i < 600 && s.phase === 'live'; i++) stepPlay(s, TICK);
+    expect(finishPlay(s)).toMatchObject({ outs: 1, batterOut: true, runs: 0 });
+  });
+
+  it('starts the relay to second on time even when the first cutoff also lacks range', () => {
+    const s = beginPlay(spec(GROUNDER(20), { control: 'field' }), makeRng('deep right'));
+    const rf = s.fielders.findIndex(f => f.position === 'RF');
+    const cf = s.fielders.findIndex(f => f.position === 'CF');
+    s.heldBy = s.active = rf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[rf].hasBall = true;
+    s.fielders[rf].p = { x: 71, z: 163 };
+    s.fielders[rf].arm = s.fielders[cf].arm = 3;
+    for (let i = 0; i < 60 && !s.throw; i++) stepPlay(s, TICK, i === 2 ? { throwTo: { base: 2 } } : {});
+    expect(s.throw?.target).toMatchObject({ kind: 'fielder', idx: cf });
+    expect(s.throw?.relayBase).toBe(2);
+    expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
+  });
+
+  it('carries a short pickup to an uncovered first instead of throwing it away and recovering it', () => {
+    const s = beginPlay(spec(GROUNDER(40), { control: 'field' }), makeRng('take it yourself'));
+    const idx = s.fielders.findIndex(f => f.position === '1B');
+    s.heldBy = s.active = idx;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[idx].hasBall = true;
+    s.fielders[idx].p = { x: basePos(1).x - 9, z: basePos(1).z };
+    for (let i = 0; i < 400 && s.phase === 'live'; i++) {
+      stepPlay(s, TICK, i === 2 ? { throwTo: { base: 1 } } : {});
+      expect(s.throw).toBeNull();
+    }
+    expect(s.outs).toBe(1);
+    expect(s.queuedThrow).toBeUndefined();
+  });
+
+  it('gives the player an infielder who can reach a hard grounder up the third-base line', () => {
+    const s = beginPlay(spec(GROUNDER(-40, 74), { control: 'field' }), makeRng('hot corner'));
+    expect(s.fielders[s.active].position).toBe('3B');
+    expect(s.chase.index).toBe(s.active);
+    expect(s.chase.point.z).toBeGreaterThan(s.trace.landing!.z);
+  });
+
+  it('keeps a runner at second after a long chase when a cutoff beats them to third', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run', runners: [{ base: 2, char: sprout }] }), makeRng('stay at second'));
+    s.elapsedSec = PLAY.RUNNER_PATIENCE_SEC + 1;
+    s.landedAtSec = 0;
+    s.lastReadSec = s.elapsedSec;
+    s.ballPhase = 'rolling';
+    s.chase.point = { x: 0, z: 42 };
+    s.fielders[s.active].p = { x: 0, z: 45 };
+    s.trace.settle = { x: 0, z: 190 };
+    stepPlay(s, TICK);
+    expect(s.runners[0].to).toBe(2);
+    expect(extraBaseRisk(s, 3)).toEqual({ base: 3, risky: true });
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(s.runners[0].to).toBe(3);
+  });
+
+  it('does not send a player home on patience alone when a nearby pickup wins the race', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run', runners: [{ base: 3, char: sprout }] }), makeRng('no gamble'));
+    s.elapsedSec = PLAY.RUNNER_PATIENCE_SEC + 1;
+    s.landedAtSec = 0;
+    s.lastReadSec = s.elapsedSec;
+    s.ballPhase = 'rolling';
+    s.chase.point = { x: 0, z: 42 };
+    s.fielders[s.active].p = { x: 0, z: 45 };
+    s.trace.settle = { x: 0, z: 190 };
+    stepPlay(s, TICK);
+    expect(s.runners[0].to).toBe(3);
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(s.runners[0].to).toBe(4);
+  });
+
+  it.each([0, 1, 2])('gets forced runners moving on a fly with two away (%i out)', outs => {
+    const s = beginPlay(spec(high, { control: 'run', outs, runners: [{ base: 1, char: sprout }] }), makeRng('two away'));
+    for (let i = 0; i < 90; i++) stepPlay(s, TICK);
+    expect(s.landedAtSec).toBeNull();
+    expect(s.runners[0].to).toBe(outs === 2 ? 2 : 1);
+    expect(s.runners[1].alongFt).toBeGreaterThan(0);
+  });
+
+  it.each(['air', 'drop2'])('waits for a catch or drop before confirming a run (%s)', seed => {
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), runners: [{ base: 3, char: sprout }], outs: 2 }), makeRng(seed));
+    const events: PlayState['events'] = [];
+    let beatCatch = false;
+    for (let n = 0; n < 2200 && s.phase === 'live'; n++) {
+      stepPlay(s, TICK, n === 36 ? { sendRunner: sprout.id } : {});
+      events.push(...s.events);
+      const r = s.runners[0];
+      if (r.to === 4 && r.alongFt === r.legFt && s.landedAtSec === null) {
+        beatCatch = true;
+        expect(s.runs).toBe(0);
+      }
+    }
+    expect(beatCatch).toBe(true);
+    expect(s.phase).toBe('done');
+    const o = finishPlay(s);
+    if (seed === 'air') {
+      expect(o).toMatchObject({ batterOut: true, flyCaught: true, runs: 0, outs: 1 });
+      expect(kinds(events)).not.toContain('score');
+    } else {
+      expect(kinds(events)).toContain('error');
+      expect(o).toMatchObject({ flyCaught: false, runs: 1 });
+      expect(events.filter(e => e.t === 'score')).toEqual([{ t: 'score', runner: sprout.id }]);
+      expect(kinds(events).indexOf('score')).toBeGreaterThan(kinds(events).indexOf('error'));
+    }
+  });
+
+  it.each([1, 2])('checks for a force at first before scoring on a grounder with %i outs', outs => {
+    const s = beginPlay(spec({ ...GROUNDER(-42, 48), spinRpm: 800 }, {
+      batter: getCharacter('tank'), runners: [{ base: 3, char: sprout }], outs,
+    }), makeRng('force'));
+    const events: PlayState['events'] = [];
+    let pending = false;
+    for (let n = 0; n < 1500 && s.phase === 'live'; n++) {
+      stepPlay(s, 1 / 60, n === 2 ? { sendRunner: sprout.id } : {});
+      events.push(...s.events);
+      if (s.pendingRuns?.includes(sprout.id)) {
+        pending = true;
+        expect(s.runs).toBe(0);
+      }
+    }
+    expect(pending).toBe(true);
+    expect(events).toContainEqual({ t: 'out', runner: 'tank', base: 1 });
+    expect(events.filter(e => e.t === 'score')).toHaveLength(outs === 2 ? 0 : 1);
+    expect(finishPlay(s).runs).toBe(outs === 2 ? 0 : 1);
+  });
+
+  it('keeps the force at second after a faster batter reaches first', () => {
+    const s = beginPlay(spec({ ...GROUNDER(-35, 40), spinRpm: 800 }, {
+      batter: sprout, outs: 2,
+      runners: [{ base: 1, char: getCharacter('tank') }, { base: 3, char: getCharacter('chip') }],
+    }), makeRng('force2'));
+    const events: PlayState['events'] = [];
+    let pendingAfterFirst = false;
+    for (let i = 0; i < 600 && s.phase === 'live'; i++) {
+      stepPlay(s, 1 / 60, i === 1 ? { sendRunner: 'chip' } : {});
+      events.push(...s.events);
+      if (s.pendingRuns?.includes('chip') && s.runners.some(r => r.charId === sprout.id && r.from === 1)) {
+        pendingAfterFirst = true;
+      }
+    }
+    expect(pendingAfterFirst).toBe(true);
+    expect(events).toContainEqual({ t: 'out', runner: 'tank', base: 2 });
+    expect(kinds(events)).not.toContain('score');
+    expect(finishPlay(s)).toMatchObject({
+      runs: 0, outs: 1, batterOut: false,
+      retirements: [{ runner: 'tank', base: 2, forced: true }],
+    });
+  });
+
+  it.each([-15, -10, 0, 10, 15])('remembers a single early base tap through the transfer at spray %i', sprayDeg => {
+    for (const tick of [1, 26, 27]) {
+      const s = beginPlay(spec({ ...GROUNDER(sprayDeg, 52), launchAngleDeg: 6, spinRpm: 800 }), makeRng('throw'));
+      for (let n = 0; n < 600 && s.heldBy === null; n++) stepPlay(s, 1 / 60);
+      expect(plannedThrow(s)?.target).toMatchObject({ kind: 'base', base: 1 });
+      for (let i = 1; i <= 40 && !s.throw; i++) {
+        stepPlay(s, 1 / 60, i === tick ? { throwTo: { base: 3 } } : {});
+        if (i >= tick && !s.throw) {
+          expect(s.queuedThrow).toBe(3);
+          expect(plannedThrow(s)?.target).toMatchObject({ kind: 'base', base: 3 });
+        }
+      }
+      expect(s.throw?.target).toMatchObject({ kind: 'base', base: 3 });
+      expect(s.queuedThrow).toBeUndefined();
+    }
+  });
+
+  it('shows the requested target, then attributes only the deliberate wrong-base throw to Roya', () => {
+    const { rocket, ...others } = PLAN.positions;
+    for (const story of [false, true]) {
+      const s = beginPlay(spec({ ...GROUNDER(-10, 52), launchAngleDeg: 6, spinRpm: 800 }, {
+        story, batter: sprout, defence: { ...others, moose: rocket },
+      }), makeRng('aim6'));
+      for (let n = 0; s.heldBy === null && n < 600; n++) stepPlay(s, 1 / 60);
+      stepPlay(s, 1 / 60, { throwTo: { base: 3 } });
+      expect(plannedThrow(s)?.target).toEqual({ kind: 'base', base: 3 });
+      const events: PlayState['events'] = [];
+      for (let n = 0; n < 600 && s.phase === 'live'; n++) {
+        stepPlay(s, 1 / 60);
+        events.push(...s.events);
+      }
+      expect(events.filter(e => e.t === 'throw')).toEqual([{ t: 'throw', fielder: 'moose', toBase: story ? 4 : 3 }]);
+      expect(events.filter(e => e.t === 'stray')).toEqual(story ? [{ t: 'stray', fielder: 'moose', toBase: 4 }] : []);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+    }
+  });
+
+  it('remembers one quick change of mind without stuttering back and forth', () => {
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), runners: [{ base: 2, char: sprout }] }), makeRng('air'));
+    const r = s.runners[0];
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    for (let i = 0; i < 120; i++) stepPlay(s, TICK);
+    expect(r.to).toBe(3);
+    stepPlay(s, TICK, { holdRunner: sprout.id });
+    expect(r.to).toBe(2);
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(r.to).toBe(2);
+    for (let i = 0; i < 90; i++) stepPlay(s, TICK);
+    expect(r.to).toBe(3);
+    for (let i = 0; i < 1500 && s.phase === 'live'; i++) stepPlay(s, TICK);
+    expect(s.phase).toBe('done');
+    expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+  });
+
+  it('takes the force instead of throwing back to the bag already underfoot', () => {
+    const s = beginPlay(spec(GROUNDER(-10)), makeRng('touch'));
+    s.heldBy = s.active;
+    s.heldAtSec = -DEFENSE.RELEASE_SEC;
+    s.fielders[s.active].p = { ...basePos(1) };
+    stepPlay(s, TICK, { throwTo: { base: 1 } });
+    expect(kinds(s.events)).not.toContain('throw');
+    expect(s.phase).toBe('done');
+    expect(finishPlay(s).batterOut).toBe(true);
+  });
+
+  it.each([-20, -25, 0])('queues second while en route to first and lets the runner stop on first at spray %i', spray => {
+    for (const cancel of [false, true]) {
+      const ground = spray === -20 ? GROUNDER(-20, 40) : spray === -25 ? GROUNDER(-25, 75) : GROUNDER(0, 80);
+      const s = beginPlay(spec(ground), makeRng('queue'));
+      let rounded = false;
+      for (let n = 0; n < 1500 && s.phase === 'live'; n++) {
+        stepPlay(s, 1 / 60, n === 36 ? { queueRunner: BATTER.id } : cancel && n === 75 ? { holdRunner: BATTER.id } : {});
+        if (n === 36) expect(s.runners[0].queued).toBe(true);
+        if (s.runners[0].to === 2) rounded = true;
+      }
+      expect(rounded).toBe(!cancel);
+      expect(s.runners[0].queued).toBeFalsy();
+      if (cancel) expect(finishPlay(s).baseIds[0]).toBe(BATTER.id);
+    }
+  });
+
+  it('refuses an occupied route and clears queued instructions on a catch', () => {
+    const traffic = beginPlay(spec(GROUNDER(-20), { runners: [{ base: 2, char: sprout }] }), makeRng('traffic'));
+    stepPlay(traffic, TICK, { queueRunner: BATTER.id });
+    expect(traffic.runners.find(r => r.charId === BATTER.id)!.queued).toBeFalsy();
+
+    const s = beginPlay(spec(high, { batter: getCharacter('chip'), outs: 2 }), makeRng('air'));
+    stepPlay(s, TICK, { queueRunner: s.batterId });
+    expect(s.runners[0].queued).toBe(true);
+    for (let n = 0; n < 2200 && s.phase === 'live'; n++) stepPlay(s, TICK);
+    expect(s.flyCaught).toBe(true);
+    expect(s.runners[0].queued).toBeFalsy();
+    expect(s.runners[0].done).toBe('out');
+  });
+
+  it('allows time after a shallow outfield pickup without delaying an infielder', () => {
+    for (const position of ['CF', 'SS'] as const) {
+      const s = beginPlay(spec(GAP), makeRng('shallow'));
+      s.humanRunning = true;
+      const r = s.runners[0];
+      r.from = r.to = 1;
+      r.hold = true;
+      s.heldBy = s.active = s.fielders.findIndex(f => f.position === position);
+      s.heldAtSec = s.elapsedSec;
+      s.fielders[s.active].p = { x: 0, z: 78 };
+      stepPlay(s, TICK);
+      expect(s.phase).toBe(position === 'CF' ? 'live' : 'done');
+      while (s.phase === 'live' && s.elapsedSec < PLAY.OUTFIELD_DECISION_SEC + TICK) stepPlay(s, TICK);
+      expect(s.phase).toBe('done');
+    }
   });
 });

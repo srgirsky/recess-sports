@@ -21,6 +21,7 @@
 
 import { getCharacter } from '../../data/characters';
 import type { Character } from '../../data/types';
+import { UNIFORM_COLORS } from '../../art/palette';
 import { portrait } from './portrait';
 import type { MatchupLines } from './matchupModel';
 
@@ -98,6 +99,8 @@ export class Matchup {
       if (this.shown[i] !== key) {
         this.shown[i] = key;
         const c = this.lookup(id);
+        const color = UNIFORM_COLORS[kit[i] ?? -1]?.jersey;
+        this.arts[i].parentElement?.style.setProperty('--team-color', color ?? 'transparent');
         this.arts[i].replaceChildren(portrait(c, c.name, kit[i] === undefined ? undefined : { uniform: kit[i] }));
         const [full, short] = Array.from(this.names[i].children) as HTMLElement[];
         full.textContent = c.name.toUpperCase();

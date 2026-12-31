@@ -130,7 +130,7 @@ export function homerSpectacle(
   confetti(scene, H.CONFETTI);
 }
 
-/** Arming the 💥 power swing: gold wash + sun-ray burst + a swelling ring. */
+/** Opponent power swing after timing resolves. Keep the batting target clear while aiming. */
 export function powerSwingFx(scene: Phaser.Scene, cx: number, cy: number, color = COLORS.gold): void {
   wash(scene, color, 0.22);
   rays(scene, cx, cy, color);

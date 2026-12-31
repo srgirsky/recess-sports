@@ -16,6 +16,7 @@
 
 import { isShifted, type Alignment } from '../../systems/alignment';
 import Phaser from 'phaser';
+import { paintBallpark } from '../../art/ballpark';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS, PLATE_VIEW, ANIM, ALIGN } from '../../config';
 import type { VenueDef } from '../../data/venues';
 import type { PositionId } from '../../systems/geometry';
@@ -394,6 +395,9 @@ export class BattingView {
     const HORIZON = PLATE_VIEW.HORIZON_Y;
     const g = this.scene.add.graphics();
 
+    // Canvas skips gradient commands. Always cover the wide field first.
+    g.fillStyle(COLORS.sky, 1);
+    g.fillRect(0, 0, W, H);
     // Sky: lighter at the horizon, like drawField's.
     g.fillGradientStyle(COLORS.sky, COLORS.sky, lightenInt(COLORS.sky, 0.35), lightenInt(COLORS.sky, 0.35), 1);
     g.fillRect(0, 0, W, HORIZON);
@@ -407,7 +411,7 @@ export class BattingView {
     // Venue fence band on the horizon (same look descriptors as drawField).
     // Taller than the old 46px band, with real construction per style.
     const fenceTop = HORIZON - 58;
-    if (look.treeline) {
+    if (look.treeline && look.stands) {
       // Haze-tinted treetops peeking over the wall.
       for (let x = 8; x < W; x += 60) {
         const big = ((x / 60) | 0) % 2 === 0;
@@ -415,6 +419,7 @@ export class BattingView {
         g.fillCircle(x, fenceTop - (big ? 14 : 6) - ((x * 7) % 8), big ? 17 : 11);
       }
     }
+    paintBallpark(g, look, 0, W, () => fenceTop, 158);
     if (look.fenceStyle === 'chainlink') {
       // Playground chain-link: a low windscreen base, tall see-through
       // diamonds up to a top-rail pipe, and full-height posts.

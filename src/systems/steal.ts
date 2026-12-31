@@ -5,7 +5,14 @@
 // ---------------------------------------------------------------------------
 
 import { PICKOFF, QUIRKS, STEAL_REACT, type PitchKind } from '../config';
-import type { HalfInningState } from './inning';
+import { isHalfOver, type ApplyResult, type HalfInningState } from './inning';
+import type { AtBatKind } from './atbat';
+
+/** A steal can follow a strike or a non-walk ball. The pitch itself gets
+ * priority if it ends the half, e.g. a two-out strikeout. */
+export function liveStealPitch(kind: AtBatKind, pitch: ApplyResult): boolean {
+  return !isHalfOver(pitch.state) && (kind === 'strike' || (kind === 'ball' && !pitch.batterDone));
+}
 
 export interface StealSpec {
   /** The runner's speed stat (1-10). */
@@ -31,6 +38,14 @@ export function rollSteal(spec: StealSpec, rng: () => number): boolean {
     slowStuff +
     (spec.edge ?? 0);
   return rng() < Math.min(0.92, Math.max(0.08, p));
+}
+
+/** Convert time since the wide-view prompt to the original reaction scale.
+ * Apply this once, on the defender's device, before sending a net tap. */
+export function stealReactionMs(elapsedMs: number): number {
+  const { READ_MS, WINDOW_MS } = STEAL_REACT;
+  if (!Number.isFinite(elapsedMs)) return WINDOW_MS;
+  return Math.max(0, Math.min(WINDOW_MS, elapsedMs - READ_MS));
 }
 
 /**

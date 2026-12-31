@@ -1,11 +1,8 @@
 // ---------------------------------------------------------------------------
 // The Result screen. `resultModel.ts` decides what it says.
 //
-// ★ "GOOD GAME!" AND NOT "YOU LOSE". v1's online mode already made this call for
-// a disconnect — a "no-blame GOOD GAME!" — and it is the right one for a losing
-// scoreline too, for a four-to-eight audience whose next decision is whether to
-// press PLAY AGAIN. The score is right there and says who won; the headline does
-// not need to twist the knife.
+// Name the winning team on a loss. Kids can tell who won without having to
+// read the line score or spot a star beside a team name.
 //
 // ★ THE GAME ENDS ON THE GREEN BOARD, NOT A GREY CARD. BB2026 closes every game
 // on the diegetic line-score scoreboard with portraits (reference notes,
@@ -50,7 +47,7 @@ export class ResultScreen implements Screen {
     const root = el('div', `screen screen--result is-${m.verdict}`);
 
     const board = el('div', 'result-board');
-    board.appendChild(el('h1', 'result-board__verdict', this.labels.headline ?? verdictLine(m.verdict)));
+    board.appendChild(el('h1', 'result-board__verdict', this.labels.headline ?? verdictLine(m)));
     board.appendChild(
       el('p', 'result-board__note', m.walkOff ? '⚡ WALK-OFF!' : `${m.innings} INNINGS · FINAL`)
     );
@@ -77,18 +74,27 @@ export class ResultScreen implements Screen {
     // shown empty: an award with a blank next to it reads as a bug to a
     // parent and as nothing at all to a kid.
     const stars = el('div', 'season-awards result-board__stars');
+    const labels = new Map<string, string[]>();
     for (const [icon, label, id] of [
+      ['🏅', 'YOUR STAR', m.yourStarId ?? null],
       ['⭐', 'MVP', m.mvpId],
-      ['💥', 'HOMERS', m.homerId],
-      ['🔥', 'K’s', m.strikeoutId],
+      ['💥', m.homers ? m.homers + (m.homers === 1 ? ' HOMER' : ' HOMERS') : 'HOMERS', m.homerId],
+      ['🔥', m.strikeouts ? m.strikeouts + ' K THROWN' : 'K THROWN', m.strikeoutId],
     ] as Array<[string, string, string | null]>) {
       if (!id) continue;
+      labels.set(id, [...labels.get(id) ?? [], `${icon} ${label}`]);
+    }
+    for (const [id, awards] of labels) {
       const c = this.lookup(id);
       const card = el('div', 'season-award');
+      if (id === m.yourStarId) card.classList.add('is-your-star');
       const art = el('span', 'season-award__art');
-      art.appendChild(portrait(c, '', { street: true }));
+      const uniform = m.uniforms?.[id];
+      art.appendChild(portrait(c, '', { street: uniform === undefined, uniform }));
+      const title = el('div', 'result-award-titles');
+      title.append(...awards.map(label => el('strong', 'season-award__label', label)));
       card.append(
-        el('strong', 'season-award__label', `${icon} ${label}`),
+        title,
         art,
         el('span', 'season-award__name', c.name)
       );

@@ -106,7 +106,8 @@ export function cuesForEvent(e: SimEvent): Cue[] {
   if (e.t === 'pa') {
     switch (e.result) {
       case 'hit':
-        return ['cheer'];
+        return e.outAdvancing ? ['pop'] : ['cheer'];
+      case 'choice':
       case 'out':
         return ['pop'];
       case 'k':
@@ -207,6 +208,6 @@ export function announceFor(e: SimEvent): { kind: AnnounceKind; priority: 1 | 2 
   if (e.foul) return null;
   if (e.hit === 'HR') return { kind: 'homer', priority: 2 };
   if (e.flyCaught) return { kind: 'catch', priority: 1 };
-  if (e.hit === 'out') return { kind: 'outRace', priority: 1 };
+  if (e.hit === 'out' || e.play?.outs.length) return { kind: 'outRace', priority: 1 };
   return { kind: 'hitSafe', priority: 1 };
 }

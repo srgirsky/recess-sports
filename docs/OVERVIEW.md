@@ -1038,6 +1038,29 @@ keeps the one thing the hash incidentally caught. `render.v1BundleInvariant`
 records all three attempts. **The bundle moving is evidence the sharing is real
 rather than decorative.**
 
+### Reading the play and directing runners
+
+Classic on Medium and Hard and the 3D game share a gesture. Tap the path
+ahead or the next open bag to send a runner. Tap their starting bag to hold
+or turn back when safe. A hold lasts until another order or a force. If two
+runners share a target, the bag controls the runner on it and the path picks
+out the runner behind. Tapping the grass gives no order. Classic Easy and
+Tee keep the single tap to advance the team. On the Classic keyboard,
+Space sends the lead runner. Shift+Space sends all waiting runners who
+have not been told to hold, before a catch.
+
+While running to first, tap the next path or second to round first. Tap
+first to cancel the extra base. The same rule applies heading to second or
+third. A blocked bag or a catch clears that order. Both games withhold
+provisional runs and scoring calls until a catch or third-out force can
+no longer erase them. A runner beating a tag on another runner can still score.
+
+Classic runners wait on a fly with fewer than two outs in the individual
+control modes. They take forced advances and can take a free base on a deep
+loose ball. The 3D game still estimates races to the next bag. In both games
+a deep pickup with everyone on base leaves a short chance to send a runner
+before a routine return throw. A catch or a third out can still end the play.
+
 ### PR 14 — the input membrane: you can field
 
 `PlayInputs` has existed since PR 6 and **`stepPlay` never read it** — the
@@ -1434,6 +1457,8 @@ below the fold.
 
 ### PR 21 — the draft: v2 can finally cast a vote
 
+Classic hover shows the kid’s name, strongest rating out of ten and a matching bar. Ties use card order. Tap to compare all five named ratings. The 3D preview keeps skill names visible on compact screens. Both scouting views leave the decorative emoji off the name.
+
 The root brief's first paragraph says the game is a **voting machine** — every
 draft pick is tallied, and pick rates reveal which kids become toys and shows.
 v2 played beautifully and had shipped the demo without the product: there was no
@@ -1570,6 +1595,22 @@ clock, and the booth's rate limiter reads wall time. Hand-pumped, every
 priority-1 line after the first is dropped and the booth looks broken. It is v1's
 "timers follow the loop clock, tweens follow `Date.now()`" trap for the third
 time in this arc, now wearing a rate limiter.
+
+### Playtest follow-up — give each call room
+
+The Classic and 3D booths use every line for a play before repeating one.
+Each kind of play and each group of replies has its own history, so a walk
+between two catches no longer makes the last catch line eligible again.
+Classic also remembers the last few player comments across kids and leaves
+“Play ball!” to the first pitch.
+
+In 3D the seven recorded calls now share the same rotation and cooldown as
+browser speech. The exporter and the booth use the same text in
+`src/data/commentary.ts`. A matching line plays the MP3. Other lines use
+the available browser voices, with less pitch shifting and less variation
+in speed. Devices without a voice inventory can still play the recorded
+call, so they have less variety. A new voice or mute stops the old clip.
+The existing recordings still use stock voices.
 
 ### PR 24 — the players you could not see
 
@@ -2114,20 +2155,13 @@ test.
 
 ### 2026 parity pass — Recess Week crosses the front door
 
-The v2 title now starts or resumes the same `recess_season` week that classic
-owns: one draft, five weekday rivals, persistent W/L/T, accumulated kid stats,
-a three-win pennant and Friday awards. A new week passes through the ordinary
-draft, batting-order and team setup once. Each scheduled game then returns to
-the chalkboard, lets the player adjust that game's order, and runs through the
-same live v2 sim rather than a season-specific game implementation.
-
-The sim already returns folded `KidStats`, while the shared season reducer owns
-`StatEvent[]`. `seasonModel.statEventsFromLines` is the explicit tested adapter:
-folding its output reproduces the result lines exactly, so v2 does not create a
-second stats merge. Completing a game saves the shared state and album progress;
-finishing Friday computes the existing shared awards, records each trophy, and
-clears the week. A week begun in one renderer can therefore be resumed in the
-other without a migration or duplicate storage key.
+The v2 title starts or resumes the same `recess_season` save as Classic.
+The 3D app loads the league board on demand so the standings and championship
+cost nothing on the pickup path. The sim returns folded `KidStats`, while the
+shared season reducer accepts `StatEvent[]`. The tested adapter
+`seasonModel.statEventsFromLines` reconstructs those events so the same
+reducer handles a game in either version. See **Recess Week & the sticker album**
+for the current season rules.
 
 ### 2026 parity pass — the pickup bench becomes a place
 
@@ -2205,6 +2239,19 @@ park keeps the default navy. One `applySky()` helper now owns every sky/fog
 change (boot, the sun/moon flip, the venue swap — which previously would
 have kept the old venue's night sky), because the fog-matches-horizon rule
 is only safe while there is exactly one place that enforces it.
+
+### Ballpark landmarks and reactions
+
+Classic uses the same landscape in the field picker, at the plate and beyond
+the projected fence. A landing, a wall rebound or a tree hit wakes the nearest
+part of the scene. Fans jump at the Park, laundry swings in the Sandlot,
+hoop nets kick on the Blacktop, sailboats bob behind the Sandbox castles and
+the Orchard windmill turns. A direct hit on an apple tree shakes out red fruit.
+
+All eleven 3D parks use live ball events for surface effects. The existing
+bounce, friction and wall rebound settings control the speed and duration of
+each spray. Both games keep this feedback in the renderer so a reaction cannot
+change the next play.
 
 ### PR 40 — the venue chips
 
@@ -2390,6 +2437,8 @@ Scenes call these reducers and animate the result. This is why the logic is unit
 
 ### Layout: measure, then place
 
+Classic pitch and swing cards use the measured panel bounds. Phaser adds the container origin to each tap, so the old centre-relative rectangle only covered the upper left quarter of each card. Locked specials stay disabled.
+
 The one place scene code *does* get a hard rule, because it shipped a visible bug. Every screen is a fixed 960×640 absolute layout, but `pill()` sizes itself to its **rendered** text — so the long-standing habit of spacing a row at a hardcoded pitch (`x0 + i * 140`) was a standing bet that no label would ever measure wider than the pitch. It lost: `🥎 PRACTICE` measures ~142 against a 140 pitch, and on the GAME SETUP page `🎯 SWING SPOT` ended up sitting on top of `OFF` while `🥊 PITCH LOCATOR` ran under the field preview. Because emoji glyph widths depend on the platform's font fallback, the same row could look fine on one machine and collide on another.
 
 The fix is the same split as everywhere else in the codebase — pure math, thin view:
@@ -2400,6 +2449,8 @@ The fix is the same split as everywhere else in the codebase — pure math, thin
 And because a layout rule nobody checks is a layout rule that rots, `npm run audit:layout` boots every menu screen headlessly, walks the display list, and fails on any overlap, off-frame element, tap-area collision, or too-small target — across the content that actually causes trouble (all three venues, every difficulty, the longest of the 56 team names, all five Result variants) in both the Fredoka and font-blocked states. It runs in CI on every PR; press **L** in dev for the same check as an on-screen overlay. It is deliberately an AABB audit and not a screenshot diff: half of the original bug was a hit-area collision, which produces no pixel difference at all.
 
 ### Character art pipeline
+
+Classic’s SVG portraits now share a tapered jaw and ears tucked behind the cheek. Short hair and curls have irregular silhouettes, and the blush is softer. The 3D menus use these illustrations only while loading or if a rendered portrait fails. The on-field meshes have separate sculpt sources.
 
 No image files. `art/CharacterArt.ts` hand-draws each kid as a **hybrid toy-brand SVG string** — a crisp navy contour around every silhouette shape (the Backyard-Baseball precision that survives sprite-size rendering) with soft airbrushed **gradient volume** inside it and warm-brown interior facial ink, under a single upper-left warm key light (per-kid palette-derived gradients: radial on skin/hair so heads read as spheres, linear on top/bottom garments; cool navy-mixed shadow stops + warm highlight stops; limbs keep offset highlight strokes since gradients on strokes are unreliable), rounded proportions, and real expressions — from `VisualParams`: `skin` / `hair` / `hairColor` / `uniform` / `accessory` plus personality knobs `expression`, `bodyType` (now just a preset), and `freckles`, **and the per-kid silhouette specs that make 30 kids read as 30 different bodies**: `body: BodySpec` (height anchored at the ground line so feet stay planted, shoulder/hip width, belly, neck length, head width/height — every field clamped so content typos can't break the art) and `face: FaceSpec` (eye gap/size/style — classic sclera, button, or heavy-lidded sleepy — nose arc/dot/wedge, mouth width, cheek-blush intensity). Every kid also owns a street `outfit` (tee/stripeTee/hoodie/overalls/dress/jacket in `STREET_COLORS`) worn ONLY during the draft via the `:sc` texture variant — jerseys everywhere else. Hair styles include short/curly/ponytail/buzz/mohawk/bald/afro/pigtails/spiky/bun/long. **Each kid renders in 25 poses** (stand, the four-frame run gait, cheer, the gameplay set bat/windup/windup2/ready/slide/throw/catch/dive, the swing frames swingLoad/swingMid/swingFollow with rear twins, the rear-view rig pair, and the upset/nervous/dodge reactions). Side poses use the classic small-sprite **¾ cheat** — the front-view head rides the side-view body, tilted toward travel — so all hairstyles and expressions are reused verbatim. Every pose bottoms out on the same ground line so texture swaps never make feet pop. `art/textureFactory.ts` base64-encodes each SVG into a data URI and loads it as a Phaser texture keyed by `poseKey(id, pose)` (`id`, `id:run1`, …) in **two size tiers**: a base tier rasterized near display size (1.2× viewBox — the SVG rasterizer downsamples far better than GPU minification, which was the old blur) and a `:hi` hero tier (2.4×) only for the behind-plate rig's 230-288px close-ups (`heroKey`, consumed only by `BattingView`). `art.test.ts` asserts every kid × pose yields valid, undefined-free SVG, that no two kids render identically, and that jersey renders ignore the outfit field. Dev tool: press **G** on the Schoolyard for the gallery; **P** cycles poses, **A** live-animates the run cycle.
 
@@ -2426,7 +2477,24 @@ No image files. `art/CharacterArt.ts` hand-draws each kid as a **hybrid toy-bran
 
 ### Recess Week & the sticker album
 
-The session structure that makes kids come back: **🏆 RECESS WEEK** (`systems/season.ts`) is a 5-game season — draft ONCE on Monday, keep the team all week, face a preset rival each day (the Purple Tigers, the Orange Flames…), and watch the chalkboard standings fill with big chalk W/L marks (`SeasonScene`). Per-kid stats accumulate across the week (`systems/stats.ts` — the scene emits plain stat events at its settle seams), and Friday ends in an **awards ceremony** (`AwardsScene`): Week MVP, Homer King, and K Machine on podium cards with their real stat lines, computed from the accumulated record (`systems/awards.ts`), plus the pennant if you took 3 of 5. Every game also feeds the **📔 sticker album** (`systems/album.ts` / `AlbumScene`): drafted kids earn their sticker, wins foil it, trophies stack — a second, richer voting-machine signal on top of pick rates. Seasons resume mid-week automatically (versioned localStorage).
+**🏆 SEASON** opens the same league in Classic and 3D. Draft nine once.
+Each week has five weekday games, a six-team standings table and a Saturday
+final for the top two. Three weekday wins earn a pennant. The final counts
+toward individual awards and stays separate from the weekday standings.
+
+**Playground → City → All-Star.** Winning or tying the final moves your team
+up a league. Last place moves down one. The ladder stops at either end.
+City and All-Star rivals choose their nine from progressively larger pools
+using the standings' strength ratings. The player's difficulty setting stays put.
+
+**Next Week** keeps your team, saves your league and title count, and starts
+a new schedule with fresh stats. **End Season** retires the team so the next
+visit starts a new draft. Both buttons award the week's individual trophies.
+The sticker album keeps those trophies, draft stickers and win foils.
+The existing `recess_season` key holds the optional career record.
+Saves without it start at Playground week one with all games and stats intact.
+`systems/leagueProgress.ts` supplies both games with the same progression,
+matchup and Friday substitutes.
 
 - **📼 Instant replay (CLASSIC)**: highlight-worthy live plays — a catch off a dive, a double play, a ball off the wall — re-run themselves in letterboxed slow motion before the game moves on (tap to skip). Implemented as position-snapshot playback through the ordinary live-play renderer (`systems/replay.ts`), never re-simulation.
 
@@ -2437,6 +2505,13 @@ Two kids, one device. GameScene now runs on a **two-seat model** (`SeatState` �
 ### Two-device online play (🔗 FRIEND)
 
 Two kids, two devices, zero backend: WebRTC through the free PeerJS cloud broker — the site is still pure static files. Kids exchange a **four-emoji room code** (the wire id is alphanumeric hex; the emoji are just its kid-readable rendering), then draft face-to-face over the wire (each device tallies only its own picks — real votes; picks are ack'd and retransmitted until confirmed, so a transient connection blip can't strand the draft), set lineups concurrently, and play a full game. The **host runs the one true sim**; the remote player's decisions enter at the exact seams the CPU used to fill (their pitch meter and swing timing resolve on *their* device — latency can never eat a timing window), and the **guest never simulates**: it mirrors semantic beats and renders live plays by streaming positions-only `ReplayFrame`s at 20 Hz through the same `LivePlayView` the instant replay uses, interpolated to 60 fps with `lerpFrames`. No free text travels on the wire (identities are color/logo indexes). Disconnects pause under a "Looking for your friend… 🔍" overlay with a 30-second wall-clock reconnect window; a lost friend mid-play is finished by the CPU policies, and a timeout ends in a no-blame "GOOD GAME!". Pure pieces in `src/net/protocol.ts` (+ `lerpFrames` in `systems/replay.ts`), the only peerjs import in `src/net/peer.ts`, entry via `scenes/LobbyScene.ts`.
+
+In Classic, tap as soon as the steal alert appears during the pitch. THROW READY
+confirms the tap. A foul, walk or ball in play cancels it. Defenders who wait for
+the wide view get a second to read the prompt before the original 900 ms scoring
+window starts. The host allows both intervals plus network slack. The throw and
+runner now arrive in the order the race decided. In 3D, the existing early throw
+also shows READY while the pitch is in flight. Its physical race is unchanged.
 
 The three edges the first version left open are closed (protocol v9). **Steals are human on both ends**: a guest batter arms a steal on the same 💨 chips and it rides the `swing` message, and whichever kid is defending gets the 🚨 TAP prompt on their own device — a remote defender's reaction time travels as one number (`liveInput.stealTap`), so latency cannot eat the window, and the host parks the race for it exactly as it parks for a pitch or a swing. The guest plays the dash off a `steal` message instead of watching a runner blink between bags. **The guest changes its own pitcher**: every `HudSnap` now carries both arms' stamina, so the guest's 🥵 NEW PITCHER chip appears when it should; the change is a `relief` request the host validates, and the host's own change is announced the same way. The CPU no longer manages a remote kid's bullpen. **PLAY AGAIN on the Result screen is a two-tap vote** (`RematchVote`): the channel stays open, the button says it is waiting, and when both kids have tapped both devices walk back into the networked draft — a fresh draft, because the picks are the product.
 
@@ -3554,12 +3629,9 @@ If you finish in the top two after Friday, Saturday's CHAMPIONSHIP is against
 the other top-two team. The Awards ribbon then crowns champions, co-champions
 or the pennant.
 
-The design constraint was that `recess_season` is shared with v2, which knows
-nothing of leagues and can advance the same week. So nothing about the league is
-stored. Rival-vs-rival games are derived from the saved rosters through a hashed
-seed: the same week always produces the same table, including a week v2 played.
-Only the final's result is saved, in an optional field outside the five weekday
-`results` that v2 reads.
+Both games derive rival results from the saved rosters through a hashed
+seed. The same week always produces the same table. The championship result
+lives in an optional field outside the five weekday `results`.
 
 The league table exposed two older bugs. With five rival presets, a player whose
 colour matched one faced the same team twice in a week. A sixth preset (the Teal
@@ -3897,3 +3969,195 @@ Now that v1 is maintained again:
   such as `/?seed=7`), and the `/v2/` alias that every audit drives.
   `gameChoice.test.ts` holds the inline script's key and value in step with the
   module, and asserts the alias never redirects.
+
+### Setup help
+
+Classic’s yellow **? HELP** opens a guide without changing the draft or setup.
+Tap a card to hear it with voice enabled. Tee-Ball and Easy show Oopsies off
+and ignore the aiming switches. In 3D, **? HELP** beside Play Ball explains
+the skill levels, team choices and game length. Both guides close with Got it
+or Escape and keep the current selections.
+
+### Following a play from contact to the call
+
+The third independent replay exposed a difference between a reachable
+control and a readable play. In 3D the camera could miss contact and still
+be moving as the user tapped a base. Interactive fielding now frames the
+play from its trajectory, identifies the controlled fielder and separates
+throw choices from diving. The plate shows height cues and release spread
+without changing the contact or pitch physics. Team cuffs and the local
+team’s result card keep the draft visible through the end of the game.
+
+In Classic the missed pitching tap used to score as a very late release.
+The rescue now uses ordinary timing. Automatic running, boosts and missed
+pitches give feedback where the player acts. A catch and a batter retirement
+are still separate baseball events, but the player gets a single catch call.
+
+### Timing at the plate and decisions on the bases
+
+A fourth blind run finished both games but found a Classic swing could
+register as a take just after the rings met. The complete browser replays
+now exercise a slightly late swing on the rematch in both games. Classic
+also keeps help topics in place and separates replay prompts from live
+controls. Both versions warn about leaving early on a fly.
+
+In solo 3D a manual fielder gets an intercept for a grounder from the
+first frame. On offense, forced runners leave with two outs even on a fly,
+and automatic decisions at home account for a pickup before the ball
+stops. A possible run remains provisional until the play rules allow it.
+The test sweep checks for stalls under both player roles as well as CPU play.
+
+### Keeping track of a throw
+
+The fifth blind playtest found a right fielder holding the ball on the
+opposite side of the park. In 3D the hand was already in world space when
+the mirrored field transformed it a second time. A separate delay occurred
+when a tap asked for a throw beyond the fielder’s range. Solo defense now
+keeps the chosen base through a cutoff and carries the ball when necessary.
+A decisive play holds the field through the call and leads to the scorecard.
+A steal can resolve in mid-count. The next pitch now waits for the steal
+camera to finish before the clock runs or the player can aim.
+
+The 3D draft calls out Winnie’s walk rule when Auto picks her. In Classic
+the inspection card leaves the benches visible, uniform changes apply to
+the lineup portraits, and good timing and a successful hit get separate
+feedback. A Cannon throw identifies the fielder who can beat a runner
+even from the wall.
+
+### The visible timing window
+
+The sixth blind session finished both games and found that the Classic
+pitch meter froze on the target long after a tap would be late. The ring
+now travels through the target and shows when to tap. The throw meter
+is visible before the hold. Empty-base catches no longer reserve time for
+a tag-up. When a runner can tag, the decision window stays open.
+
+In both drafts Auto leaves a walk-only turn to a deliberate pick. The CPU
+can still select Winnie. In 3D a saved field rotation had turned some
+candidates away from the camera. Preserving their original angles keeps
+the card and the next field view consistent. The first solo delivery
+follows a Play Ball cue, a height miss gives a direction, and Bunt clears
+when the plate appearance ends.
+
+### A drag that outlived the landing spot
+
+Holding the landing marker through a bounce stranded a fielder in both
+games. The seventh blind test isolated a shallow fly in 3D where a tap
+gave up a single but holding still let the runner circle the bases. A
+Classic liner exposed the same problem. Holding that first target now
+tracks the chase after the bounce. A new direction still steers. Once
+the final runner scores, a loose ball no longer keeps the play alive.
+
+The two games now flag risky extra bases and explain Yaz’s disappearing
+pitch. Classic shows the steal and pitch calls together. An out posts at
+the tag. In 3D, the first frame after a cut uses the new camera to size
+the ball. The scorecard makes more room for awards on short screens.
+An inside-the-park home run has its own call and counts in the same total.
+
+### Seeing the pitch before choosing it
+
+In the eighth blind game, the 3D pitcher aimed at the center and saw
+a centered pink ring even when the pitch would bend outside. The square
+now marks aim, the ring follows the expected break and a blue target
+shows where to tap for a centered finish. Classic already compensates
+for break. Its draft now acknowledges a tap during the computer’s turn,
+and fielders resume chasing when a drag stops away from the ball.
+
+A player missed the moving basepaths in 3D. The same orders are now
+available on the fixed diamond. The games explain Rafi’s bunts, Yaz’s
+closed eyes and what happens to a steal on contact. When Roya mixes up
+a throw in 3D the call names the base she actually threw to.
+
+### Putting the sweet spot on the arrows
+
+The ninth blind test found the pitcher fielded seven of eleven
+well-timed swings in 3D. A matched sweep across the roster explained
+why. The arrows put the middle of the barrel at ball height, sending
+the ball low and straight up the middle. In solo games with arrows,
+the pointer now positions the bat’s existing line-drive sweet spot.
+The bat, green contact check and swing all use that placement. Timing
+still sets the direction. Bunting and swings without a guide keep
+their original aim. The umpire’s high and low calls now have pink
+arrows like pitches off the sides of the plate.
+
+The draft starts with the kids already posed in 3D. In Classic,
+a tap during the computer’s turn gets a response at the tapped kid.
+Classic also explains when a fielder will give chase on their own.
+
+Replaying the same swing exposed a second problem. The game told the
+runner to try for second because it expected the ball to roll to the
+fence. The fielder cut it off first. The runner’s decision and the advice
+now consider that earlier pickup on every base. If the throw could win,
+the diamond marks the extra base in orange and labels it Risk.
+
+The tenth blind test turned up two gaps in that advice. The extra
+base could still look safe during a fly or while a runner waited on
+second. On a long chase, elapsed time alone could send that runner
+straight into a tag. Each 3D button now checks its own destination.
+The player’s runners wait out a losing race unless forced or sent.
+The CPU kept its earlier behavior.
+
+In Classic the throw prompt could appear without targets after a
+catch or relay. The rings now follow possession, and the timing message
+stays above the infield. A tap on Power in the first frame of a pitch
+could also count as a swing. The scene checks newly drawn boosts with
+Phaser’s hit test until the regular input list catches up.
+
+On the eleventh blind pass, a wild Classic relay let the defense
+recover and retire a runner it would have conceded on a clean throw.
+Both outcomes now protect the same runners up to their current bags.
+Another base or a reversal gives the defense a new play. The Classic
+pitcher now returns to the projected mound, the batter clears on
+contact and the fielder label moves away from runners and throw rings.
+
+Looking up that play in the box score exposed a separate issue in
+both games. A runner tagged trying for an extra base lost the hit
+already earned. The box now credits the last safe bag and the play
+still records the out. A 3D replay across all 63 regression games
+isolated the change to hit credit and its plate appearance events.
+The test harness counts tags after hits separately so the original
+defensive and batting comparisons can still be checked.
+
+The 3D fielder moved when dragged, but the player could barely see
+which kid was responding. A blue target and arrow now show where
+the active fielder is going. On a steal the defense can still tap
+during the pitch. The call, sound and scoreboard wait for the runner
+to arrive or be tagged, and the next pitch waits for the call to clear.
+
+A runner scored during a 3D relay in the twelfth blind game. The
+score waited for play to end and the throw prompt still pointed home.
+The scoreboard now adds confirmed runs and outs while the ball is live,
+then uses the inning totals after the play. The cutoff checks whether
+the original race is still on. Steal also has a fixed spot because the
+arrival of Bunt moved it out from under a tap.
+
+The 3D inning board now calls out an extra inning and the loss screen
+names the winning team. In Classic an empty diamond used to prompt a
+run before a fly landed. The first cue now says to wait and explains
+that an early order for second depends on the ball dropping.
+
+A long drag in the thirteenth blind test steered the defender toward
+third while the ball sat in right. In the stress test, some slow
+runners were still circling the bases when the play clock ran out.
+3D now hands the chase back to the fielder after the ball sits still.
+The pointer can still cost a catch, and a new drag restores control.
+
+Classic already let a resting finger yield to the chase. A slight
+tremor could keep that finger in control, and an expired gesture could
+start steering the next ball carrier. Small movements now accumulate
+before they count as a new direction. Throw aiming stays precise.
+
+The Classic throw meter was hard to watch while aiming at a base.
+The meter is wider and the release cue appears at the selected base
+too. Its ring changes from white to thick green as the prompt says
+to let go. Timing and throw strength are unchanged.
+
+The row of 3D draft cards dims during a computer pick. Players looking
+at the cards could miss the turn message at the top, so the space
+where Pick Me was now names whose turn it is. The ribbon still says
+who took the player.
+
+In a practice game Moose took second automatically and was tagged
+out. Peaches was too far away to throw there at first, but she ran
+into range. The extra-base hint and automatic runners now include
+that route when judging an optional advance for a player.

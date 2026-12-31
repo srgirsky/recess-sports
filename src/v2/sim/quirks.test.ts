@@ -697,6 +697,7 @@ describe('★ the story does not break the game it is told in', () => {
       const off = (g * 7) % ROSTER.length;
       const at = (j: number) => ROSTER[(off + j) % ROSTER.length].id;
       let lastHr = false;
+      let retiredOnPlay = false;
       const r = simulateGame(
         {
           away: { name: 'A', ids: Array.from({ length: 9 }, (_, j) => at(j)) },
@@ -704,11 +705,20 @@ describe('★ the story does not break the game it is told in', () => {
           lookup: getCharacter,
           stories: on,
           onEvent: (e) => {
-            if (e.t === 'contact') lastHr = e.hit === 'HR' && !e.foul;
+            if (e.t === 'contact') {
+              lastHr = e.hit === 'HR' && !e.foul;
+              const play = e.play;
+              retiredOnPlay = !!play && play.outs.some(o => o.runner === play.batterId);
+            }
             if (e.t !== 'pa') return;
             const k = (perKid[e.batterId] ??= { pa: 0, onBase: 0, hr: 0 });
             k.pa++;
-            if (e.result === 'hit' || e.result === 'walk') k.onBase++;
+            // Keep measuring who survived the play. A choice leaves the
+            // batter safe without a hit, a tag can retire her after a hit.
+            // Cross-check the new credit against the independent out list.
+            if (e.result === 'hit') expect(!!e.outAdvancing).toBe(retiredOnPlay);
+            if (e.result === 'walk' || e.result === 'choice' || (e.result === 'hit' && !retiredOnPlay)) k.onBase++;
+            retiredOnPlay = false;
             if (e.result === 'hit' && lastHr) k.hr++;
             lastHr = false;
           },

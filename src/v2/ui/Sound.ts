@@ -88,23 +88,27 @@ export class Sound {
 
   /** Flip the mute, and report the new state so a button can relabel itself. */
   toggle(): boolean {
-    return toggleMute();
+    const muted = toggleMute();
+    if (muted) this.recorded.stopVoice();
+    return muted;
   }
 
   /** A plate event, straight off the sim's own observer. */
   onEvent(e: SimEvent): void {
     this.fire(cuesForEvent(e));
     const moment = announceFor(e);
-    if (!moment) return;
+    if (!moment || this.muted) return;
+    // Decide now, before any asynchronous file lookup can change the batter.
+    // The file and synthesis paths share both the cooldown and the rotation.
+    const lines = this.booth.line(moment.kind, performance.now(), { name: this.batter }, moment.priority);
+    if (!lines) return;
     const fallback = (): void => {
-      const lines = this.booth.line(moment.kind, performance.now(), { name: this.batter }, moment.priority);
-      if (!lines) return;
       // ★ THE FIRST LINE FLUSHES, THE REACTION QUEUES. `audio.say` reserves the
       // speaking slot on a flush precisely so the second half of an exchange lines
       // up behind it instead of jumping in front during the deferred gap.
       lines.forEach((l, i) => say(l.text, commentatorProfile(l.speaker), i === 0 ? 'flush' : 'queue'));
     };
-    this.recorded.playCommentary(moment.kind, fallback);
+    this.recorded.playCommentary(moment.kind, lines[0].text, fallback);
   }
 
   /** Who to name in a call. Fed from the frame tap. */
@@ -125,6 +129,7 @@ export class Sound {
    * the first tick of a game a baseline rather than a comparison.
    */
   reset(): void {
+    this.recorded.stopVoice();
     this.last = null;
     this.batter = '';
   }
@@ -144,6 +149,7 @@ export class Sound {
 
   /** The coach (`coachModel.ts`): the control hint, spoken for a child who cannot read it. */
   sayCoach(line: string): void {
+    this.recorded.stopVoice();
     say(line, commentatorProfile('B'), 'flush');
   }
 

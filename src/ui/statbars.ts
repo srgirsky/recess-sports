@@ -4,15 +4,16 @@
 // Extracted from the old draft card so any screen can show a kid's stats.
 // ---------------------------------------------------------------------------
 
+import { FONT } from './theme';
 import Phaser from 'phaser';
 import type { Stats } from '../data/types';
 
-export const STAT_BARS: Array<{ key: keyof Stats; color: number; icon: string }> = [
-  { key: 'contact', color: 0x3fae6b, icon: '🏏' },
-  { key: 'power', color: 0xe8524a, icon: '💪' },
-  { key: 'speed', color: 0x3a7ad9, icon: '⚡' },
-  { key: 'pitching', color: 0xffce3a, icon: '⚾' },
-  { key: 'fielding', color: 0x9b6dd6, icon: '🧤' },
+export const STAT_BARS: Array<{ key: keyof Stats; color: number; label: string; icon: string }> = [
+  { key: 'contact', label: 'Contact', color: 0x3fae6b, icon: '🏏' },
+  { key: 'power', label: 'Power', color: 0xe8524a, icon: '💪' },
+  { key: 'speed', label: 'Speed', color: 0x3a7ad9, icon: '⚡' },
+  { key: 'pitching', label: 'Pitching', color: 0xffce3a, icon: '⚾' },
+  { key: 'fielding', label: 'Fielding', color: 0x9b6dd6, icon: '🧤' },
 ];
 
 export interface StatBarOpts {
@@ -57,6 +58,7 @@ export function drawStatBars(
 export interface StatDotOpts {
   x: number; // left edge of the icon column (container-local)
   y: number; // TOP of the first row
+  waitsForWalk?: boolean;
   radius?: number; // dot radius (default 6)
   pitch?: number; // horizontal spacing between dots (default 22)
   row?: number; // vertical spacing between rows (default 26)
@@ -78,14 +80,23 @@ export function drawStatDots(
   const r = opts.radius ?? 6;
   const pitch = opts.pitch ?? 22;
   const row = opts.row ?? 26;
-  const dot0 = opts.x + 34; // first dot sits right of the icon column
+  const dot0 = opts.x + 94; // leave room for the skill name
   STAT_BARS.forEach((stat, i) => {
     const cy = opts.y + row * i + r;
     const icon = scene.add
-      .text(opts.x, cy, stat.icon, { fontSize: `${Math.round(r * 3)}px` })
+      .text(opts.x, cy, stat.icon + ' ' + stat.label, { fontFamily: FONT, fontSize: '15px', fontStyle: '600', color: '#14202e' })
       .setOrigin(0, 0.5);
     container.add(icon);
     added.push(icon);
+    // A contact or power rating would imply this child can swing.
+    if (opts.waitsForWalk && (stat.key === 'contact' || stat.key === 'power')) {
+      const note = scene.add.text(dot0, cy, stat.key === 'contact' ? 'Waits for a walk' : 'No swings', {
+        fontFamily: FONT, fontSize: '15px', color: '#285579',
+      }).setOrigin(0, 0.5);
+      container.add(note);
+      added.push(note);
+      return;
+    }
     const val = stats[stat.key];
     for (let d = 0; d < 10; d++) {
       const dot = scene.add.circle(dot0 + d * pitch, cy, r, d < val ? stat.color : 0xd8cdb5);

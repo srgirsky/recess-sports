@@ -10,6 +10,8 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
+import { poseKey } from '../art/textureFactory';
+import type { GameInitData } from './LineupScene';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
 import { getCharacter } from '../data/characters';
 import { makeButton } from '../ui/Button';
@@ -32,6 +34,7 @@ const BUTTON_H = 78;
 const BUTTON_Y = GAME_HEIGHT - 58;
 
 interface ResultData {
+  rematch?: GameInitData;
   playerScore: number;
   aiScore: number;
   playerTeam: string[];
@@ -57,7 +60,7 @@ const BOX_COLS: Array<{ head: string; val: (l: BoxLine) => number }> = [
   { head: 'HR', val: (l) => l.hr },
   { head: 'RBI', val: (l) => l.rbi },
   { head: 'R', val: (l) => l.r },
-  { head: 'K', val: (l) => l.k },
+  { head: 'K thrown', val: (l) => l.k },
 ];
 
 export class ResultScene extends Phaser.Scene {
@@ -143,7 +146,7 @@ export class ResultScene extends Phaser.Scene {
       maxW: 280,
       minFontSize: 16,
     });
-    const mvpImg = this.add.image(cardX, 238, mvp.id).setOrigin(0.5, 0);
+    const mvpImg = this.add.image(cardX, 238, poseKey(mvp.id, 'stand')).setOrigin(0.5, 0);
     mvpImg.setScale(176 / mvpImg.height);
     // Celebratory hop on a loop.
     squashHop(this, mvpImg, { height: 22 });
@@ -215,9 +218,18 @@ export class ResultScene extends Phaser.Scene {
       // passed, which would carry straightToDraft over from NEW TEAM.
       onClick: () => this.scene.start('Schoolyard', { straightToDraft: false }),
     });
-    // The two buttons are different widths, so the old fixed cx±175 offsets put
-    // the pair's true centre 25px right of the screen's. row() measures.
-    row([newTeam, home], { centerX: cx, y: BUTTON_Y + 4, gap: 40 });
+    const buttons = [newTeam, home];
+    if (data.rematch) {
+      // Restart through GameScene.init so stats and fatigue start fresh.
+      // Reuse the original lineups, even after a relief change.
+      const sameTeam = data.rematch;
+      buttons.unshift(makeButton(this, {
+        x: cx, y: BUTTON_Y, label: 'REMATCH', icon: '⚾',
+        width: 285, height: BUTTON_H, color: COLORS.grassDark,
+        onClick: () => this.scene.start('Game', sameTeam),
+      }));
+    }
+    row(buttons, { centerX: cx, y: BUTTON_Y + 4, gap: 24, maxW: GAME_WIDTH - 32 });
   }
 
   /**
@@ -331,8 +343,11 @@ export class ResultScene extends Phaser.Scene {
 
     const left = X - W / 2 + 22;
     const nameW = 172;
-    const colW = (W - 44 - nameW) / BOX_COLS.length;
-    const colX = (i: number) => left + nameW + colW * (i + 0.5);
+    const statW = W - 44 - nameW;
+    const pitchW = 82;
+    const colW = (statW - pitchW) / (BOX_COLS.length - 1);
+    const colX = (i: number) => left + nameW +
+      (i === BOX_COLS.length - 1 ? statW - pitchW / 2 : colW * (i + 0.5));
     const headY = TOP + 62;
     const rowH = 30;
     const style = (size: number, color: string, bold = false) => ({

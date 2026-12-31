@@ -33,7 +33,7 @@ import { ATBAT, GAME, PLAY, RUN } from './params';
 import {
   choosePitch,
   cpuSwingAtSec,
-  isStrike,
+  zoneMiss,
   resolvePitch,
   throwPitch,
   type PitchPlan,
@@ -70,6 +70,7 @@ import {
   throwsHeater,
   throwsWobbler,
   wasMoonshot,
+  zoneScale,
   type StoryBeat,
 } from './quirks';
 import { drainPitch, effectivePitching, newStamina } from './stamina';
@@ -83,6 +84,7 @@ import {
   type PlayInputs,
   type PlayOutcome,
   type PlayState,
+  type Retirement,
 } from './play';
 import type { LaunchSpec } from './launch';
 import { planDefence, type DefencePlan } from './lineup';
@@ -107,7 +109,7 @@ export interface TeamSpec {
 /**
  * What a batted ball turned into, from the batter's point of view.
  *
- * `'out'` covers every way the defence retired him; the extra-base cases are
+ * `'out'` covers batter outs and force plays on teammates. Extra-base cases are
  * DERIVED from where he ended up rather than decided anywhere, which is the
  * same discipline `PlayOutcome` follows for everything else.
  */
@@ -133,6 +135,7 @@ export type SimEvent =
       kind: PitchResult['kind'];
       /** Where it ACTUALLY crossed, per the umpire — not where it was aimed. */
       inZone: boolean;
+      miss?: ReturnType<typeof zoneMiss>;
       swung: boolean;
       /** Signed swing timing. Null when the batter took the pitch. */
       timingErrorSec: number | null;
@@ -143,6 +146,10 @@ export type SimEvent =
       t: 'contact';
       launch: LaunchSpec;
       hit: HitType;
+      /** The batter circled the bases with the ball still in play. */
+      insidePark?: true;
+      /** Fair contact can retire a teammate even when the batter reaches. */
+      play?: { outs: Retirement[]; batterId: string; runs: number; sideOut: boolean };
       flyCaught: boolean;
       foul: boolean;
       /** The same signed timing error that produced this contact. */
@@ -152,15 +159,18 @@ export type SimEvent =
       /**
        * The plate appearance is DONE. Mirrors the `stats` pushes at the same
        * two sites — an observer restatement, never a second source of truth:
-       * `result: 'hit'` iff a `{t:'hit'}` stat was pushed, `'k'|'out'` iff an
-       * `{t:'atBat'}` was pushed with the batter out, `'walk'` iff neither
+       * `result: 'hit'` iff a `{t:'hit'}` stat was pushed, `'choice'` for a fielder's
+       * choice (reached on a teammate's force), `'k'|'out'` when the
+       * batter was retired without a hit, `'walk'` for a free pass
        * (a walk is not an official at-bat). The HUD's today-lines read this;
        * `GameResult` does not carry events, so the golden fingerprints hold.
        */
       t: 'pa';
       batterId: string;
       pitcherId: string;
-      result: 'k' | 'walk' | 'hit' | 'out';
+      result: 'k' | 'walk' | 'hit' | 'choice' | 'out';
+      /** Keep the hit in the box and react to the out on the next leg. */
+      outAdvancing?: true;
     }
   | {
       /**
@@ -201,6 +211,8 @@ export type SimEvent =
       t: 'story';
       kidId: string;
       beat: StoryBeat;
+      /** Actual destination when a fielder mixes up the bases. */
+      toBase?: 1 | 2 | 3 | 4;
     }
   | {
       /**
@@ -323,6 +335,8 @@ export interface LiveFrame {
   /** On a `pitch` frame: the released ball and how long it flies. */
   pitch: {
     release: BallState;
+    /** Actual plate crossing, in feet. For feedback once the pitch has passed. */
+    crossing: { x: number; y: number };
     travelSec: number;
     kind: PitchKind;
     /** CPU-only preview for render timing. Null means the CPU takes. */
@@ -419,12 +433,15 @@ export interface GameSpec {
    */
   stories?: boolean;
   /**
-   * Which side a PERSON is playing, if any — read only by the juice port,
-   * which must not spend that side's meter for them: a human proposes through
+   * Which side a PERSON is playing, if any, for assists, input routing and
+   * the juice meter. A human proposes through
    * `PlayInputs.spend` on the windup, and the CPU's roll runs for every OTHER
    * side. Omitted (every headless run) means both sides are the CPU's.
    */
   humanSide?: 'away' | 'home';
+  /** Whose missing swing means a take. Defaults to humanSide for solo games.
+   * Pitching practice lets the CPU bat. Versus and online have two human bats. */
+  humanBatting?: 'away' | 'home' | 'both' | 'none';
   /**
    * The person's skill level (`assist.ts`). Read only where `humanSide` names
    * a side — a headless run has no person to assist, so it is NORMAL there by
@@ -576,6 +593,7 @@ function* playAtBatLive(
     story: { lead: number; siblings: Set<string>; called: Set<string> } | null;
     /** The person's level and which of the two roles they hold this PA. Null: nobody. */
     assist: { skill: Skill; bats: boolean; pitches: boolean } | null;
+    humanBatting: boolean;
   },
   rng: Rng
 ): Generator<LiveFrame, void, PlayInputs> {
@@ -901,9 +919,10 @@ function* playAtBatLive(
       : null;
     frame.pitch = {
       release: inFlight.release,
+      crossing: { ...inFlight.crossing },
       travelSec: inFlight.travelSec,
       kind: inFlight.kind,
-      cpuSwingAtSec: cpuSwingAtSec(inFlight, spec, pitchRng),
+      cpuSwingAtSec: args.humanBatting ? null : cpuSwingAtSec(inFlight, spec, pitchRng),
     };
     // ★ AND THE SWING ARRIVES THROUGH THE YIELD. The view holds this frame for
     // the ball's whole flight — it already did, to animate it — so the tap has
@@ -913,8 +932,9 @@ function* playAtBatLive(
     // Two inputs ride the pitch frame now: the batter's swing and, with a
     // runner going, the fielder's THROW! (`resolveSteal` reads it).
     const pitchInput: PlayInputs = (yield frame) ?? {};
-    const raw = pitchInput.swing;
-    const swing = args.assist?.bats ? assistSwing(args.assist.skill, raw, inFlight, pitches) : raw;
+    const raw = args.assist?.pitches ? undefined : pitchInput.swing;
+    const offered = args.assist?.bats ? assistSwing(args.assist.skill, raw, inFlight, pitches) : raw;
+    const swing = offered ?? (args.humanBatting ? null : undefined);
     // Undefined unless a power swing is armed — `resolveSwing` then reads
     // `power: false`, and the ordinary arithmetic is untouched.
     const boost = armed.powerSwing ? { power: true } : undefined;
@@ -923,63 +943,21 @@ function* playAtBatLive(
     // ★ THE COUNT IS READ BEFORE THE FOLD. `applyAtBat` resets it to 0-0 on
     // every batter-done branch, so an observer told afterwards would see every
     // strikeout arrive on an 0-0 count.
-    // ★ THE STEAL DECISION IS MADE BEFORE THE PITCH AND RESOLVED AFTER IT, and
-    // the two use DIFFERENT flight times on purpose. A baserunner commits
-    // without knowing what is coming, so he projects against the pitcher's
-    // FASTBALL — his own worst case. The race then runs on what was actually
-    // thrown, which is how a changeup becomes a gift rather than an assumption:
-    // `sim.stealRace` measures the same runner out by 0.18s on a fastball and
-    // safe by 0.13s on a changeup, with nothing anywhere saying so.
-    // A person fielding supplies the catcher's read with the THROW! tap; a
-    // tap while the person BATS is not theirs; no tap is the kid's own read.
-    const steal = going
-      ? resolveSteal(
-          half,
-          going,
-          result.travelSec,
-          args.assist?.bats ? undefined : pitchInput.throwDown,
-          rng.fork(`steal${pitches}`),
-          args.story !== null
-        )
-      : null;
     frame.steal = null;
-    if (steal) {
-      tally.stealAttempts += 1;
-      if (steal.safe) {
-        tally.stealsSafe += 1;
-        if (juice) charge(juice.batting, 'steal');
-      }
-      log.push(steal.line);
-    }
-
     const before = { balls: half.state.count.balls, strikes: half.state.count.strikes };
     const swung =
       result.kind === 'swingingStrike' || result.kind === 'foulTip' || result.kind === 'inPlay';
+    const miss = zoneMiss(result.crossing, undefined, spec.story ? zoneScale(spec.batter) : 1);
     onEvent?.({
       t: 'pitch',
       kind: result.kind,
-      inZone: isStrike(result.crossing),
+      inZone: miss === null,
+      miss,
       swung,
       timingErrorSec: 'timingErrorSec' in result ? result.timingErrorSec : null,
       balls: before.balls,
       strikes: before.strikes,
     });
-    // After the pitch's own event, so the bigger moment is the one the
-    // callout is left showing: a base changed hands, or an out was made.
-    if (steal && going) {
-      onEvent?.({
-        t: 'steal',
-        runnerId: going.spec.runner.id,
-        from: going.from,
-        to: going.spec.to,
-        safe: steal.safe,
-        marginSec: steal.race.marginSec,
-        relayed: steal.race.relayed,
-        human: going.human,
-      });
-      if (steal.slipped) onEvent?.({ t: 'story', kidId: going.spec.runner.id, beat: 'slippedTag' });
-    }
-
     if (result.kind !== 'inPlay') {
       // ★ SAM WEARS ONE (`quirks.ts` `hitByPitch`). A hit batter takes first and
       // moves only the runners he forces, which is exactly a walk — so the
@@ -1004,7 +982,42 @@ function* playAtBatLive(
         log.push(`  ${args.batter.name} walks, ${folded.runsScored} in`);
       }
       if (result.kind === 'foulTip') tally.fouls += 1;
-      if (!folded.batterDone) continue;
+      // The break was visible before release. Only a live ball in the
+      // catcher's hands becomes a steal race. Contact belongs to the play
+      // below with its original occupants. Fouls, free passes and a third
+      // strike ending the inning cannot also move or retire a runner.
+      if (going && result.kind !== 'foulTip' && (!folded.batterDone || folded.batterOut) && !isHalfOver(half.state)) {
+        const steal = resolveSteal(
+          half,
+          going,
+          result.travelSec,
+          args.assist?.bats ? undefined : pitchInput.throwDown,
+          rng.fork(`steal${pitches}`),
+          args.story !== null
+        );
+        tally.stealAttempts += 1;
+        if (steal.safe) {
+          tally.stealsSafe += 1;
+          if (juice) charge(juice.batting, 'steal');
+        }
+        log.push(steal.line);
+        onEvent?.({
+          t: 'steal',
+          runnerId: going.spec.runner.id,
+          from: going.from,
+          to: going.spec.to,
+          safe: steal.safe,
+          marginSec: steal.race.marginSec,
+          relayed: steal.race.relayed,
+          human: going.human,
+        });
+        if (steal.slipped) onEvent?.({ t: 'story', kidId: going.spec.runner.id, beat: 'slippedTag' });
+      }
+      if (!folded.batterDone) {
+        if (!isHalfOver(half.state)) continue;
+        half.cut = true; // Caught stealing for out three. Same batter leads off next time.
+        return;
+      }
 
       if (folded.batterOut) {
         tally.strikeouts += 1;
@@ -1033,7 +1046,7 @@ function* playAtBatLive(
     if (args.story !== null && wasMoonshot(args.batter, result.launch)) {
       onEvent?.({ t: 'story', kidId: args.batter.id, beat: 'moonshot' });
     }
-    const out: { outcome: PlayOutcome | null; scored: string[] } = { outcome: null, scored: [] };
+    const out: PlayReport = { outcome: null, scored: [] };
     yield* runPlayLive(
       {
         launch: result.launch,
@@ -1079,10 +1092,16 @@ function* playAtBatLive(
     }
 
     tally.ballsInPlay += 1;
+    const hit = hitTypeOf(outcome, scored, args.batter.id, out.lastSafe);
     onEvent?.({
       t: 'contact',
       launch: result.launch,
-      hit: hitTypeOf(outcome, scored, args.batter.id),
+      hit,
+      ...(hit === 'HR' && !out.overFence ? { insidePark: true as const } : {}),
+      play: {
+        outs: outcome.retirements, batterId: args.batter.id,
+        runs: outcome.runs, sideOut: half.state.outs + outcome.outs >= 3,
+      },
       flyCaught: outcome.flyCaught,
       foul: false,
       timingErrorSec: result.timingErrorSec,
@@ -1097,18 +1116,21 @@ function* playAtBatLive(
     tally.runs += folded.runsScored;
     tally.plateAppearances += 1;
     stats.push({ t: 'atBat', kid: args.batter.id });
-    if (!outcome.batterOut) {
+    if (hit !== 'out') {
       tally.hits += 1;
       const homer = scored.includes(args.batter.id);
       stats.push({ t: 'hit', kid: args.batter.id, homer });
       if (homer) tally.homeRuns += 1;
-      if (juice) charge(juice.batting, homer ? 'homer' : 'hit');
     }
+    // Like Classic, the meter rewards reaching safely on contact. A
+    // fielder's choice keeps that gain even though it earns no hit stat.
+    if (juice && !outcome.batterOut) charge(juice.batting, hit === 'HR' ? 'homer' : 'hit');
     onEvent?.({
       t: 'pa',
       batterId: args.batter.id,
       pitcherId: args.pitcher.id,
-      result: outcome.batterOut ? 'out' : 'hit',
+      result: hit !== 'out' ? 'hit' : outcome.batterOut ? 'out' : 'choice',
+      ...(hit !== 'out' && outcome.batterOut ? { outAdvancing: true as const } : {}),
     });
     // ★ RUN ATTRIBUTION COMES OFF THE PLAY, NOT THE FOLD. `applyLivePlay`
     // returns a count of runs and drops `baseIds` entirely, so a run folded
@@ -1159,16 +1181,18 @@ function applyWalk(
  * hit a double; it is a double because he is standing on second.
  *
  * ★ A HOME RUN AND AN INSIDE-THE-PARKER ARE THE SAME THING HERE, deliberately.
- * `tally.homeRuns` has always counted "the batter scored on his own ball", and
- * splitting them would need the `{t:'homeRun'}` play event, which `runPlay` does
- * not harvest. Recorded in `sim.harnessMethod` as something the harness cannot
- * see rather than quietly conflated.
+ * Both count toward `tally.homeRuns`. The contact event separately tells the
+ * display whether the ball stayed in the park.
  */
-function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string): HitType {
+function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string, lastSafe?: 1 | 2 | 3): HitType {
   if (scored.includes(batterId)) return 'HR';
-  if (outcome.batterOut) return 'out';
-  const at = outcome.baseIds.indexOf(batterId);
-  return at === 0 ? '1B' : at === 1 ? '2B' : at === 2 ? '3B' : 'out';
+  // A fielder's choice is an at-bat without a hit even if the batter
+  // reaches first. A teammate tagged stretching an extra base is different.
+  if (outcome.flyCaught || outcome.retirements.some(out => out.forced)) return 'out';
+  // A tag on the extra leg removes the batter from baseIds. Use the last
+  // safe touch then, even on a third out. The tag still ends the play.
+  const base = outcome.batterOut ? lastSafe : outcome.baseIds.indexOf(batterId) + 1;
+  return base === 1 ? '1B' : base === 2 ? '2B' : base === 3 ? '3B' : 'out';
 }
 
 /**
@@ -1259,9 +1283,7 @@ function decideSteal(
  * restate it. A person fielding supplies the catcher's read: the THROW! tap's
  * lateness past the ball's arrival, clamped at zero (`StealSpec.readSec`).
  *
- * The runner moves BEFORE a ball in play is built from the occupants, so a
- * runner who broke on the pitch starts the play from the bag the race put
- * him on — or is already out.
+ * A ball put in play never enters this path. Its runners move in the live play.
  */
 function resolveSteal(
   half: HalfState,
@@ -1339,19 +1361,26 @@ function liveVerbs(inputs: PlayInputs, assist: { bats: boolean; pitches: boolean
   if (assist === null) return inputs;
   return assist.pitches
     ? { pointer: inputs.pointer, dive: inputs.dive, throwTo: inputs.throwTo }
-    : { sendRunner: inputs.sendRunner, holdRunner: inputs.holdRunner };
+    : { sendRunner: inputs.sendRunner, queueRunner: inputs.queueRunner, holdRunner: inputs.holdRunner };
+}
+
+interface PlayReport {
+  outcome: PlayOutcome | null;
+  scored: string[];
+  overFence?: boolean;
+  lastSafe?: 1 | 2 | 3;
 }
 
 function* runPlayLive(
   spec: Parameters<typeof beginPlay>[0],
   rng: Rng,
   frame: LiveFrame,
-  out: { outcome: PlayOutcome | null; scored: string[] },
+  out: PlayReport,
   /** The person's role this half, or null when no side is a person's. */
   assist: { bats: boolean; pitches: boolean } | null,
   onEvent?: (e: SimEvent) => void
 ): Generator<LiveFrame, void, PlayInputs> {
-  const s = beginPlay(spec, rng);
+  const s = beginPlay({ ...spec, control: !assist ? undefined : assist.bats ? 'run' : 'field' }, rng);
   const dt = 1 / 60;
   let guard = 0;
   frame.phase = 'live';
@@ -1362,8 +1391,9 @@ function* runPlayLive(
     stepPlay(s, dt, inputs);
     for (const e of s.events) {
       if (e.t === 'score') out.scored.push(e.runner);
+      else if (e.t === 'safe' && e.runner === s.batterId) out.lastSafe = e.base;
       // Roya's throw went somewhere: named the tick it leaves her hand.
-      else if (e.t === 'stray') onEvent?.({ t: 'story', kidId: e.fielder, beat: 'wrongBase' });
+      else if (e.t === 'stray') onEvent?.({ t: 'story', kidId: e.fielder, beat: 'wrongBase', toBase: e.toBase });
     }
     // ★ WHAT THE CALLER PASSED TO `.next()`. The generator's third type
     // parameter has been `void` since PR 13 and is what makes a live driver
@@ -1373,6 +1403,7 @@ function* runPlayLive(
     // and PR 13's golden fingerprints are what prove it.
     inputs = liveVerbs((yield frame) ?? {}, assist);
   }
+  out.overFence = s.homeRun;
   out.outcome = finishPlay(s);
   frame.play = null;
 }
@@ -1392,7 +1423,7 @@ interface HalfState {
    */
   occupants: [string | null, string | null, string | null];
   /**
-   * The half ended on a pickoff, mid plate appearance. The batter did not
+   * The half ended on a pickoff or caught stealing, mid plate appearance. The batter did not
    * complete his turn, so the order must NOT advance past him — he leads off
    * the next inning, as the rule has it.
    */
@@ -1486,6 +1517,8 @@ export function* simulateGameLive(spec: GameSpec, rng: Rng): Generator<LiveFrame
     const hs: HalfState = { state: newHalfInning(), score: 0, occupants: [null, null, null] };
     log.push(`${half === 'top' ? 'Top' : 'Bot'} ${inning} — ${bat.spec.name}`);
 
+    const batting = spec.humanBatting ?? spec.humanSide ?? 'none';
+    const humanBatting = batting === 'both' || batting === (half === 'top' ? 'away' : 'home');
     while (!isHalfOver(hs.state)) {
       const batter = lookup(bat.plan.order[bat.lineupIdx % bat.plan.order.length]);
       yield* playAtBatLive(
@@ -1522,6 +1555,7 @@ export function* simulateGameLive(spec: GameSpec, rng: Rng): Generator<LiveFrame
           specials: spec.features?.specialPitches ?? false,
           shifts: spec.features?.shifts ?? false,
           story: story ? { lead: bat.score - field.score, siblings, called: familyCalled } : null,
+          humanBatting,
           assist: spec.humanSide
             ? {
                 skill: spec.skill ?? 'normal',

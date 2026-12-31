@@ -51,7 +51,7 @@ import type { PitchPlan, PlateLoc } from './pitchkind';
 import type { SwingBand } from './atbat';
 import { getCharacter } from '../data/characters';
 import type { PositionId } from './geometry';
-import { swapPositions, type LineupPlan } from './lineup';
+import { openingOrder, swapPositions, type LineupPlan } from './lineup';
 
 const has = (kid: Character | undefined, q: Quirk): boolean => kid?.quirk === q;
 
@@ -102,11 +102,12 @@ const STORY_POSITIONS: ReadonlyArray<{ quirk: Quirk; spots: readonly PositionId[
 /**
  * The same lineup, with the kids whose story names a position standing in it.
  * Each trades places with whoever was there; the pitcher is never moved, and
- * neither is a kid already standing somewhere their own story allows. A plan
- * with none of these kids in the field comes back as the object it was.
+ * neither is a kid already standing somewhere their own story allows. Automatic
+ * orders also leave the first three spots open for kids who can swing.
  */
 export function storyLineup(plan: LineupPlan): LineupPlan {
-  let out = plan;
+  const order = openingOrder(plan.order, id => neverSwings(getCharacter(id)));
+  let out = order === plan.order ? plan : { ...plan, order };
   const settled = new Set<string>();
   for (const { quirk, spots } of STORY_POSITIONS) {
     for (const id of Object.keys(plan.positions)) {

@@ -269,7 +269,7 @@ export class CharacterModel implements KidView {
   }
 
   setFacing(radians: number): void {
-    this.root.rotation.y = radians;
+    this.root.rotation.set(0, radians, 0);
   }
 
   /** Point every body material at an atlas cell. No-op with no `face_atlas`. */
@@ -349,9 +349,9 @@ export class CharacterModel implements KidView {
       case 'M_Accessory':
         material = makeToonMaterial({
           color:
-            source.userData.recessTeamAccent === true || !vertexPalette
-              ? trimHex(uniformIndex)
-              : 0xffffff,
+            source.userData.recessTeamAccent === true
+              ? jerseyHex(uniformIndex)
+              : !vertexPalette ? trimHex(uniformIndex) : 0xffffff,
           map,
           rimStrength: 0.22,
         });

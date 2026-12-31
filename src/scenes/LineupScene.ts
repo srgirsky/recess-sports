@@ -29,7 +29,7 @@ import {
   TEAM_LOGOS,
   type TeamIdentity,
 } from '../systems/team';
-import { queueTeamTextures, teamSuffix } from '../art/textureFactory';
+import { poseKey, queueTeamTextures, setTeamVariant, teamSuffix } from '../art/textureFactory';
 import { UNIFORM_COLORS } from '../art/palette';
 import { getGamesPlayed } from '../systems/picklog';
 import { getSeason, saveSeason } from '../systems/season';
@@ -73,6 +73,7 @@ const PAD_SPOTS: Record<PositionId, { x: number; y: number }> = {
 interface Chip {
   container: Phaser.GameObjects.Container;
   ring: Phaser.GameObjects.Arc;
+  portrait: Phaser.GameObjects.Image;
   kind: 'order' | 'pos';
   /** Order index or position id. */
   slot: number | PositionId;
@@ -86,7 +87,7 @@ export class LineupScene extends Phaser.Scene {
   private selected?: Chip;
   private identity!: TeamIdentity;
   private rival!: TeamIdentity;
-  private identityUi?: Phaser.GameObjects.Container;
+  private refreshIdentity?: () => void;
   private seasonGame = false;
   private seasonFinal = false;
   private matchType: 'solo' | 'passplay' | 'net' = 'solo';
@@ -213,11 +214,13 @@ export class LineupScene extends Phaser.Scene {
     const who =
       this.matchType === 'passplay' ? (this.pass === 2 ? '2️⃣ PLAYER 2' : '1️⃣ PLAYER 1') : '⚾ YOUR';
     ribbon(this, GAME_WIDTH / 2, 46, `${who} LINEUP`);
-    heading(this, 190, 96, '1 → 9', 26, '#fff4de');
+    heading(this, 145, 96, 'TAP TWO TO SWAP', 22, '#fff4de', { maxW: 196, minFontSize: 16 });
     heading(this, 700, 110, 'POSITIONS', 26, '#fff4de');
 
     this.buildChips();
     this.buildIdentityPicker();
+    this.load.on('complete', this.updatePortraits, this);
+    this.events.once('shutdown', () => this.load.off('complete', this.updatePortraits, this));
     this.queueJerseys();
 
     const auto = makeButton(this, {
@@ -345,7 +348,7 @@ export class LineupScene extends Phaser.Scene {
    * reading. Changing either re-bakes the jersey textures in the background.
    */
   private buildIdentityPicker(): void {
-    this.identityUi?.destroy();
+    this.refreshIdentity = undefined;
     // Net: identities were agreed in the lobby — show the badge, no editing.
     const locked = this.matchType === 'net';
     const root = this.add.container(440, 150);
@@ -357,10 +360,7 @@ export class LineupScene extends Phaser.Scene {
     const preview = this.add.circle(0, 16, 34, jersey).setStrokeStyle(4, COLORS.ink, 0.9);
     const logo = this.add.text(0, 16, TEAM_LOGOS[this.identity.logo].icon, { fontSize: '34px' }).setOrigin(0.5);
     root.add([title, preview, logo]);
-    if (locked) {
-      this.identityUi = root;
-      return;
-    }
+    if (locked) return;
 
     // Give each choice the same target even when the glyph is small. Put
     // the two grids between the order and the diamond, above the buttons.
@@ -396,7 +396,18 @@ export class LineupScene extends Phaser.Scene {
       }
     }
     column(rows, { top: 60, gap: 2 });
-    this.identityUi = root;
+    // Keep the registered targets alive for quick colour → logo taps.
+    this.refreshIdentity = () => {
+      preview.setFillStyle(parseInt(UNIFORM_COLORS[this.identity.color].jersey.slice(1), 16));
+      logo.setText(TEAM_LOGOS[this.identity.logo].icon);
+      colors.forEach((cell, i) => {
+        (cell.getAt(0) as Phaser.GameObjects.Arc).setStrokeStyle(3, i === this.identity.color ? COLORS.gold : COLORS.ink);
+      });
+      logos.forEach((cell, i) => {
+        const active = i === this.identity.logo;
+        (cell.getAt(0) as Phaser.GameObjects.Text).setFontSize(active ? 34 : 26).setAlpha(active ? 1 : 0.65);
+      });
+    };
   }
 
   private setIdentity(next: TeamIdentity): void {
@@ -418,7 +429,7 @@ export class LineupScene extends Phaser.Scene {
     }
     audio.pop();
     audio.say(`${teamName(next)}!`, commentatorProfile('A'), 'flush');
-    this.buildIdentityPicker();
+    this.refreshIdentity?.();
     this.queueJerseys();
   }
 
@@ -447,6 +458,16 @@ export class LineupScene extends Phaser.Scene {
       );
     }
     this.load.start();
+  }
+
+  /** Both copies of each kid wear the chosen team's uniform. Read the
+   * latest selection when loading finishes, even after rapid colour changes. */
+  private updatePortraits(): void {
+    setTeamVariant(this.editingTeam, teamSuffix(this.identity.color, this.identity.logo));
+    for (const chip of this.chips) {
+      const key = poseKey(this.idAt(chip), 'stand');
+      if (this.textures.exists(key)) chip.portrait.setTexture(key);
+    }
   }
 
   /** (Re)draw every chip from the current plan. */
@@ -492,7 +513,7 @@ export class LineupScene extends Phaser.Scene {
       .circle(0, 0, kind === 'order' ? 41 : 37)
       .setStrokeStyle(5, COLORS.gold, 1)
       .setVisible(false);
-    const img = this.add.image(0, 2, id).setOrigin(0.5, 0.55);
+    const img = this.add.image(0, 2, poseKey(id, 'stand')).setOrigin(0.5, 0.55);
     img.setScale((kind === 'order' ? 62 : 54) / img.height);
     const tag = this.add
       .text(kind === 'order' ? -34 : 0, kind === 'order' ? -26 : 34, label, {
@@ -523,7 +544,7 @@ export class LineupScene extends Phaser.Scene {
     c.setSize(box.w, box.h);
     tagUi(c, { role: 'card', ...box, label: char.name.split(' ')[0] });
     hitFromBox(c);
-    const chip: Chip = { container: c, ring, kind, slot };
+    const chip: Chip = { container: c, ring, portrait: img, kind, slot };
     c.on('pointerdown', () => this.tapChip(chip, char.name));
     popIn(this, c, 1);
     return chip;

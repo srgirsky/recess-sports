@@ -15,6 +15,14 @@ export interface LineupPlan {
   pitcherId: string;
 }
 
+/** Only for automatic orders. Teach normal swings before a walk-only turn.
+ * Keep the roster, position assignments and any subsequent user edits intact. */
+export function openingOrder(ids: string[], waitsForWalk: (id: string) => boolean): string[] {
+  const wait = ids.findIndex(waitsForWalk);
+  if (wait < 0 || wait >= 3 || ids.length < 2) return ids;
+  return [...ids.slice(0, wait), ...ids.slice(wait + 1), ids[wait]];
+}
+
 /** Fill priority: up-the-middle defense matters most, corners least. */
 const DEFENSE_PRIORITY: Array<{ pos: PositionId; score: (s: { fielding: number; speed: number; pitching: number; power: number }) => number }> = [
   { pos: 'C', score: (s) => s.pitching * 2 + s.fielding }, // the arm behind the plate

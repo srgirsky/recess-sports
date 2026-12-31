@@ -7,20 +7,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { COMMENTARY_LINES } from '../../src/data/commentary.ts';
+export { COMMENTARY_LINES };
 import { ROSTER } from '../../src/data/characters.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, '..', '..', 'public', 'v2', 'audio', 'voices');
-
-export const COMMENTARY_LINES = {
-  homer: { speaker: 'pip', text: 'It is gone! Home run!' },
-  strikeoutSwinging: { speaker: 'pip', text: 'Swing and a miss! Strike three!' },
-  strikeoutPitched: { speaker: 'rocco', text: 'Strike three. What a pitch.' },
-  hitSafe: { speaker: 'pip', text: 'Base hit! Everybody is safe!' },
-  outRace: { speaker: 'rocco', text: 'Got them at the bag!' },
-  catch: { speaker: 'pip', text: 'Caught it! What a grab!' },
-  walk: { speaker: 'rocco', text: 'Ball four. Take your base.' },
-};
 
 function run(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8' });

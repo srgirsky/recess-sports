@@ -54,7 +54,7 @@ describe('overhand throwing',()=>{
     dir.dispose();kid.dispose();
   });
 
-  it('shows preparation before a real live throw without changing sim state',()=>{
+  it.each([false,true])('keeps the ball on the throwing hand through release (mirrored field %s)',mirrored=>{
     const s=beginPlay({launch:{exitVelocityFts:45,launchAngleDeg:-2,sprayDeg:0,spinRpm:-400,heightFt:2.5},
       batter:ROSTER[0],runners:[],defence:autoAssign(ROSTER.slice(0,9).map(c=>c.id)).positions,
       lookup:getCharacter,outs:0,geo:VENUE_GEOMETRY.park},makeRng('throw-choreography'));
@@ -63,6 +63,13 @@ describe('overhand throwing',()=>{
       const kid=new ProxyCharacter(getCharacter(f.charId)!.visual);
       refs.kids.set(f.charId,kid);refs.directors.set(f.charId,new AnimationDirector(kid.mesh,{clips:buildProceduralClips()}));
     }
+    // The game mirrors the entire field, including the ball and every kid.
+    if(mirrored){
+      const field=new Object3D();
+      field.scale.x=-1;
+      field.add(refs.ball,...Array.from(refs.kids.values(),kid=>kid.root));
+    }
+    const ballWorld=()=>refs.ball.getWorldPosition(new Vector3());
     let prepared=false,released=false,lastTime=0;
     for(let n=0;n<3600 && s.phase==='live';n++){
       stepPlay(s,1/60);
@@ -79,12 +86,24 @@ describe('overhand throwing',()=>{
         prepared=true;lastTime=cue.timeSec;expect(lastTime).toBeLessThan(11/FPS);
         const kid=refs.kids.get(cue.characterId)!;
         const palm=kid.bones.find(b=>b.name==='RightHand')!.localToWorld(new Vector3(.12,-.04,0));
-        expect(refs.ball.position.distanceTo(palm)).toBeLessThan(1e-6);
+        expect(ballWorld().distanceTo(palm)).toBeLessThan(1e-6);
       }
       if(release && 'fielder' in release){
         released=true;expect(prepared).toBe(true);expect(lastTime).toBeGreaterThan(8/FPS);
         const palm=refs.kids.get(release.fielder)!.bones.find(b=>b.name==='RightHand')!.localToWorld(new Vector3(.12,-.04,0));
-        expect(refs.ball.position.distanceTo(palm)).toBeLessThan(1e-6);
+        expect(ballWorld().distanceTo(palm)).toBeLessThan(1e-6);
+        // A resync replaces the throw object. Keep the offset from the
+        // release hand and fade it smoothly to zero over a quarter flight.
+        const offset=refs.ball.position.clone().sub(new Vector3().copy(s.ball.p));
+        const flight=s.throw!;
+        for(const progress of [.125,.25]){
+          const p={...s.ball.p,x:s.ball.p.x+40*progress};
+          const play:typeof s={...s,events:[],throw:{...flight},ball:{...s.ball,p},
+            elapsedSec:flight.releasedAtSec+(flight.arrivesAtSec-flight.releasedAtSec)*progress};
+          applyFrame(refs,{phase:'live',play} as LiveFrame,1/60);
+          const expected=new Vector3().copy(p).addScaledVector(offset,progress === .125 ? .5 : 0);
+          expect(refs.ball.position.distanceTo(expected)).toBeLessThan(1e-6);
+        }
         break;
       }
     }

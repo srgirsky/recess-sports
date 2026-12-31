@@ -140,6 +140,26 @@ describe('the seat', () => {
     expect(host.remote.steal).toBeUndefined();
   });
 
+  it('releases a drag during a play without waiting for the throttle', () => {
+    const { host, guest, deliver } = pair();
+    guest.flush({ pointer: { x: 40, z: 70 } }, 0);
+    deliver();
+    expect(host.join('top', {}).pointer).toEqual({ x: 40, z: 70 });
+    guest.flush({}, 10);
+    deliver();
+    expect(host.join('top', {}).pointer).toBeUndefined();
+  });
+
+  it('forwards a queued runner once to the batting side only', () => {
+    const { host, guest, deliver } = pair();
+    guest.flush({ queueRunner: 'turbo' }, 0);
+    deliver();
+    expect(host.join('top', {}).queueRunner).toBeUndefined();
+    expect(host.join('bottom', {}).queueRunner).toBe('turbo');
+    host.consumed(false, true);
+    expect(host.remote.queueRunner).toBeUndefined();
+  });
+
   it('throttles the steering pointer and still sends where it ends up', () => {
     const { guest, toHost } = pair();
     for (let t = 0; t <= 200; t += 10) guest.flush({ pointer: { x: t, z: 100 } }, t);

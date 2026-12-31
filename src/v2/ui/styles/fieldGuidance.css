@@ -1,0 +1,216 @@
+/* Reserve real space for the optional log button and the variable-height
+   scoreboard (Juice adds a row). Keep the centre lane clear to home. */
+#hud.is-live {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'topleft top    log    topright'
+    'left    center center right'
+    'bottom  bottom bottom bottom';
+}
+/* Hidden pitch cards still size the grid unless removed from this phase. */
+#hud.is-live .pitch-picker:not(.is-open),
+#hud.is-live .spend-tray:not(.is-open),
+#hud.is-live .edge-chips:not(:has(button:not([hidden]))) { display: none; }
+#hud.is-live .btn--pause,
+#hud.is-live .btn--log {
+  position: static;
+  align-self: start;
+}
+#hud.is-live .btn--pause { grid-area: topleft; justify-self: start; }
+#hud.is-live .btn--log { grid-area: log; }
+
+#hud.is-live .sb {
+  grid-template-columns: minmax(0, 1fr) auto;
+  max-inline-size: 36vw;
+  justify-self: start;
+  margin-inline-start: var(--s3);
+  gap: var(--s2);
+  padding: var(--s2);
+}
+#hud.is-live .sb__middle, #hud.is-live .sb__diamond { display: none; }
+#hud.is-live .sb-side__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+  #hud.is-live .sb { grid-template-columns: minmax(0, 1fr); }
+  #hud.is-live .sb__counts { display: none; }
+}
+#hud.is-live .control-hint {
+  grid-area: top;
+  align-self: start;
+  justify-self: start;
+  margin-block-start: var(--s3);
+  max-width: min(38vw, 22rem);
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+#hud.is-live.hint-right .control-hint {
+  justify-self: end;
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  /* The full game also mounts Mute. Keep Log beneath it on narrow phones. */
+  #hud.is-live:has(.btn--mute) .btn--log {
+    grid-area: topright;
+    margin-block-start: calc(var(--tap-min) + 2 * var(--s3));
+  }
+  #hud.is-live .control-hint { max-width: 50vw; }
+}
+.field-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+body:is(.screen-open, .replay, .inning-break) .field-overlay,
+.field-overlay [hidden], .field-throws[hidden], .field-button[hidden] { display: none; }
+
+.field-player, .field-ball, .field-landing {
+  position: absolute;
+  translate: -50% -50%;
+  border: 2px solid var(--ink);
+  box-shadow: 0 0 0 2px white, 0 3px 4px #14202e80;
+  border-radius: 999px;
+}
+.field-player {
+  translate: -50% -100%;
+  color: var(--ink);
+  background: var(--gold);
+  font-size: max(12px, .86rem);
+  font-weight: 700;
+  padding: .14rem .6rem;
+  white-space: nowrap;
+}
+.field-player.is-steering { background: #65f7ff; }
+.field-steer {
+  position: absolute;
+  translate: -50% -50%;
+  width: 46px;
+  height: 46px;
+  border: 4px solid #65f7ff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink);
+}
+.field-steer-path {
+  position: absolute;
+  height: 4px;
+  translate: 0 -50%;
+  background: #65f7ff;
+  transform-origin: left center;
+  filter: drop-shadow(0 1px 1px var(--ink)) drop-shadow(0 -1px 1px var(--ink));
+}
+.field-steer-path::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  translate: -2px -50%;
+  border: 8px solid transparent;
+  border-left-color: #65f7ff;
+}
+.field-player::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 7px);
+  border: 7px solid transparent;
+  border-top-color: var(--ink);
+}
+.field-player.is-below { translate: -50% 0; }
+.field-player.is-below::after { top: -14px; rotate: 180deg; }
+.field-ball {
+  width: 16px;
+  height: 16px;
+  background: white;
+  box-shadow: 0 0 0 3px var(--gold), 0 3px 4px #14202e80;
+}
+.field-ball::before {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-inline: 1.5px dashed var(--red);
+  border-radius: 50%;
+  rotate: 30deg;
+}
+.field-ball.is-outside::after, .field-path::after {
+  content: '';
+  position: absolute;
+  border: 7px solid transparent;
+  border-left-color: var(--ink);
+  left: 100%;
+  top: 50%;
+  translate: 0 -50%;
+}
+.field-landing {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font: bold 16px/1 system-ui;
+  text-shadow: 0 0 2px white;
+  width: max(36px, 2.6rem);
+  height: max(21px, 1.5rem);
+  border: 3px dashed var(--ink);
+  background: #ffce3a80;
+  border-radius: 50%;
+}
+.field-path {
+  position: absolute;
+  border-top: 3px dashed white;
+  transform-origin: left center;
+  filter: drop-shadow(0 1px 1px var(--ink));
+}
+.field-path::after { border-left-color: white; }
+
+.field-throws {
+  position: absolute;
+  right: max(var(--s3), env(safe-area-inset-right));
+  bottom: max(var(--s3), env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-areas: '. second .' 'third . first' '. home .';
+  grid-template-columns: repeat(3, var(--tap-min));
+  grid-template-rows: repeat(3, var(--tap-min));
+}
+.field-throws::before {
+  content: '';
+  position: absolute;
+  inset: 26%;
+  rotate: 45deg;
+  border: 3px solid white;
+  background: #14202e88;
+}
+.field-button {
+  position: relative;
+  border: var(--stroke) solid var(--ink);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--cream);
+  box-shadow: 0 .2rem 0 var(--ink);
+  font: 700 .86rem var(--font);
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.field-button[aria-pressed=true] { background: #5dff7a; }
+.field-button:active { background: var(--gold); }
+.field-button:disabled { opacity: .68; }
+.field-throws.is-running .field-button {
+  white-space: pre-line;
+  font-size: .76rem;
+  line-height: 1.05;
+}
+.field-throws.is-running .field-button:enabled { background: #8ee6ff; }
+.field-throws.is-running .field-button.is-risk { background: #ffad86; }
+.field-throws.is-running .field-button.is-stop { background: #ffd05f; }
+.field-throws.is-running .field-button:disabled { opacity: .54; cursor: default; }
+.field-button:nth-child(1) { grid-area: first; }
+.field-button:nth-child(2) { grid-area: second; }
+.field-button:nth-child(3) { grid-area: third; }
+.field-button:nth-child(4) { grid-area: home; }
+.field-button.field-dive {
+  grid-area: left;
+  align-self: end;
+  justify-self: start;
+  margin: 0 0 var(--s3) var(--s3);
+  min-width: 5rem;
+  border-radius: 999px;
+  background: var(--gold);
+}

@@ -833,6 +833,9 @@ export const DEFENSE = {
  * field and it has to ask geometry a question the state already answers.
  */
 export const PLAY = {
+  OUTFIELD_DECISION_SEC: 1.8,
+  /** A continuous drag can miss a stationary loose ball this long before auto chase resumes. */
+  DRAG_REST_SEC: 3,
   /**
    * Hard cap on a play, seconds.
    *

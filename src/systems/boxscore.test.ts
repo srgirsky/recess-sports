@@ -98,6 +98,9 @@ describe('playerOfTheGame', () => {
 });
 
 describe('highlights', () => {
+  it('identifies strikeouts as pitching credit', () => {
+    expect(highlights({ ...EMPTY_BOX, k: 3 })).toEqual(['3 K THROWN']);
+  });
   it('leads with the biggest thing, pluralised', () => {
     const box = foldBox({}, [hit('a', 4, 1), hit('a', 4, 1), hit('a', 2)]);
     expect(highlights(box.a)).toEqual(['2 HOMERS', 'DOUBLE', '2 RBI']);

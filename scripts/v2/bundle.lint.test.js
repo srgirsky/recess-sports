@@ -105,8 +105,11 @@ const assets = join(repo, 'dist', 'assets');
  *                moved by the same 7.3kB, 1145.3 -> 1152.6, and sat at exactly
  *                2.0% -- green by rounding. Both re-pinned to what they
  *                measure so the band is a band again.
+ *   V1 1948 -> 1902. The playtest pass adds runner, pitching and coaching
+ *                controls. Only opening or joining a room now downloads
+ *                PeerJS, saving 89kB at startup. Pin the smaller total.
  */
-const V1_KB = 1948;
+const V1_KB = 1902;
 const V2_KB = 1153;
 const TOLERANCE = 0.02;
 

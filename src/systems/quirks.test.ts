@@ -835,6 +835,42 @@ describe('the Walls, the Cannons and the kid nobody has tagged', () => {
     expect(outs(cannons)).toBeGreaterThan(outs(ordinary));
   });
 
+  it('a wall carom can beat Nora to first only on a direct throw, regardless of a queued turn', () => {
+    const wallPlay = (cannon: number, queue: boolean) => {
+      const rudy = getCharacter('flash');
+      const nora = getCharacter('penny');
+      let s = startLivePlay({
+        mode: 'offense',
+        launch: { type: 'liner', landing: { x: 580, y: 201 }, hangMs: 1413, rollSpeed: 145, homer: false },
+        batter: { charId: nora.id, speed: nora.stats.speed },
+        baseRunners: [],
+        defense: POSITIONS.map(position => position === 'RF'
+          ? { position, charId: rudy.id, speed: rudy.stats.speed, glove: rudy.stats.fielding, arm: rudy.stats.pitching, cannon }
+          : { position, charId: position }),
+        outs: 2,
+        params: main,
+      });
+      const events: LiveEvent[] = [];
+      while (s.phase !== 'done' && s.elapsed < 15000) {
+        const order = queue && s.elapsed === 960 ? { queueRunner: nora.id } : {};
+        s = stepLivePlay(s, order, 20, main, () => 0.5);
+        events.push(...s.events);
+      }
+      expect(s.phase).toBe('done');
+      expect(events).toContainEqual({ t: 'carom' });
+      return events;
+    };
+    const arm = cannonFor(getCharacter('flash'));
+    const direct = wallPlay(arm, true);
+    expect(direct).toContainEqual({ t: 'fenceThrow', fielder: 'flash', toBase: 1 });
+    expect(direct).toContainEqual({ t: 'out', base: 1, runner: 'penny' });
+    expect(wallPlay(arm, false)).toEqual(direct);
+    const ordinary = wallPlay(1, true);
+    expect(ordinary.some(e => e.t === 'relay')).toBe(true);
+    expect(ordinary).toContainEqual({ t: 'safe', base: 1, runner: 'penny' });
+    expect(ordinary).toContainEqual({ t: 'safe', base: 2, runner: 'penny' });
+  });
+
   it('Amir covers the ground himself', () => {
     const amir = getCharacter('ace_kid');
     expect(chaseSpeedFor(amir)).toBe(QUIRKS.ALONE_RANGE);
@@ -1014,6 +1050,7 @@ describe('the auto lineup puts a kid where their story says', () => {
       const team = [...ids].sort(() => rnd() - 0.5).slice(0, 9);
       const base = autoAssign(team);
       const plan = storyLineup(base);
+      expect(plan.order.slice(0, 3)).not.toContain('cricket');
       expect(validateLineup(plan, team)).toBe(true);
       expect(plan.pitcherId).toBe(base.pitcherId);
       expect(plan.positions[plan.pitcherId]).toBe('P');

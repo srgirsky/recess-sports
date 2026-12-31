@@ -104,6 +104,13 @@ describe('attachTeamBandProp', () => {
     expect(band).toBeTruthy();
     expect(band.visible).toBe(false);
     expect(band.parent?.name).toBe(TEAM_BAND_ANCHOR_BONE);
+    const left = kid.bones.find(b => b.name === 'LeftForeArm')!.getObjectByName('prop_team_band_left')!;
+    expect(left.position.x).toBe(-band.position.x);
+    paintTeamBand(band, 0x731fde);
+    expect(left.visible).toBe(true);
+    expect((left.children[0] as Mesh).material).toBe((band.children[0] as Mesh).material);
+    paintTeamBand(band, null);
+    expect(left.visible).toBe(false);
   });
 
   it('dresses in a team colour, shares materials per colour, and undresses', () => {

@@ -7,6 +7,7 @@
 // so this file translates those facts and never re-judges a pitch or play.
 // ---------------------------------------------------------------------------
 
+import { timingQuality } from '../sim/contact';
 import type { SimEvent } from '../sim/game';
 import type { SpendKind } from '../sim/juice';
 import type { StoryBeat } from '../sim/quirks';
@@ -73,18 +74,31 @@ export interface PlayCalloutModel {
   detail: string | null;
 }
 
-function timingDetail(errorSec: number | null): string | null {
+function timingDetail(errorSec: number | null, travelSec: number, windowMult: number, miss = false, undercut = 0): string | null {
   if (errorSec === null) return null;
+  // A pitch can pass above or below a perfectly timed swing. Give the
+  // player a useful correction instead of grading a millisecond as late.
+  if (travelSec > 0) {
+    const quality = timingQuality(errorSec, travelSec, windowMult);
+    if (miss && quality > 0) {
+      // Only a player's swing carries a measured height. A mistimed
+      // swing fails before the barrel test, even if both were off.
+      if (undercut > 0) return '↑ AIM HIGHER';
+      if (undercut < 0) return '↓ AIM LOWER';
+      return 'CHECK AIM';
+    }
+    if (quality === 1) return 'ON TIME';
+  }
   if (errorSec < 0) return 'EARLY';
   if (errorSec > 0) return 'LATE';
   return 'ON TIME';
 }
 
-export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
+export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1, undercut = 0): PlayCalloutModel | null {
   if (e.t === 'pitch') {
     switch (e.kind) {
       case 'ball':
-        return { kind: 'ball', label: e.balls === 3 ? 'WALK!' : 'BALL', detail: null };
+        return { kind: 'ball', label: e.balls === 3 ? 'WALK!' : 'BALL', detail: e.miss?.toUpperCase() ?? null };
       case 'calledStrike':
         return {
           kind: 'strike',
@@ -95,10 +109,10 @@ export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
         return {
           kind: 'strike',
           label: e.strikes === 2 ? 'STRIKEOUT!' : 'STRIKE',
-          detail: timingDetail(e.timingErrorSec),
+          detail: timingDetail(e.timingErrorSec, travelSec, windowMult, true, undercut),
         };
       case 'foulTip':
-        return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec) };
+        return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec, windowMult) };
       case 'inPlay':
         // The contact event arrives after the live play and owns the verdict.
         return null;
@@ -123,8 +137,23 @@ export function playCalloutFor(e: SimEvent): PlayCalloutModel | null {
       ? { kind: 'out', label: 'OUT', detail: 'PICKED OFF' }
       : { kind: 'safe', label: 'SAFE', detail: e.leaning ? 'GOT BACK' : 'ON THE BAG' };
   }
-  if (e.foul) return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec) };
-  if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: 'TOUCH ’EM ALL' };
+  if (e.foul) return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec, windowMult) };
+  // The hit describes just the batter. Give the outs precedence, including
+  // force plays and tags after a clean hit. A fly catch has no bag to name.
+  if (e.play?.outs.length) {
+    const { outs, batterId, runs, sideOut } = e.play;
+    const bags = ['', '1ST', '2ND', '3RD', 'HOME'];
+    const where = outs.map(out => e.flyCaught && out.runner === batterId ? 'CATCH' : bags[out.base]);
+    const outAt = where.length === 1 ? (e.flyCaught ? 'NICE CATCH' : 'AT ' + where[0]) : where.join(' + ');
+    const extra = runs ? '+' + runs + (runs === 1 ? ' RUN' : ' RUNS')
+      : sideOut ? (outs.length === 1 ? '3 OUTS' : '') : outs.every(out => out.runner !== batterId) ? 'BATTER SAFE' : '';
+    return {
+      kind: 'out',
+      label: outs.length > 1 ? outs.length + ' OUTS!' : 'OUT!',
+      detail: extra ? outAt + ' · ' + extra : outAt,
+    };
+  }
+  if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: e.insidePark ? 'INSIDE THE PARK' : 'TOUCH ’EM ALL' };
   if (e.hit === 'out') return { kind: 'out', label: 'OUT', detail: e.flyCaught ? 'NICE CATCH' : null };
   const detail = e.hit === '1B' ? 'SINGLE' : e.hit === '2B' ? 'DOUBLE' : 'TRIPLE';
   return { kind: 'safe', label: 'SAFE!', detail };

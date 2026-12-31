@@ -15,10 +15,12 @@ import {
   lobHeightPx,
   resolvePitchLocation,
   chooseCpuPitch,
+  pitchGridTarget,
   ballCurveAt,
   type PitchPlan,
 } from './pitchkind';
 import { resolveCpuPitchLocated } from './pitch';
+import { neverSwings, planForBatter, zoneScaleFor } from './quirks';
 import { getCharacter, ROSTER } from '../data/characters';
 
 const seq = (nums: number[]) => {
@@ -35,6 +37,27 @@ const planAt = (x: number, y: number, kind: PitchPlan['kind'] = 'fastball'): Pit
 });
 
 describe('the strike zone', () => {
+  it('places every pitch square in its batter’s strike zone, including Winnie’s low-right curve', () => {
+    const winnie = ROSTER.find(neverSwings)!;
+    const scale = zoneScaleFor(winnie);
+    const ordinaryCorner = pitchGridTarget(2, 2);
+    expect(planForBatter(planAt(ordinaryCorner.x, ordinaryCorner.y), winnie).inZone).toBe(false);
+    for (const batter of ROSTER) {
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+          const target = pitchGridTarget(col, row, zoneScaleFor(batter));
+          const plan = resolvePitchLocation('curve', target, 5, 0, 600, seq([0, 1]));
+          expect(planForBatter(plan, batter).inZone).toBe(true);
+        }
+      }
+    }
+    const corner = pitchGridTarget(2, 2, scale);
+    expect(corner.x).toBeGreaterThan(0);
+    expect(corner.y).toBeGreaterThan(0);
+    const wide = resolvePitchLocation('curve', corner, 5, 300, 600, () => 1);
+    expect(planForBatter(wide, winnie).inZone).toBe(false);
+  });
+
   it('classifies in/out and measures distance off the edge', () => {
     expect(isInZone({ x: 0, y: 0 })).toBe(true);
     expect(isInZone({ x: PLATE_ZONE.W / 2, y: 0 })).toBe(true); // on the line
@@ -47,6 +70,23 @@ describe('the strike zone', () => {
 });
 
 describe('resolvePitchLocation', () => {
+  it('break changes flight, not the chosen square or the scatter at the plate', () => {
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const target = pitchGridTarget(col, row);
+        for (const error of [0, 60, 320]) {
+          const pitch = (kind: PitchKind) => resolvePitchLocation(kind, target, 5, error, 600, seq([0.15, 0.92]));
+          const straight = pitch('fastball');
+          for (const kind of availablePitches(false)) {
+            const plan = pitch(kind);
+            expect(plan.actual).toEqual(straight.actual);
+            expect(plan.inZone).toBe(straight.inZone);
+          }
+        }
+      }
+    }
+  });
+
   it('is deterministic with a seeded rng', () => {
     const a = resolvePitchLocation('curve', { x: 10, y: -20 }, 5, 80, 500, seq([0.3, 0.7]));
     const b = resolvePitchLocation('curve', { x: 10, y: -20 }, 5, 80, 500, seq([0.3, 0.7]));

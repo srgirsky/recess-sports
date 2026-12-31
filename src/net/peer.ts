@@ -25,7 +25,8 @@
 // resolves on which device) are in src/scenes/AGENTS.md.
 // ---------------------------------------------------------------------------
 
-import Peer, { type DataConnection } from 'peerjs';
+import type Peer from 'peerjs';
+import type { DataConnection } from 'peerjs';
 import { NET } from '../config';
 import {
   encode,
@@ -230,7 +231,8 @@ class Session implements NetSession {
 }
 
 /** Create a room: claim a fresh emoji code on the broker, then wait for a guest. */
-export function hostSession(rng: () => number = Math.random, retries = 4): Promise<NetSession> {
+export async function hostSession(rng: () => number = Math.random, retries = 4): Promise<NetSession> {
+  const { default: Peer } = await import('peerjs');
   return new Promise((resolve, reject) => {
     const code = rollRoomCode(rng);
     const peer = new Peer(emojiToRoomId(code));
@@ -252,7 +254,8 @@ export function hostSession(rng: () => number = Math.random, retries = 4): Promi
 }
 
 /** Join a room by its 4-emoji code (as CODE_EMOJI indices). */
-export function joinSession(codeIndices: number[]): Promise<NetSession> {
+export async function joinSession(codeIndices: number[]): Promise<NetSession> {
+  const { default: Peer } = await import('peerjs');
   return new Promise((resolve, reject) => {
     const peer = new Peer(); // broker-assigned id for the guest
     peer.on('open', () => {

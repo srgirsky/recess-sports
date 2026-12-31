@@ -10,8 +10,9 @@
 // animation freezes on pause and advances through undrawn fixed steps.
 // ---------------------------------------------------------------------------
 
+import { actualThrow } from './playGuidance';
 import type { SimEvent } from '../sim/game';
-import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor } from './playCalloutModel';
+import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor, type PlayCalloutModel } from './playCalloutModel';
 
 export class PlayCallouts {
   readonly root = document.createElement('div');
@@ -31,12 +32,18 @@ export class PlayCallouts {
     host.appendChild(this.root);
   }
 
-  onEvent(e: SimEvent): void {
-    const model = playCalloutFor(e);
+  onEvent(e: SimEvent, travelSec: number, windowMult: number, fielder?: string, undercut = 0): void {
+    const model = playCalloutFor(e, travelSec, windowMult, undercut);
     if (!model) return;
+    if (e.t === 'story' && e.beat === 'wrongBase' && fielder) model.detail = e.toBase ? actualThrow(fielder, e.toBase) : `${fielder.toUpperCase()} MIXED IT UP`;
+    this.show(model);
+  }
+
+  show(model: PlayCalloutModel): void {
     this.label.textContent = model.label;
-    this.detail.textContent = model.detail ?? '';
-    this.detail.classList.toggle('is-empty', model.detail === null);
+    const detail = model.detail;
+    this.detail.textContent = detail ?? '';
+    this.detail.classList.toggle('is-empty', detail === null);
     this.root.className = `play-callout is-${model.kind} is-open`;
     // A second call before the first clears restarts the pop.
     this.anim?.cancel();
@@ -45,6 +52,10 @@ export class PlayCallouts {
     this.anim.pause();
     this.anim.currentTime = 0;
     this.startedAt = this.lastNow;
+  }
+
+  get visible(): boolean {
+    return this.startedAt !== null;
   }
 
   /** Advance to the game clock's `now`, ms. */

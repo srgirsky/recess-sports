@@ -5,6 +5,13 @@ description: How to run and drive Recess Sports for end-to-end verification (dev
 
 # Verifying Recess Sports changes at the surface
 
+## Gameplay changes
+
+Follow README’s **Verifying gameplay changes** loop. Reproduce the report,
+check input, visible response and outcome, then run `npm run verify:gameplay`
+against both games and inspect the evidence. Record what still needs a human
+playtest. A completed game alone cannot establish that a command worked.
+
 ## Launch
 
 ```bash

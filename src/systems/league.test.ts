@@ -1,5 +1,6 @@
+import { leagueMatchup, leagueProgress, nextWeek } from './leagueProgress';
 import { describe, it, expect } from 'vitest';
-import { rivalPairs, rivalGames, standings, finalOpponent, finalPending, leagueSeed, YOU } from './league';
+import { rivalPairs, rivalGames, standings, finalOpponent, finalPending, leagueSeed, teamStrength, YOU } from './league';
 import { newSeason, recordSeasonGame, recordFinal, wonChampionship, type GameResult, type SeasonState } from './season';
 import { ROSTER } from '../data/characters';
 import { SEASON } from '../config';
@@ -112,5 +113,62 @@ describe('the championship', () => {
     expect(after.stats[ids[0]]).toMatchObject({ ab: 1, h: 1, hr: 1 });
     expect(wonChampionship(after)).toBe(true);
     expect(finalPending(after)).toBe(false);
+  });
+});
+
+describe('the shared league ladder', () => {
+  const play = (s: SeasonState, result: GameResult) => {
+    for (let d = 0; d < SEASON.GAMES; d++) s = recordSeasonGame(s, result, []);
+    return s;
+  };
+  const title = (s: SeasonState, result: GameResult = 'W') => {
+    const friday = play(s, 'W');
+    const saturday = leagueMatchup(friday)!;
+    expect(saturday.final).toBe(true);
+    expect(saturday.home).toEqual(friday.rivalTeams[finalOpponent(friday)!]);
+    expect(nextWeek(friday, seededRng(3))).toBe(friday);
+    return recordFinal(friday, saturday.opponent, result, []);
+  };
+  it('continues an old save without a new draft and respects the ceiling', () => {
+    const first = week([]);
+    expect(nextWeek(first, seededRng(1))).toBe(first);
+    let s = first;
+    for (const [step, tier] of [1, 2, 2].entries()) {
+      const end = title(s, step === 1 ? 'T' : 'W');
+      expect(leagueMatchup(end)).toBeNull();
+      s = nextWeek(JSON.parse(JSON.stringify(end)), seededRng(42));
+      expect(s.career).toEqual({ tier, week: step + 2, titles: step + 1 });
+      expect(s.playerTeam).toEqual(first.playerTeam);
+      expect(s.identity).toEqual(first.identity);
+      expect(s.stats).toEqual({});
+      expect(s.results).toEqual([]);
+      expect(s.final).toBeUndefined();
+      expect(leagueMatchup(s)?.opponent).toBe(0);
+      for (const rival of s.rivalTeams) expect(new Set([...s.playerTeam, ...rival]).size).toBe(18);
+    }
+  });
+  it('sends Friday substitutes back to the bench for the Saturday final', () => {
+    const s = week(['W', 'W', 'W', 'W']);
+    const friday = leagueMatchup(s)!;
+    const absent = ROSTER.find((kid) => kid.quirk === 'the_loop')!.id;
+    expect([...friday.away, ...friday.home]).not.toContain(absent);
+    expect(new Set([...friday.away, ...friday.home]).size).toBe(18);
+    expect(leagueMatchup(recordSeasonGame(s, 'W', []))?.away).toEqual(s.playerTeam);
+  });
+  it('only a title promotes and only last place drops, with a floor', () => {
+    const city = nextWeek(title(week([])), seededRng(3));
+    expect(leagueProgress(title(city, 'L')).next.tier).toBe(1);
+    const down = nextWeek(play(city, 'L'), seededRng(5));
+    expect(down.career).toMatchObject({ tier: 0, titles: 1 });
+    expect(leagueProgress(play(down, 'L')).next.tier).toBe(0);
+  });
+  it('each promotion lets rivals field a stronger nine from the same draw', () => {
+    const rng = () => seededRng(55);
+    const first = week([]);
+    const levels = [nextWeek(title(first, 'L'), rng()), nextWeek(title(first), rng())];
+    levels.push(nextWeek(title(levels[1]), rng()));
+    const strength = levels.map(s => s.rivalTeams.reduce((sum, t) => sum + teamStrength(t), 0));
+    expect(strength[1]).toBeGreaterThan(strength[0]);
+    expect(strength[2]).toBeGreaterThan(strength[1]);
   });
 });

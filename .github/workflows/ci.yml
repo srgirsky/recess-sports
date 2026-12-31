@@ -37,6 +37,27 @@ jobs:
       # Bundle gates need dist/; a fresh checkout otherwise skips them.
       - run: npm test
 
+  games:
+    name: Full games (Classic and 3D)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run audit:games
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: game-replays
+          path: .art-review/game-replays/
+          include-hidden-files: true
+          if-no-files-found: warn
+
   layout:
     name: Layout audit
     runs-on: ubuntu-latest
@@ -62,6 +83,7 @@ jobs:
       # element, hit-area collision, or too-small tap target. Findings that are
       # deliberate live in scripts/layout-audit.json with a reason.
       - run: npm run audit:layout
+      - run: npm run audit:controls
       # And the same predicates over v2's DOM HUD. A separate step rather than a
       # separate job so it reuses the browser install, which dominates the time.
       # Its matrix is VIEWPORTS, not content: v2 sizes everything off one

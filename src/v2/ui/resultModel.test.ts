@@ -44,6 +44,8 @@ describe('★ the verdict is the PLAYER’S, not the scoreboard’s', () => {
 
       // The same game, read from two sides: the runs swap, and so does who won.
       expect(away.yourRuns).toBe(g.awayScore);
+      expect(away.homers).toBe(away.homerId ? g.lines[away.homerId].hr : 0);
+      expect(away.strikeouts).toBe(away.strikeoutId ? g.lines[away.strikeoutId].k : 0);
       expect(home.yourRuns).toBe(g.homeScore);
       expect(away.theirRuns).toBe(home.yourRuns);
       expect(home.theirRuns).toBe(away.yourRuns);
@@ -51,8 +53,10 @@ describe('★ the verdict is the PLAYER’S, not the scoreboard’s', () => {
       if (g.awayScore > g.homeScore) {
         expect(away.verdict).toBe('win');
         expect(home.verdict).toBe('loss');
+        expect(verdictLine(home)).toBe('ROCKETS WON!');
       } else if (g.awayScore < g.homeScore) {
         expect(away.verdict).toBe('loss');
+        expect(verdictLine(away)).toBe('COMETS WON!');
         expect(home.verdict).toBe('win');
       } else {
         expect(away.verdict).toBe('tie');
@@ -109,9 +113,10 @@ describe('the stars', () => {
 
 describe('the headline', () => {
   it('never says "you lose" to a six-year-old', () => {
-    expect(verdictLine('win')).toBe('YOU WIN!');
-    expect(verdictLine('loss')).not.toMatch(/lose|lost/i);
-    expect(verdictLine('tie')).not.toMatch(/lose|lost/i);
+    expect(verdictLine({ verdict: 'win', theirName: 'The Orange Flames' })).toBe('YOU WIN!');
+    expect(verdictLine({ verdict: 'loss', theirName: 'The Orange Flames' })).toBe('THE ORANGE FLAMES WON!');
+    expect(verdictLine({ verdict: 'loss', theirName: 'The Orange Flames' })).not.toMatch(/lose|lost/i);
+    expect(verdictLine({ verdict: 'tie', theirName: 'The Orange Flames' })).not.toMatch(/lose|lost/i);
   });
 });
 
@@ -137,4 +142,13 @@ describe('the line score (round-2 re-audit #13)', () => {
       }
     }
   });
+});
+
+it('spotlights a kid from the local side even when the opponent swept all the awards', () => {
+  const only = { ...GAMES[0], lines: { [ORDER[14]]: { ab: 2, h: 2, r: 1, hr: 1, k: 3 } } };
+  const model = resultModel(only, { ...TEAMS, you: 'away' }, ORDER, ORDER.slice(0, 9));
+  expect(model.mvpId).toBe(ORDER[14]);
+  expect(model.yourStarId).toBe(ORDER[0]);
+  expect(resultModel(only, { ...TEAMS, you: 'home' }, ORDER, ORDER.slice(9, 18)).yourStarId).toBe(ORDER[14]);
+  expect(resultModel(only, { ...TEAMS, you: 'away' }, ORDER).yourStarId).toBeNull();
 });

@@ -132,6 +132,8 @@ export function electChaser(args: {
   path: PathSample[];
   speedOf: (f: ChaseFielder, i: number) => number;
   reach: number;
+  /** First read of a grounder hit at the human defense. */
+  directGrounder?: boolean;
 }): ChasePick {
   const { fielders, inAir, settle, path, speedOf, reach } = args;
 
@@ -141,7 +143,11 @@ export function electChaser(args: {
 
   const eligible = fielders
     .map((f, i) => ({ f, i }))
-    .filter(({ f }) => withinLeash(f.position, f.home, settle));
+    .filter(({ f }) => withinLeash(f.position, f.home, settle) ||
+      // A straight comebacker that will cross the pitcher's standing glove
+      // belongs to the pitcher even when it would roll all the way to CF.
+      // The ordinary leash still prevents chasing grounders into the gaps.
+      (args.directGrounder && f.position === 'P' && path.some(s => dist(f.pos, s.p) <= Math.min(reach, LIVE.CHASE.COMEBACKER_PX))));
   const pool = eligible.length > 0 ? eligible : fielders.map((f, i) => ({ f, i }));
 
   // Score everyone who can head it off at all.

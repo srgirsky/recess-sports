@@ -1,7 +1,8 @@
 // Stable v2 audio assets with the shared synthesiser as fallback. The cue map
 // remains in `soundCues.ts`; this module only decides file-or-synth playback.
 
-import { isMuted } from '../../systems/audio';
+import { COMMENTARY_LINES } from '../../data/commentary';
+import { cancelSpeech, hasSpeechVoice, isMuted } from '../../systems/audio';
 import { assetUrl } from '../render/assets';
 import type { Cue } from './soundCues';
 import type { AnnounceKind } from '../../systems/announcer';
@@ -27,39 +28,55 @@ export const RECORDED_CUE_FILES: Partial<Record<Cue, string>> = {
   out: 'out-stamp.wav',
 };
 
-export const RECORDED_COMMENTARY: ReadonlyArray<AnnounceKind> = [
-  'homer',
-  'strikeoutSwinging',
-  'strikeoutPitched',
-  'hitSafe',
-  'outRace',
-  'catch',
-  'walk',
-];
+type RecordedKind = keyof typeof COMMENTARY_LINES;
+export const RECORDED_COMMENTARY = Object.keys(COMMENTARY_LINES) as ReadonlyArray<RecordedKind>;
 
 export class RecordedAudio {
+  private voice?: HTMLAudioElement;
+
+  /** Supersede a prior call, including one still fetching its MP3. */
+  stopVoice(): void {
+    const prior = this.voice;
+    this.voice = undefined;
+    prior?.pause();
+  }
+
   play(cue: Cue, fallback: () => void): void {
     const file = RECORDED_CUE_FILES[cue];
-    if (file) this.playFile(file, fallback);
-    else fallback();
-  }
-
-  playCommentary(kind: AnnounceKind, fallback: () => void): void {
-    if (!RECORDED_COMMENTARY.includes(kind)) {
-      fallback();
-      return;
-    }
-    this.playFile(`voices/commentary/${kind}.mp3`, fallback);
-  }
-
-  playKid(id: string, fallback: () => void): void {
-    this.playFile(`voices/kids/${id}.mp3`, fallback);
-  }
-
-  private playFile(file: string, fallback: () => void): void {
-    if (isMuted() || typeof Audio === 'undefined') return fallback();
+    if (!file || isMuted() || typeof Audio === 'undefined') return fallback();
     const clip = new Audio(assetUrl(`audio/${file}`));
     clip.volume = playbackVolume(file);
     void clip.play().catch(fallback);
+  }
+
+  playCommentary(kind: AnnounceKind, text: string, fallback: () => void): void {
+    this.stopVoice();
+    const take = COMMENTARY_LINES[kind as RecordedKind];
+    // A matching clip has its own delivery. Otherwise use the actual words
+    // the booth picked, retaining the clip on devices without a voice bank.
+    if (!take || (text !== take.text && hasSpeechVoice())) {
+      fallback();
+      return;
+    }
+    this.playVoice(`voices/commentary/${kind}.mp3`, fallback);
+  }
+
+  playKid(id: string, fallback: () => void): void {
+    this.stopVoice();
+    this.playVoice(`voices/kids/${id}.mp3`, fallback);
+  }
+
+  private playVoice(file: string, fallback: () => void): void {
+    if (isMuted()) return;
+    if (typeof Audio === 'undefined') return fallback();
+    cancelSpeech();
+    const clip = new Audio(assetUrl(`audio/${file}`));
+    this.voice = clip;
+    clip.volume = playbackVolume(file);
+    void clip.play().catch(() => {
+      if (this.voice !== clip || isMuted()) return;
+      this.voice = undefined;
+      fallback();
+    });
   }
 }

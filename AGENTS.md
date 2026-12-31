@@ -1,10 +1,7 @@
 # AGENTS.md — AI context for Recess Sports
 
-The shared brief for EVERY coding agent on this project (Claude Code, Codex, ...). `CLAUDE.md` is a committed symlink to this file — same bytes, never edit them
-apart. This file is loaded into every session, so it carries only what binds
-before you open anything: the split, the gates, the uniqueness invariants, and
-where the rest lives. Deeper narrative is in `docs/OVERVIEW.md`; human
-run/build/deploy steps are in `README.md`.
+Shared by all agents. `CLAUDE.md` is a committed symlink to this file — never edit them
+apart. See `docs/OVERVIEW.md` for background and `README.md` for run/build/deploy steps.
 
 ## What this is (the one thing to understand)
 
@@ -162,7 +159,8 @@ is the gate between "done" and "live".
 
 1. Start from clean, up-to-date `main`; branch with a typed slug: `feat/<slug>`,
    `fix/<slug>`, `docs/<slug>`, `chore/<slug>`.
-2. Implement; keep `systems/` pure and covered by `npm test`, and run the goldlog
+2. For gameplay changes, reproduce first and follow the `verify` skill and
+   `npm run verify:gameplay` loop in README for both games. Keep `systems/` pure and covered by `npm test`, and run the goldlog
    gate (`scripts/goldlog.browser.js`) if the change touches anything on the
    seeded rng path.
 3. Update the owning docs **in the same branch** — doc drift is a review blocker,

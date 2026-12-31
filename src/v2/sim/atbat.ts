@@ -55,11 +55,13 @@ import {
   SPECIAL_PITCHES,
   flyToPlate,
   isSpecialPitch,
+  pitchDef,
   releaseAtSpot,
   releaseFrom,
   type PitchKind,
 } from './pitch';
 import { MOUND_DIST } from './field';
+import { effectivePitching } from './stamina';
 import { resolveSwing } from './contact';
 import type { LaunchSpec } from './launch';
 import type { Rng } from './rng';
@@ -170,12 +172,16 @@ export interface PitchSpec {
  * because something decided in advance that it would be.
  */
 export function isStrike(c: Crossing, batterHeightFt?: number, scale = 1): boolean {
+  return zoneMiss(c, batterHeightFt, scale) === null;
+}
+
+/** The same crossing tells the umpire and the feedback which edge was missed. */
+export function zoneMiss(c: Crossing, batterHeightFt?: number, scale = 1): 'high' | 'low' | 'wide' | null {
   const [lo, hi] = zoneBandFt(batterHeightFt);
-  // The standard zone is compared as it always was; a scaled one (`quirks.ts`
-  // `zoneScale`) shrinks about the zone's own centre, both ways.
-  if (scale === 1) return Math.abs(c.x) <= zoneHalfWidthFt() && c.y >= lo && c.y <= hi;
   const mid = (lo + hi) / 2;
-  return Math.abs(c.x) <= zoneHalfWidthFt() * scale && Math.abs(c.y - mid) <= ((hi - lo) / 2) * scale;
+  const verticalMiss = scale === 1 ? c.y < lo || c.y > hi : Math.abs(c.y - mid) > ((hi - lo) / 2) * scale;
+  if (verticalMiss) return c.y > mid ? 'high' : 'low';
+  return Math.abs(c.x) > zoneHalfWidthFt() * scale ? 'wide' : null;
 }
 
 /** How far outside the zone this crossing sits, ft. Zero for a strike. */
@@ -374,9 +380,7 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
   // A wobbler that worked has the crazy ball's FLIGHT and Musa's own aim: the
   // wildness is what a spent crazy ball buys, and his was free. Kwame's and
   // Dev's releases miss by more, on the same two draws.
-  const kindMult = isSpecialPitch(plan.kind) && !wobbler ? SPECIAL_PITCHES[plan.kind].scatterMult : 1;
-  const scatterMult = spec.story ? kindMult * storyScatterMult(spec.pitcher) : kindMult;
-  const scatterRad = (pitchScatterFt(spec.pitcher.stats.pitching) * scatterMult) / MOUND_DIST;
+  const scatterRad = releaseScatterFt(spec.pitcher, plan.kind, !!spec.story, wobbler) / MOUND_DIST;
   const released = releaseFrom(plan2, miss.bell() * scatterRad, miss.bell() * scatterRad);
 
   const flown = flyToPlate(released);
@@ -392,14 +396,14 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
 /**
  * Judge it, and swing or don't.
  *
- * With no `human` this is the CPU batter exactly as before. With one, the two
- * error terms it would have rolled are supplied by a person instead.
+ * Undefined delegates to the CPU. Null is a deliberate human take. A swing
+ * supplies both errors the CPU would otherwise roll.
  */
 export function resolvePitch(
   inFlight: PitchInFlight,
   spec: PitchSpec,
   rng: Rng,
-  human?: HumanSwing,
+  human?: HumanSwing | null,
   boost?: SwingBoost
 ): PitchResult {
   const { kind: pitchKind, release: released, crossing, travelSec, plateSpeedFts } = inFlight;
@@ -415,7 +419,7 @@ export function resolvePitch(
     return { kind, crossing, pitch: pitchKind, travelSec: travelSec, release: released };
   };
   // Winnie does not swing, whoever is holding the controller.
-  if (story && neverSwings(spec.batter)) return taken();
+  if (human === null || (story && neverSwings(spec.batter))) return taken();
 
   // ★ ONE OFFER, TWO WAYS OF ARRIVING AT IT. The CPU rolls its two error terms
   // and a person supplies them; from there the swing is resolved by exactly the
@@ -547,4 +551,39 @@ export function cpuSwingAtSec(inFlight: PitchInFlight, spec: PitchSpec, rng: Rng
  */
 export function pitchAndSwing(spec: PitchSpec, rng: Rng): PitchResult {
   return resolvePitch(throwPitch(spec, rng), spec, rng);
+}
+
+/** Sideways break relative to the tap, separate from the arm's scatter.
+ * Fly one clean centre pitch per release plan. The aim solve accounts for
+ * height. Lateral break changes little across the box (mound.test.ts), so
+ * sliding that offset with the pointer avoids a fresh solve on every move.
+ * No RNG or upcoming pitch is available here. Arms that compensate already
+ * aim through the break, including both outcomes of Musa's wobbler. */
+const breakByRelease = new WeakMap<ReturnType<typeof releaseAtSpot>, number>();
+export function pitchPreview(pitcher: Character, kind: PitchKind, stories: boolean, stamina: number | null) {
+  const stat = pitcher.stats.pitching;
+  const pitching = stamina === null ? stat : effectivePitching(stat, { stamina });
+  const arm = pitching === stat ? pitcher : { ...pitcher, stats: { ...pitcher.stats, pitching } };
+  if (stories) kind = pitchOnMenu(arm, kind);
+  const spread = releaseScatterFt(arm, kind, stories);
+  const delivery = stories ? deliveryFor(arm, kind) : undefined;
+  if (!(delivery?.def ?? pitchDef(kind)).axis.y || (stories && aimsThroughBreak(arm, kind, false))) {
+    return { dx: 0, spread };
+  }
+  const [low, high] = zoneBandFt();
+  const plan = releaseAtSpot({ kind, pitchingStat: pitching, delivery,
+    aimLateralFt: 0, aimHeightFt: (low + high) / 2 });
+  let dx = breakByRelease.get(plan);
+  if (dx === undefined) {
+    dx = flyToPlate(releaseFrom(plan)).state.p.x;
+    breakByRelease.set(plan, dx);
+  }
+  return { dx, spread };
+}
+
+/** A one-sigma release error at plate distance. The aim preview never
+ * samples the throw. Movement in flight can still carry it past the ring. */
+export function releaseScatterFt(pitcher: Character, kind: PitchKind, stories: boolean, wobbler = false): number {
+  const kindMult = isSpecialPitch(kind) && !wobbler ? SPECIAL_PITCHES[kind].scatterMult : 1;
+  return pitchScatterFt(pitcher.stats.pitching) * (stories ? kindMult * storyScatterMult(pitcher) : kindMult);
 }

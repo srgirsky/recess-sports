@@ -15,13 +15,13 @@ import {
   draftValue,
   isDraftComplete,
 } from './draft';
-import { bandFromError, resolveContact, resolveContactAimed, timingForSwing, type SwingBand } from './atbat';
+import { bandFromError, resolveContact, resolveContactAimed, swingInput, timingForSwing, type SwingBand } from './atbat';
 import { SWING_TYPES } from '../config';
 import type { PitchPlan } from './pitchkind';
 import { CURSOR } from '../config';
 import { HOME } from './geometry';
 import { newHalfInning, applyAtBat, applyLivePlay, applySteal } from './inning';
-import { rollSteal, stealReactBonus, canStealFrom } from './steal';
+import { rollSteal, stealReactBonus, stealReactionMs, canStealFrom } from './steal';
 import {
   newJuice,
   addJuice,
@@ -50,10 +50,12 @@ import {
   PITCH_METER_MS,
   PITCH_AUTO_THROW_MS,
   NET,
+  STEAL_REACT,
 } from '../config';
 import type { PositionId } from './geometry';
 import {
   pitchBandFromError,
+  pitchRelease,
   resolveCpuPitch,
   rollAiWildPitch,
   wildSwingBand,
@@ -444,6 +446,25 @@ describe('steals (main mode)', () => {
     expect(applySteal(st, 2, true).state.bases).toEqual([false, false, true]); // nobody on 2nd
   });
 
+  it('credits taps from the pitch through reading time, then scores the original window', () => {
+    const { READ_MS, WINDOW_MS, MAX_BONUS } = STEAL_REACT;
+    for (const ms of [-500, 0, READ_MS]) {
+      expect(stealReactBonus(stealReactionMs(ms))).toBe(MAX_BONUS);
+    }
+    expect(stealReactBonus(stealReactionMs(READ_MS + WINDOW_MS / 2))).toBeCloseTo(MAX_BONUS / 2);
+    for (const ms of [READ_MS + WINDOW_MS, 3000, NaN]) {
+      expect(stealReactBonus(stealReactionMs(ms))).toBe(0);
+    }
+  });
+
+  it('budgets a full remote prompt and lets both throw outcomes finish before play resumes', () => {
+    const { READ_MS, WINDOW_MS, THROW_MS, DASH_MS, TAG_MARGIN_MS } = STEAL_REACT;
+    expect(NET.STEAL_TAP_WAIT_MS).toBeGreaterThan(READ_MS + WINDOW_MS);
+    expect(DASH_MS - TAG_MARGIN_MS).toBeGreaterThan(THROW_MS);
+    expect(TAG_MARGIN_MS).toBeLessThan(FLOW.RUN_SETTLE_PAD_MS);
+    expect(DASH_MS + FLOW.RUN_SETTLE_PAD_MS).toBeLessThan(FLOW.BETWEEN_PITCH_MS);
+  });
+
   it('stealReactBonus: instant is the full bonus, the window end is none, junk is none', () => {
     expect(stealReactBonus(0)).toBe(3);
     expect(stealReactBonus(450)).toBeCloseTo(1.5);
@@ -582,6 +603,26 @@ describe('draft', () => {
 });
 
 describe('at-bat timing bands', () => {
+  it('accepts taps through both sides of the window, then takes untouched pitches', () => {
+    const main = MODES.main.swingTiming!;
+    const windows = [TIMING, ...(['normal', 'safe', 'big', 'bunt', 'grounder', 'crazyBunt'] as const)
+      .flatMap(type => [timingForSwing(main, type), timingForSwing(main, type, true)])];
+    for (const timing of windows) {
+      expect(swingInput(18, timing, false)).toBe('wait');
+      expect(swingInput(timing.CONTACT, timing, false)).toBe('wait');
+      expect(swingInput(timing.CONTACT + 1, timing, false)).toBe('take');
+      expect(swingInput(18, timing, true)).toBe('perfect');
+      for (const sign of [-1, 1]) {
+        expect(swingInput(sign * timing.PERFECT, timing, true)).toBe('perfect');
+        expect(swingInput(sign * timing.GOOD, timing, true)).toBe('good');
+        expect(swingInput(sign * timing.CONTACT, timing, true)).toBe('weak');
+      }
+      expect(swingInput(-timing.CONTACT - 1, timing, true)).toBe('miss');
+      expect(swingInput(timing.CONTACT + 1, timing, true)).toBe('take');
+    }
+    expect(timingForSwing(main, 'safe', true).CONTACT).toBe(main.CONTACT + SWING_TYPES.SAFE.FORGIVE_MS + JUICE.RALLY_FORGIVE_MS);
+  });
+
   it('maps swing error to the right band', () => {
     // DERIVED from TIMING, not restated. These are absolute-ms windows and they
     // move with the pitch corridor -- they were scaled 0.371 when the flight was
@@ -671,6 +712,16 @@ describe('inning: auto-baserunning', () => {
 });
 
 describe('pitch timing bands', () => {
+  it('auto-pitches with ordinary timing while real taps keep their signed error', () => {
+    const idle = pitchRelease();
+    expect(idle.automatic).toBe(true);
+    expect(idle.band).toBe('good');
+    expect(pitchBandFromError(idle.error)).toBe('good');
+    expect(pitchRelease(PITCH_METER_MS)).toEqual({ band: 'perfect', automatic: false, error: 0 });
+    expect(pitchRelease(PITCH_METER_MS - 120).error).toBe(-120);
+    expect(pitchRelease(PITCH_METER_MS + PITCH_AUTO_THROW_MS)).toMatchObject({ band: 'wild', automatic: false });
+  });
+
   it('maps throw error to the right band', () => {
     expect(pitchBandFromError(0)).toBe('perfect');
     expect(pitchBandFromError(-60)).toBe('perfect'); // early but dead-on

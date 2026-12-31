@@ -105,6 +105,9 @@ export const PITCH_TIMING = {
   WEAK: 300,
 };
 
+/** Representative timing for a band-only caller. Idle throws use an ordinary good pitch. */
+export const PITCH_NOMINAL_ERROR_MS = { perfect: 0, good: 110, weak: 205, wild: 320 };
+
 /** How long the mound ring shrinks before the sweet-spot moment (ms). */
 export const PITCH_METER_MS = 1200;
 
@@ -184,6 +187,8 @@ export const FLOW = {
   RUN_SETTLE_PAD_MS: 994,
   /** Live play resolved -> next batter steps in. */
   AFTER_LIVE_PLAY_MS: 3179,
+  /** Plain fly outs have only the floating catch call (940ms), no result banner. */
+  AFTER_CATCH_MS: 1000,
   /** New batter announced -> the first pitch (player half). */
   NEW_BATTER_MS: 1490,
   /** CPU batter jogs in -> your pitch turn begins. */
@@ -202,7 +207,7 @@ export const FLOW = {
   BIG_BANNER_HOLD_MS: 3179,
   /**
    * THE MOUND IDLE CLOCK. You are pitching and dithering over the card menu;
-   * this is how long before the game picks for you (fastball, down the middle)
+   * this is how long before the game aims the selected pitch down the middle
    * so play cannot stall. BB's clock is on this side too -- long enough that
    * normal play never reaches it (pace.pitchCadence).
    *
@@ -303,7 +308,8 @@ export const PITCH_SCATTER = {
   BASE: 6,
   /** Extra scatter per ms of meter error. */
   PER_ERROR_MS: 0.16,
-  /** Extra scatter per pitching-stat point below 5. */
+  /** Extra scatter per pitching-stat point below this threshold. */
+  CONTROL_STAT: 5,
   PER_STAT_BELOW: 4.5,
   MAX: 72,
 };
@@ -415,6 +421,8 @@ export const PLATE_VIEW = {
   BALL: { SCALE_FROM: 0.5, SCALE_TO: 2.2 },
   /** Kid-mode timing-ring radius on the frontal zone. */
   RING_R: 40,
+  /** Radius and opening scale of the mound-side release ring. */
+  METER_RING: { R: 26, START_SCALE: 3.2 },
 };
 
 /**
@@ -439,7 +447,7 @@ export const HUD = {
   /** Announcer banner band, top-center. */
   ANNOUNCER: { CY: 72, W: 640, H: 62 },
   /** Corner buttons (top-right, clear of the card stacks below them). */
-  CORNER: { MUTE_X: 930, PAUSE_X: 882, Y: 34 },
+  CORNER: { MUTE_X: 930, PAUSE_X: 882, HELP_X: 831, Y: 34 },
   /**
    * ✅ DONE / 👀 STOP — the way out of PRACTICE and WATCH.
    *
@@ -476,6 +484,8 @@ export const FX = {
   /** 📼 instant replay (great live plays re-run in slow motion). */
   REPLAY: {
     SPEED: 0.55, // playback rate vs real time
+    MAX_WATCH_MS: 2500, // show just the highlight, not the entire play
+    FOLLOW_MS: 350, // recorded action to keep after the highlight
     MAX_FRAMES: 1320, // snapshot cap (~22s at 60fps — covers MAX_PLAY_MS's 21862)
   },
   /** The home-run show (scenes/ui/Spectacle.ts). */
@@ -530,6 +540,7 @@ export const KID_SIZE = {
  * ui/PlayerCard.ts + ui/statbars.ts.
  */
 export const DRAFT = {
+  WAIT_TAG_MS: 850, // CPU-turn tap acknowledgment, independent of the scan hops
   HOVER_HIDE_MS: 90, // grace before the hover tag hides — kills slide-across strobe
   TAG_W: 176, // hover-tag size
   TAG_H: 78,
@@ -538,8 +549,8 @@ export const DRAFT = {
   CARD_H: 250,
   CARD_Y: 502, // card center y
   DOT_R: 6, // skill-rating dot radius
-  DOT_PITCH: 22, // spacing between dots in a row
-  DOT_ROW: 26, // vertical pitch between rating rows
+  DOT_PITCH: 20, // spacing between dots in a row
+  DOT_ROW: 23, // vertical pitch between rating rows
 };
 
 /** How long a runner takes to jog ONE base (ms). Post-hit pacing derives from this. */
@@ -562,8 +573,8 @@ export const VOICE = {
   /** The two kid commentators (a milk crate behind the backstop). Pip stays
    *  un-gendered (voiceIdx 0 on the mixed list = the best child voice). */
   COMMENTATORS: {
-    A: { pitch: 1.35, rate: 1.08, voiceIdx: 0 }, // Pip — hyped little kid
-    B: { pitch: 1.05, rate: 0.92, voiceIdx: 1, voiceGender: 'boy' as const }, // Rocco — deadpan older kid
+    A: { pitch: 1.1, rate: 1.04, voiceIdx: 0 }, // Pip — hyped little kid
+    B: { pitch: 0.98, rate: 0.97, voiceIdx: 1, voiceGender: 'boy' as const }, // Rocco — deadpan older kid
   },
   /** Chance a big call (priority 2) becomes a two-line A/B exchange. */
   EXCHANGE_CHANCE: 0.45,
@@ -597,20 +608,20 @@ export const VOICE = {
     },
   },
   /** Per-utterance humanizing jitter (±), applied in audio.ts speakNow. */
-  JITTER: { PITCH: 0.05, RATE: 0.04 },
+  JITTER: { PITCH: 0.015, RATE: 0.02 },
   /** Derived per-character voices: hash(id) picks within these ranges. */
   KID: {
-    PITCH_MIN: 1.05,
-    PITCH_MAX: 1.45,
-    RATE_MIN: 0.9,
-    RATE_MAX: 1.12,
+    PITCH_MIN: 0.98,
+    PITCH_MAX: 1.18,
+    RATE_MIN: 0.95,
+    RATE_MAX: 1.08,
     /** Gender pitch bands (inside PITCH_MIN..MAX): the hash roll lands in the
      *  kid's band and the expression nudge clamps to it. Bands overlap so it
      *  never sounds cartoonishly binary — and they carry the differentiation
      *  when a browser has no gender-marked voices (empty gendered sublist). */
     GENDER_PITCH: {
-      boy: { MIN: 1.05, MAX: 1.28 },
-      girl: { MIN: 1.2, MAX: 1.45 },
+      boy: { MIN: 0.98, MAX: 1.1 },
+      girl: { MIN: 1.05, MAX: 1.18 },
     },
     /** Expression nudges (added after the hash roll, then clamped to the ranges). */
     NUDGE: {
@@ -630,7 +641,7 @@ export const VOICE = {
   /** Speech queue: pending cap + watchdog duration estimate (onend is flaky). */
   QUEUE: { MAX_PENDING: 2, EST_BASE_MS: 450, EST_MS_PER_CHAR: 65 },
   /** Field chatter cadence (systems/chatter.ts). */
-  CHATTER: { COOLDOWN_MS: 8000, CHANCE: 0.55 },
+  CHATTER: { COOLDOWN_MS: 8000, CHANCE: 0.55, MEMORY: 5 },
   /** Utterance volume (0-1). */
   VOLUME: 1,
 };
@@ -648,6 +659,15 @@ export const LIVE = {
     HR_Q: 1.18,
     /** Keep landings this fraction inside the foul lines (0 = on the line). */
     SPRAY_MARGIN: 0.1,
+    /** A level, aimed swing can drive either alley. These are tuning choices,
+     *  in fractions of the fence, not changes to fielder speed or fly time. */
+    DRIVE: {
+      GAP: 0.18,
+      AIM: 0.12,
+      /** Cumulative cutoffs for a grounder, liner, then fly on a level swing. */
+      perfect: { grounder: 0.08, liner: 0.72 },
+      good: { grounder: 0.29, liner: 0.8 },
+    },
     /** Grounder settle distance from home (px): BASE + q * SCALE. */
     GROUNDER_DIST: { BASE: 120, SCALE: 240 },
     /** Liner / fly landing distance from home (px): BASE + q * SCALE. */
@@ -724,8 +744,10 @@ export const LIVE = {
   ASSIST: {
     /** Magnet: how much steering is bent toward the ball (0 = pure manual). */
     MAGNET_BLEND: 0.5,
-    /** A pointer that hasn't moved (and isn't down) this long stops steering. */
+    /** A pointer still this long yields to the chase unless held on target. */
     POINTER_STALE_MS: 300,
+    /** Screen pixels from the last accepted field gesture, ignoring finger jitter. */
+    POINTER_MOVE_PX: 3,
     /** CLASSIC magnet: with the ball loose and nobody steering for this long,
      *  the chaser ambles after it by themselves. Kid mode's 'auto' assist has
      *  always done this; without it, lifting the pointer in CLASSIC froze the
@@ -749,6 +771,8 @@ export const LIVE = {
    * into right field.
    */
   CHASE: {
+    /** A direct comebacker passes through the pitcher's body, even if headed for CF. */
+    COMEBACKER_PX: 14,
     /** Path samples used to find the cut-off point. */
     SAMPLES: 24,
     /** Never predict further ahead than this (sanity cap, ms). */
@@ -794,6 +818,10 @@ export const LIVE = {
   /** Hold-to-charge time (ms) for a full-power throw. Short, Backyard-style:
    *  once you've fielded it, the out is about picking the base, not the charge. */
   THROW_METER_MS: 450,
+  QUICK_THROW_POWER: 0.8, // keyboard throw and the matching suggested base
+  /** Show the release cue before the overcharge penalty begins. */
+  THROW_WARNING: 0.8,
+  THROW_GREEN: 0.45,
   /** Throw flight speed (px/s) at zero / full charge.
    *  NOT MEASURED — scaled 1/1.987 with RUNNER_SPEED. defense.throwSpeed is
    *  still awaiting-measurement: the clean target (catcher→2B on a steal) turned
@@ -874,6 +902,7 @@ export const LIVE = {
     WINDOW_MS: 340, // how long the lunge lasts
     WHIFF_MS: 800, // face-down-in-the-grass freeze after an empty dive
     TAP_MAX_MS: 180, // press shorter than this = dive tap; longer = steering hold
+    TAP_SLOP_PX: 12, // allow a finger to wobble, but a quick swipe is a drag
   },
 };
 
@@ -883,6 +912,7 @@ export const LIVE = {
  * by the mode's error multiplier — kid mode runs at 0.
  */
 export const ERRORS = {
+  OVERCHARGE_START: 0.98,
   /** Drop chance on a fly catch at glove 5. Each glove point is ±PER_GLOVE. */
   DROP_BASE: 0.14,
   PER_GLOVE: 0.02,
@@ -945,10 +975,21 @@ export const PASSPLAY = {
   SPLASH_GUARD_MS: 600,
 };
 
+/** Throw-down timing. Give the defender time to read before scoring the tap.
+ * The dash and ball only replay the resolved race, never decide the outcome. */
+export const STEAL_REACT = {
+  READ_MS: 1000,
+  WINDOW_MS: 900,
+  MAX_BONUS: 3,
+  DASH_MS: 1050,
+  THROW_MS: 700,
+  TAG_MARGIN_MS: 120,
+};
+
 /** Two-device play over WebRTC (src/net/*; PeerJS free cloud broker). */
 export const NET = {
   /** Bumped on any wire-format change; hello handshake rejects mismatches. */
-  PROTOCOL_VERSION: 10, // v10: hello.game/night, the opaque 'v2' kind. v9: steal/relief/rematch/resync msgs, swing.steal, HudSnap.stamina. v8: venueId 'sandbox' | 'orchard'. v7: SwingType 'grounder'
+  PROTOCOL_VERSION: 11, // v11: next-base orders and queued runner snapshots. v10: hello.game/night, the opaque 'v2' kind. v9: steal/relief/rematch/resync msgs, swing.steal, HudSnap.stamina. v8: venueId 'sandbox' | 'orchard'. v7: SwingType 'grounder'
   /** liveFrame + liveInput pointer stream rate (full ReplayFrames, no deltas). */
   FRAME_HZ: 20,
   /** "Looking for your friend… 🔍" window before the no-blame GOOD GAME. */
@@ -961,10 +1002,10 @@ export const NET = {
   ACTION_TIMEOUT_MS: 15000,
   /**
    * How long the host parks a steal race for the REMOTE defender's reaction
-   * tap: the prompt window (STEAL_REACT.WINDOW_MS) plus a round trip of slack. A tap
+   * tap: reading time, scoring window and a round trip of slack. A tap
    * that misses it counts as no reaction — the race never stalls.
    */
-  STEAL_TAP_WAIT_MS: 1500,
+  STEAL_TAP_WAIT_MS: STEAL_REACT.READ_MS + STEAL_REACT.WINDOW_MS + 600,
   /** Unacked draftPick retransmit cadence — Phaser clock, pumpable. */
   DRAFT_RESEND_MS: 1500,
   /** Room-code alphabet: 16 emoji = one hex digit each (PeerJS ids must be
@@ -1122,17 +1163,13 @@ export const PICKOFF = {
   MAX_PER_BATTER: 2,
 };
 
-/**
- * The defender's throw-down reaction on a steal: tap inside the window and the
- * catcher's arm sharpens, linearly from MAX_BONUS (instant) to 0 (window end).
- */
-export const STEAL_REACT = {
-  WINDOW_MS: 900,
-  MAX_BONUS: 3,
-};
-
 /** Full-baserunning rules (main mode). */
 export const RUN2 = {
+  PATH_TAP_PX: 36,
+  // Keep a batter short of a teammate waiting to see a fly come down.
+  OCCUPIED_FIRST_LIMIT: 0.82,
+  OUTFIELD_DECISION_MS: 1800,
+  SHALLOW_DECISION_MS: 900,
   /** Ball-carrier within this of an off-bag runner = tag, you're out. */
   TAG_RADIUS: 26,
   /** A runner within this of a bag counts as standing ON it (untaggable). */

@@ -17,6 +17,7 @@
 import type { Character } from '../../data/types';
 import type { LiveFrame } from '../sim/game';
 import { lineScoreHTML } from './lineScoreTable';
+import { finalHalf, inningBreakCaption } from './playGuidance';
 import { portrait } from './portrait';
 
 /** BB2026's board names the next three hitters, faces first. */
@@ -72,8 +73,10 @@ export class InningBreak {
   }
 
   /** Feed every painted frame; the board decides when it is a break. */
-  update(frame: LiveFrame): void {
-    const breaking = frame.phase === 'between' && (frame.outs >= 3 || this.forceEvery);
+  update(frame: LiveFrame, verdictVisible = false): void {
+    // Let the third-out call finish before opening the lineup over the field.
+    const breaking = frame.phase === 'between' && (this.forceEvery || (frame.outs >= 3 && !verdictVisible))
+      && !finalHalf(frame, this.regulation);
     if (!breaking) {
       this.root.classList.remove('is-open');
       document.body.classList.remove('inning-break');
@@ -92,7 +95,7 @@ export class InningBreak {
   }
 
   private paint(frame: LiveFrame): void {
-    this.caption.textContent = `END OF ${frame.half === 'top' ? 'TOP' : 'BOTTOM'} ${frame.inning}`;
+    this.caption.textContent = inningBreakCaption(frame, this.regulation);
     // ★ The sim pushes a half onto `lineScore` AFTER the yield this board
     // rides, so the half that JUST finished is not in the array yet — its
     // runs are the total minus everything already recorded.

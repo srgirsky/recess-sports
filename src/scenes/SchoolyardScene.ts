@@ -29,6 +29,7 @@ import {
 } from '../config';
 import { createCrowd, stepCrowd, type CrowdKidInit, type CrowdState } from '../systems/crowd';
 import { getMode } from '../systems/mode';
+import { neverSwings } from '../systems/quirks';
 import { ROSTER, getCharacter } from '../data/characters';
 import type { Character } from '../data/types';
 import {
@@ -98,8 +99,11 @@ const DOOR = { x: 480, y: 208 };
 const STAIRS = { topY: 212, stepH: 12, count: 4 }; // concrete steps below the doors
 const WALL_GAP = { left: 428, right: 532 }; // opening in the wall under the doors
 const CURB_Y = 308; // back-row feet (on the concrete curb)
-const FRONT_Y = 356; // front-row feet (on the blacktop)
-const TEAM_Y = [438, 482]; // cluster rows (back, front)
+// Leave the back row's shirts clear of the front row's hair, both on
+// screen and in Phaser's depth-first hit test.
+const FRONT_Y = 380;
+const WALL_SPACING = (GAME_WIDTH - 150) / 14;
+const TEAM_Y = [454, 526, 598]; // three rows beside the scouting card
 
 // Title-row centres, top→bottom, inside the blacktop band (314 → 633).
 // Both rows are laid out horizontally by row(), so only the y's live here.
@@ -241,8 +245,15 @@ export class SchoolyardScene extends Phaser.Scene {
     this.state = createDraft(ROSTER.map((c) => c.id));
 
     this.drawSchoolyard();
-    this.turnPill = pill(this, GAME_WIDTH - 160, 34, '', { fill: COLORS.gold, minW: 250 });
+    this.turnPill = pill(this, GAME_WIDTH - 160, 34, '', { fill: COLORS.gold, minW: 250, maxW: 270 });
     this.turnPill.container.setVisible(false).setDepth(80);
+    // Pre-register NEXT so even the first visible frame accepts a tap.
+    // Online drafts must wait for both devices to confirm the final pick.
+    if (!this.netDraft && getMode() === 'main' && !this.registry.get('seasonDraft')) {
+      hitFromBox(this.turnPill.container);
+      this.turnPill.container.disableInteractive();
+      this.turnPill.container.once('pointerdown', () => this.openDraftedTeams());
+    }
     makeMuteButton(this, 34, 34);
 
     // A tap anywhere fast-forwards the cutscene.
@@ -661,7 +672,7 @@ export class SchoolyardScene extends Phaser.Scene {
 
     // 🏆 RECESS WEEK: the 5-game season (resumes mid-week automatically) and
     // 📔 the sticker album.
-    const week = pill(this, GAME_WIDTH / 2, TITLE.ENTRY_Y, '🏆 WEEK', { fill: COLORS.gold, fontSize: 20, minW: 130 });
+    const week = pill(this, GAME_WIDTH / 2, TITLE.ENTRY_Y, '🏆 SEASON', { fill: COLORS.gold, fontSize: 17, minW: 130, maxW: 130 });
     week.container.setDepth(5);
     hitFromBox(week.container);
     week.container.on('pointerdown', () => {
@@ -943,8 +954,7 @@ export class SchoolyardScene extends Phaser.Scene {
     ROSTER.forEach((char, i) => {
       const row: 0 | 1 = i < 15 ? 0 : 1;
       const col = i % 15;
-      const spacing = (GAME_WIDTH - 150) / 14;
-      const x = 75 + col * spacing + (row === 1 ? spacing / 2 : 0);
+      const x = 75 + (col + row / 2) * WALL_SPACING;
       const home = {
         x: Math.min(GAME_WIDTH - 40, x),
         y: row === 0 ? CURB_Y : FRONT_Y,
@@ -1071,9 +1081,11 @@ export class SchoolyardScene extends Phaser.Scene {
   // --- Tapping & inspecting ---------------------------------------------------
 
   private makeTappable(kid: YardKid): void {
-    const w = Math.max(50, kid.img.displayWidth + 8);
-    // Back row: head + torso only, so the front row can't shadow them.
-    const height = kid.home.row === 0 ? kid.home.h * 0.62 : kid.home.h;
+    // The textures include transparent side margins. Split at the midpoint
+    // between neighbours and give every visible back-row shirt its own lane.
+    const w = WALL_SPACING;
+    const top = kid.home.y - kid.home.h;
+    const height = kid.home.row === 0 ? FRONT_Y - KID_SIZE.WALL_FRONT_H - top : kid.home.h;
     // settleKid can run twice (arrival + skip); clear every handler first.
     kid.root.off('pointerdown').off('pointerover').off('pointerout');
     kid.root.setInteractive({
@@ -1082,6 +1094,27 @@ export class SchoolyardScene extends Phaser.Scene {
       useHandCursor: true,
     });
     kid.root.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+      if (!this.passplay && !this.netDraft &&
+          (this.phase === 'cpuScan' || this.phase === 'cpuRun' || this.phase === 'playerRun')) {
+        event.stopPropagation();
+        // Point at the actual tap even with audio muted. Keep the front
+        // row's tag below the feet, clear of the kids standing behind.
+        this.clearHover();
+        const { x, y, h, row } = kid.home;
+        this.hoverTag?.wait(x, row === 0 ? y - h : y, row === 1);
+        this.hoverHideTimer = this.time.delayedCall(DRAFT.WAIT_TAG_MS, () => this.clearHover());
+        this.tweens.add({
+          targets: kid.img, x: { from: -5, to: 5 }, duration: 65, yoyo: true, repeat: 1,
+          onComplete: () => kid.img.setX(0),
+        });
+        audio.waitTurn();
+        this.pillPulse?.stop();
+        this.turnPill.container.setScale(1);
+        this.turnPill.setText(this.state.playerTeam.length < TEAM_SIZE
+          ? 'WAIT · YOUR PICK NEXT' : 'WAIT · LAST CPU PICK', COLORS.cream);
+        this.pillPulse = pulse(this, this.turnPill.container, { scale: 1.06, dur: 250 });
+        return;
+      }
       // Pass-and-play: BOTH turns are human taps (the 'ai' turn is Player 2).
       // Net: only MY side's turns are tappable — the friend's arrive by wire.
       if (this.phase !== 'idle' || !this.myDraftTurn()) return;
@@ -1108,6 +1141,7 @@ export class SchoolyardScene extends Phaser.Scene {
 
   /** Grace period so sliding from one kid to the next doesn't strobe the tag. */
   private scheduleHoverHide(): void {
+    if (!this.hoveredId) return; // a touch release must not dismiss the wait tag
     this.hoverHideTimer?.remove(false);
     this.hoverHideTimer = this.time.delayedCall(DRAFT.HOVER_HIDE_MS, () => this.clearHover());
   }
@@ -1363,7 +1397,7 @@ export class SchoolyardScene extends Phaser.Scene {
   }
 
   private commitCpuPick(id: string): void {
-    this.clearHover();
+    // Keep a recent wait tap visible across the scan-to-walk boundary.
     const kid = this.kids.get(id);
     this.state = applyPick(this.state, id);
     audio.pop();
@@ -1407,7 +1441,7 @@ export class SchoolyardScene extends Phaser.Scene {
   private autoStep(): void {
     if (this.phase !== 'auto' || isDraftComplete(this.state)) return;
     const forPlayer = this.state.turn === 'player';
-    const id = chooseBestPick(this.state, () => Math.random());
+    const id = chooseBestPick(this.state, () => Math.random(), forPlayer || this.passplay ? neverSwings : undefined);
     this.state = applyPick(this.state, id);
     // NO recordPick — auto picks aren't human preference (see picklog.ts).
     this.refreshStatus();
@@ -1443,16 +1477,16 @@ export class SchoolyardScene extends Phaser.Scene {
 
   /** Where the n-th drafted kid stands in a team cluster. */
   private teamSpot(team: 'player' | 'cpu', idx: number): { x: number; y: number; h: number } {
-    const backRow = idx >= 5;
-    const i = backRow ? idx - 5 : idx;
-    const y = backRow ? TEAM_Y[0] : TEAM_Y[1];
-    const h = backRow ? 56 : 64;
-    const step = 42;
-    const x =
-      team === 'player'
-        ? 58 + i * step + (backRow ? step / 2 : 0)
-        : GAME_WIDTH - 58 - i * step - (backRow ? step / 2 : 0);
-    return { x, y, h };
+    // Keep all nine in view when comparing a candidate with earlier picks.
+    // Each side gets the space between the card edge and the canvas edge.
+    const sideWidth = (GAME_WIDTH - DRAFT.CARD_W) / 2;
+    const col = idx % 3;
+    const offset = Math.round((col + 0.5) * sideWidth / 3);
+    return {
+      x: team === 'player' ? offset : GAME_WIDTH - offset,
+      y: TEAM_Y[Math.floor(idx / 3)],
+      h: 58,
+    };
   }
 
   private walkToTeam(
@@ -1481,9 +1515,11 @@ export class SchoolyardScene extends Phaser.Scene {
         kid.cycle?.stop(true);
         kid.cycle = undefined;
         kid.img.setFlipX(false);
-        this.tweens.add({ targets: kid.img, scale: slot.h / kid.img.height, duration: 160 });
-        kid.root.setDepth(slot.y === TEAM_Y[0] ? 40 : 50);
-        squashHop(this, kid.img, { height: 10 });
+        // The hop owns both scale axes. Its landing must use bench size,
+        // not the enlarged inspection pose that walked over from the wall.
+        const scale = slot.h / kid.img.height;
+        kid.root.setDepth(40 + 5 * TEAM_Y.indexOf(slot.y));
+        squashHop(this, kid.img, { height: 10, baseScaleX: scale, baseScaleY: scale });
         done();
       },
     });
@@ -1522,22 +1558,37 @@ export class SchoolyardScene extends Phaser.Scene {
       return;
     }
     if (this.phase === 'idle' && this.state.turn === 'player') {
+      this.clearHover();
       this.turnPill.setText(`YOUR PICK!  ${mine}/${TEAM_SIZE}`, COLORS.gold);
       this.pillPulse = pulse(this, this.turnPill.container, { scale: 1.06, dur: 420 });
-    } else if (this.phase === 'playerRun' || this.phase === 'inspect') {
+    } else if (this.phase === 'inspect') {
       this.turnPill.setText(`YOUR PICK!  ${mine}/${TEAM_SIZE}`, COLORS.gold);
     } else if (this.phase === 'auto') {
       this.turnPill.setText('AUTO DRAFT!', COLORS.gold);
     } else {
-      this.turnPill.setText('CPU picking…', 0xe8a0a0);
+      this.turnPill.setText('WAIT · CPU PICKING…', 0xe8a0a0);
     }
   }
 
   private finishDraft(): void {
     this.phase = 'done';
+    this.pillPulse?.stop();
+    this.turnPill.container.setScale(1);
     this.autoBtn?.destroy();
     this.autoBtn = undefined;
-    this.turnPill.setText('PLAY BALL!', COLORS.gold);
+    this.clearHover();
+    // Clear the curb as the two nines celebrate, so a completed draft
+    // cannot be mistaken for another round of picks.
+    for (const id of this.state.pool) {
+      const kid = this.kids.get(id);
+      if (!kid) continue;
+      kid.root.disableInteractive();
+      kid.idle?.stop();
+      this.tweens.add({ targets: kid.root, alpha: 0, duration: 320 });
+    }
+    const next = this.registry.get('seasonDraft') ? 'RECESS WEEK!' : getMode() === 'main' ? 'NEXT · LINEUP' : 'PLAY BALL!';
+    this.turnPill.setText(next, COLORS.gold);
+    if (this.turnPill.container.input) this.turnPill.container.setInteractive();
     audio.cheer();
     confetti(this, 70);
     // Both clusters cheer, in a wave.
@@ -1618,14 +1669,16 @@ export class SchoolyardScene extends Phaser.Scene {
         go();
         return;
       }
-      const teams = {
-        playerTeam: this.state.playerTeam,
-        aiTeam: this.state.aiTeam,
-        matchType: (this.passplay ? 'passplay' : 'solo') as 'solo' | 'passplay',
-      };
-      // CLASSIC gets the lineup screen (order/positions/pitcher); kid mode
-      // goes straight to the game with the automatic defaults.
-      this.scene.start(getMode() === 'main' ? 'Lineup' : 'Game', teams);
+      this.openDraftedTeams();
+    });
+  }
+
+  private openDraftedTeams(): void {
+    // CLASSIC gets the lineup screen. Kid mode uses automatic defaults.
+    this.scene.start(getMode() === 'main' ? 'Lineup' : 'Game', {
+      playerTeam: this.state.playerTeam,
+      aiTeam: this.state.aiTeam,
+      matchType: this.passplay ? 'passplay' : 'solo',
     });
   }
 }

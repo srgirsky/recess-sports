@@ -23,6 +23,7 @@ import {
   choosePitch,
   distOutsideZone,
   isStrike,
+  zoneMiss,
   pitchAndSwing,
   type PitchResult,
   type PitchSpec,
@@ -78,6 +79,17 @@ const swung = (r: PitchResult) => r.kind !== 'ball' && r.kind !== 'calledStrike'
 const SWEEPS_PITCHES = 30_000;
 
 describe('★ the strike zone, which v1 does not have in any units', () => {
+  it('names the missed edge of the actual zone, including a walk specialist’s smaller box', () => {
+    const [lo, hi] = zoneBandFt();
+    const mid = (lo + hi) / 2;
+    const x = zoneHalfWidthFt();
+    expect(zoneMiss({ x, y: hi })).toBeNull();
+    expect(zoneMiss({ x, y: mid }, undefined, 0.6)).toBe('wide');
+    expect(zoneMiss({ x: 0, y: lo }, undefined, 0.6)).toBe('low');
+    expect(zoneMiss({ x: 0, y: hi }, undefined, 0.6)).toBe('high');
+    expect(zoneMiss({ x: 0, y: mid }, undefined, 0.6)).toBeNull();
+  });
+
   it('is the rulebook plate plus a ball on each side', () => {
     // `Official Baseball Rules` 2.02 and Little League 1.05 both specify a
     // 17-inch plate, and a strike is any part of the ball over any part of it —

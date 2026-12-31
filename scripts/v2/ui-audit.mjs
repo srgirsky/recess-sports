@@ -32,7 +32,7 @@
 // ---------------------------------------------------------------------------
 
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
+import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { overlaps, insideFrame } from '../../src/ui/layoutMath.ts';
@@ -213,31 +213,6 @@ const STATES = [
 
 const c = { red: '\x1b[31m', green: '\x1b[32m', dim: '\x1b[2m', off: '\x1b[0m' };
 
-/** The dev server, tracked at module scope so every exit path can kill it. */
-let viteProc = null;
-function stopVite(signal = 'SIGTERM') {
-  viteProc?.kill(signal);
-  viteProc = null;
-}
-
-function startVite() {
-  const p = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], {
-    cwd: join(here, '../..'),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  viteProc = p;
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('vite did not start in 30s')), 30_000);
-    p.stdout.on('data', (d) => {
-      if (String(d).includes('ready in')) {
-        clearTimeout(t);
-        resolve(p);
-      }
-    });
-    p.on('error', reject);
-  });
-}
-
 /**
  * Walk `#hud` and report every LEAF box plus every top-level block.
  *
@@ -318,8 +293,17 @@ const PUMP = (untilSrc, mustSee) => `(async () => {
   const s = window.__spike;
   const until = ${untilSrc};
   for (let i = 0; i < 100 && !s.scoreboard(); i++) await new Promise((r) => setTimeout(r, 50));
+  // An idle human batter takes every pitch. Swing via the ordinary
+  // keyboard path at the six-tick sample nearest the plate, so the away
+  // team earns the juice needed for the tray through actual hits.
+  let swungAt = null;
   for (let i = 0; i < 4000; i++) {
     const f = s.devStepFixedClock(6);
+    if (f?.phase === 'pitch' && f.half === 'top' && f.pitch && f.pitch !== swungAt &&
+        s.pitchElapsed >= f.pitch.travelSec - 0.05) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', cancelable: true }));
+      swungAt = f.pitch;
+    }
     if (f && i > 4 && until(f)) {
       s.devPaint(1);
       const el = document.querySelector(${JSON.stringify(mustSee)});
@@ -516,7 +500,9 @@ const SCREENS = [
     name: 'clubhouse',
     reach: `(async () => {
       document.querySelector('.screen--title .btn--clubhouse')?.click();
-      await new Promise((r) => setTimeout(r, 150));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--clubhouse'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       return document.querySelectorAll('.clubhouse-sticker').length === 30 ? 'ok' : 'no sticker book';
     })()`,
     mustSee: '.screen--clubhouse .clubhouse-back',
@@ -525,7 +511,9 @@ const SCREENS = [
     name: 'custom player',
     reach: `(async () => {
       document.querySelector('.screen--clubhouse .clubhouse-player')?.click();
-      await new Promise((r) => setTimeout(r, 100));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--custom-player'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       return document.querySelectorAll('.custom-choice').length >= 20 ? 'ok' : 'no custom-player choices';
     })()`,
     mustSee: '.screen--custom-player .custom-player-save',
@@ -534,7 +522,9 @@ const SCREENS = [
     name: 'extra modes',
     reach: `(async () => {
       document.querySelector('.screen--custom-player .custom-player-back')?.click();
-      await new Promise((r) => setTimeout(r, 60));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--clubhouse'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       document.querySelector('.screen--clubhouse .clubhouse-back')?.click();
       await new Promise((r) => setTimeout(r, 60));
       document.querySelector('.screen--title .btn--modes')?.click();
@@ -551,7 +541,9 @@ const SCREENS = [
     name: 'online lobby',
     reach: `(async () => {
       document.querySelector('.mode-card[data-mode="online"]')?.click();
-      await new Promise((r) => setTimeout(r, 100));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--lobby'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       return document.querySelectorAll('.screen--lobby .mode-card').length === 2 ? 'ok' : 'no two-door lobby';
     })()`,
     mustSee: '.screen--lobby .mode-card',
@@ -577,8 +569,13 @@ const SCREENS = [
       document.querySelector('.screen--modes .mode-back')?.click();
       await new Promise((r) => setTimeout(r, 100));
       document.querySelector('.screen--title .btn--season')?.click();
-      await new Promise((r) => setTimeout(r, 150));
-      return document.querySelectorAll('.season-day').length === 5 ? 'ok' : 'no five-day schedule';
+      // The league route loads on demand. A fixed delay can leave the
+      // driver on the loading notice and miss BACK for the next three screens.
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--season'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (document.querySelectorAll('.season-day').length !== 5) return 'no five-day schedule';
+      return document.querySelectorAll('.league-table li').length === 6 ? 'ok' : 'no six-team standings';
     })()`,
     mustSee: '.screen--season .season-play',
   },
@@ -590,7 +587,8 @@ const SCREENS = [
       document.querySelector('.screen--modes .mode-back')?.click();
       await new Promise((r) => setTimeout(r, 100));
       document.querySelector('.screen--title .btn')?.click();
-      await new Promise((r) => setTimeout(r, 300));
+      for (let n = 0; n < 120 && !document.querySelector('.screen--draft .kid'); n++)
+        await new Promise((r) => setTimeout(r, 100));
       const cards = document.querySelectorAll('.kid').length;
       const captains = document.querySelectorAll('.draft-slot.is-filled').length;
       return cards === 29 && captains === 1 ? 'ok' : 'no 29-kid board plus custom captain';
@@ -613,7 +611,8 @@ const SCREENS = [
       if (document.querySelector('.screen--team')) return 'ok';
       if (!document.querySelector('.screen--draft')) {
         document.querySelector('.screen--title .btn')?.click();
-        await new Promise((r) => setTimeout(r, 300));
+        for (let n = 0; n < 120 && !document.querySelector('.screen--draft .kid'); n++)
+          await new Promise((r) => setTimeout(r, 100));
       }
       for (let i = 0; i < 10 && document.querySelector('.screen--draft'); i++) {
         if (document.querySelector('.screen--draft .btn--hero:not(.is-hidden)')) break;
@@ -630,17 +629,31 @@ const SCREENS = [
         await new Promise((r) => setTimeout(r, 1780));
       }
       document.querySelector('.screen--draft .btn--hero')?.click();
-      await new Promise((r) => setTimeout(r, 500));
+      // Team and Strategy load on demand. Wait for the controls we exercise
+      // so slow chunk loads cannot turn the next click into a silent no-op.
+      for (let i = 0; i < 100 && !document.querySelector('.screen--team .swatch, .screen--strategy'); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       if (document.querySelector('.screen--strategy')) return 'the draft routed through the batting order';
       return document.querySelector('.screen--team') ? 'ok' : 'never reached the team picker';
     })()`,
     mustSee: '.screen--team .swatch',
   },
   {
+    name: 'park and order',
+    reach: `(async () => {
+      document.querySelector('.screen--team .setup-switch')?.click();
+      return document.querySelector('.screen--team .btn--order')?.offsetWidth ? 'ok' : 'order unreachable';
+    })()`,
+    mustSee: '.team-row--venue .venuechip',
+  },
+  {
     name: 'strategy',
     reach: `(async () => {
       document.querySelector('.screen--team .btn--order')?.click();
-      await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < 100 && !document.querySelector('.screen--strategy .strategy-row'); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       const before = document.querySelector('.strategy-row')?.dataset.id;
       document.querySelector('.strategy-move--down')?.click();
       const after = document.querySelector('.strategy-row')?.dataset.id;
@@ -774,7 +787,17 @@ async function auditScreen(page, vp, screen) {
 }
 
 async function main() {
-  await startVite();
+  // Keep this page on one game build while other work is underway.
+  const startup = setTimeout(() => {
+    console.error('Vite did not start in 30s');
+    process.exit(1);
+  }, 30_000);
+  const vite = await createServer({
+    root: join(here, '../..'),
+    server: { port: PORT, strictPort: true, hmr: false, watch: null },
+  });
+  await vite.listen();
+  clearTimeout(startup);
   const browser = await chromium.launch({ args: process.env.CI ? ['--no-sandbox'] : [] });
   let audited = 0;
   try {
@@ -805,8 +828,13 @@ async function main() {
       // because `font-display: swap` re-layouts every text box when Fredoka
       // lands, and a box measured mid-swap is a box measured in the wrong
       // font.
+      // The fixed pump owns this page. A real frame between probes moves
+      // the next swing by several ticks, occasionally ending the game before
+      // either the tired pitcher or the spend tray appears. The screen audit
+      // below uses its own page with normal animation frames.
+      await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
       await page.goto(GAME_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.waitForFunction('!!window.__spike', { timeout: 30_000 });
+      await page.waitForFunction(() => window.__spike?.scoreboard(), null, { polling: 100, timeout: 30_000 });
       // Bounded: in an occluded headless page `fonts.ready` can wait for a
       // rendering opportunity that never comes — the uncapped version hung a
       // CI run for its whole 480s budget with no output and no error. A font
@@ -819,6 +847,10 @@ async function main() {
       // The renderer sizes its drawing buffer on resize, not on a CSS change,
       // so the shrink above only takes effect once it is told to look again.
       await page.evaluate('window.dispatchEvent(new Event("resize"))');
+      // Play the long game for stamina and juice. A regulation two-inning
+      // win can finish before a pitcher tires or a side earns a spend.
+      // Drive the same roster and seed, including the normal starter arm.
+      await page.evaluate(() => window.__spike.newGame('audit', undefined, undefined, 6));
       // Bare play uses short names. A real team adds a colour and an article,
       // which used to push the base diamond past the right edge on phones.
       await page.evaluate(() => window.__spike.setTeamNames({
@@ -872,7 +904,7 @@ async function main() {
     }
   } finally {
     await browser.close();
-    stopVite();
+    await vite.close();
   }
 
   if (failures.length) {
@@ -887,7 +919,6 @@ async function main() {
 
 const budget = setTimeout(() => {
   console.error(`${c.red}audit:v2-layout exceeded ${RUN_BUDGET_MS / 1000}s — killing.${c.off}`);
-  stopVite('SIGKILL');
   process.exit(1);
 }, RUN_BUDGET_MS);
 budget.unref?.();
@@ -895,7 +926,6 @@ budget.unref?.();
 // A Ctrl-C must not leave the port held either.
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
-    stopVite('SIGKILL');
     process.exit(130);
   });
 }
@@ -908,13 +938,12 @@ try {
   code = 1;
 } finally {
   clearTimeout(budget);
-  stopVite('SIGKILL');
   // ★ EXIT EXPLICITLY. `scripts/layout-audit.mjs` learned this first and says
-  // why: "Playwright and the vite child can both leave handles open; the exit
+  // why: "Playwright and the server can both leave handles open; the exit
   // code is already decided, so leaving would just stall the runner." Not
   // hypothetical here — this gate printed "v2 HUD layout clean" on CI and then
   // sat for three minutes until its own budget timer killed it with exit 1, so
   // a PASSING run reported as a failure. `unref()` on the budget is not enough
-  // when a spawned child still owns a pipe.
+  // while another handle is still open.
   process.exit(code);
 }

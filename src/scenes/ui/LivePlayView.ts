@@ -16,6 +16,7 @@ import Phaser from 'phaser';
 import {
   GAME_WIDTH,
   COLORS,
+  ERRORS,
   ANIM,
   FX,
   LIVE,
@@ -25,7 +26,6 @@ import {
 import type { VenueDef } from '../../data/venues';
 import {
   HOME,
-  MOUND,
   basePos,
   dist,
   DEFAULT_GEOMETRY,
@@ -33,11 +33,15 @@ import {
   type PositionId,
   type Vec,
 } from '../../systems/geometry';
-import type { LivePlayState, LiveEvent } from '../../systems/liveplay';
+import type { LiveParams } from '../../systems/mode';
+import { extraBaseAdvice, type LivePlayState, type LiveEvent } from '../../systems/liveplay';
 import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
+import { kidRunPrompt, pathPrompt, throwBand } from './classicCues';
+import { row } from '../../ui/layout';
+import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
 import { getCharacter } from '../../data/characters';
 import * as audio from '../../systems/audio';
@@ -60,12 +64,11 @@ const RUNNER_H = KID_SIZE.RUNNER_H; // runner sprite height
 export interface LivePlayViewDeps {
   /** The shared mound sprite — owned by the scene's pitch ceremony. */
   pitcherSprite: () => Phaser.GameObjects.Image | undefined;
-  /** Scene-owned throw-charge input state; the view only DRAWS from it. */
-  charge: () => { active: boolean; start: number };
-  /** pinUI — route a HUD object (the GO banner) onto the UI camera. */
-  pin: (o: Phaser.GameObjects.Container) => void;
+  /** Route screen-space prompts and the throw meter onto the UI camera. */
+  pin: (o: Phaser.GameObjects.Container | Phaser.GameObjects.Graphics) => void;
   /** Venue look, for the carom burst color. */
   look: VenueDef['look'];
+  wakeSkyline: (hitX: number) => void;
 }
 
 /** Per-play sprite setup payload for beginPlay. */
@@ -83,9 +86,20 @@ export interface BeginPlayOpts {
   prompts?: boolean;
 }
 
+// The initial paint and spoken tip precede the first simulation step.
+// With two outs a catch ends the half, so runners can go immediately.
+function flyRisk(s: LivePlayState): boolean {
+  return s.ball.phase === 'flight' && s.outsBefore < 2 && !s.flyCaught;
+}
+
 export class LivePlayView {
   private fielderSprites: LiveSprite[] = []; // parallel to assignment
   private liveRunnerSprites = new Map<string, LiveSprite>();
+  private liveCalls: Phaser.GameObjects.Text[] = [];
+  // A catch and the batter out are two sim events for one visible play.
+  // Pair the two event texts into one call, preserving the seeded draw order.
+  private catchCall?: Phaser.GameObjects.Text;
+  private catchIcon?: Phaser.GameObjects.Text;
   private liveBall?: Phaser.GameObjects.Arc;
   private liveBallShadow?: Phaser.GameObjects.Ellipse;
   private lastTrailAt = 0; // spawn gate for the live-ball streak dots
@@ -93,6 +107,7 @@ export class LivePlayView {
   private nameBubble?: Phaser.GameObjects.Container;
   private nameBubbleBg?: Phaser.GameObjects.Graphics;
   private nameBubbleText?: Phaser.GameObjects.Text;
+  private nameAnchor: Vec = { x: 0, y: 0 };
   private nameBubbleFor = -1; // fielder index the bubble currently names
   private activeGlow?: Phaser.GameObjects.Ellipse;
   /** Gold chevron bobbing over the controlled fielder (bob tween on the child). */
@@ -101,9 +116,10 @@ export class LivePlayView {
   private steerCapsule?: Phaser.GameObjects.Graphics;
   /** Landing-preview ring, visible while a hit hangs in the air. */
   private landingRing?: Phaser.GameObjects.Arc;
-  private baseRings: Phaser.GameObjects.Arc[] = [];
+  private baseRings: Array<Phaser.GameObjects.Arc | Phaser.GameObjects.Ellipse> = [];
   private chargeMeter?: Phaser.GameObjects.Graphics;
-  private goBanner?: Phaser.GameObjects.Container;
+  private runPaths?: Phaser.GameObjects.Graphics;
+  private pathCue?: ReturnType<typeof pill>;
   /** The view's copy of the defensive assignment (sim order, index 0 = P). */
   private assignment: Array<{ position: PositionId; charId: string }> = [];
   /** Where the defence stands between plays (the positioning pad's preset). */
@@ -171,6 +187,13 @@ export class LivePlayView {
     return this.fielderSprites[i - 1];
   }
 
+  /** These calls follow the live clock. None belongs on the rewound field. */
+  liveCall(x: number, y: number, label: string, color: number, size: number): Phaser.GameObjects.Text {
+    const call = floatingText(this.scene, x, y, label, color, size);
+    this.liveCalls.push(call);
+    return call;
+  }
+
   /**
    * The visual verbs for one sim event: SFX, pops, shakes, floating text,
    * reaction poses, and the out/score runner send-offs. The controller keeps
@@ -181,24 +204,25 @@ export class LivePlayView {
       case 'catch': {
         audio.pop();
         const bq = project(s.ball.pos);
-        floatingText(this.scene, bq.x, bq.y - 40, 'CAUGHT!', COLORS.gold, 30);
+        const x = Phaser.Math.Clamp(bq.x, 120, GAME_WIDTH - 120);
+        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
         if (s.mode === 'defense') audio.cheer();
         // The catcher's glove-up beat.
         const cspr = this.fielderSprites.find((f) => f.charId === e.fielder);
         if (cspr && cspr.img.active) {
           cspr.cycle?.stop(false);
           cspr.cycle = null;
-          reactPose(this.scene, cspr.img, e.fielder, 'catch', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: e.fielder });
+          reactPose(this.scene, cspr.img, e.fielder, 'catch', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: poseKey(cspr.charId, 'stand') });
         }
         break;
       }
       case 'pickup':
         audio.pop();
-        if (s.mode === 'defense') this.showBaseRings();
         break;
       case 'land': {
         const lq = project(s.ball.pos);
-        burst(this.scene, lq.x, lq.y, COLORS.dirt, 6);
+        this.deps.wakeSkyline(lq.x);
+        burst(this.scene, lq.x, lq.y, this.deps.look.asphalt ? 0x9bd9ff : this.deps.look.grassDark, 6);
         // Chalk ring marking the landing spot — reads at a glance where the
         // ball came down even if you were watching your runner.
         const ring = this.scene.add.ellipse(lq.x, lq.y, 26, 11).setStrokeStyle(4, COLORS.white, 0.85).setDepth(13);
@@ -215,14 +239,17 @@ export class LivePlayView {
       }
       case 'bonk': {
         const kq = project(s.ball.pos);
-        floatingText(this.scene, kq.x, kq.y - 40, 'BONK! 🌳', COLORS.white, 26);
-        burst(this.scene, kq.x, kq.y - 20, 0x529a49, 8);
+        this.deps.wakeSkyline(kq.x);
+        const apples = this.deps.look.landmark === 'barn';
+        this.liveCall(kq.x, kq.y - 40, apples ? 'BONK! 🍎' : 'BONK! 🌳', COLORS.white, 26);
+        burst(this.scene, kq.x, kq.y - 20, apples ? 0xe54b36 : 0x529a49, 8);
         audio.pop();
         break;
       }
       case 'carom': {
         const cq = project(s.ball.pos);
-        floatingText(this.scene, cq.x, cq.y - 36, 'OFF THE WALL!', COLORS.gold, 26);
+        this.deps.wakeSkyline(cq.x);
+        this.liveCall(cq.x, cq.y - 36, 'OFF THE WALL!', COLORS.gold, 26);
         burst(this.scene, cq.x, cq.y - 12, this.deps.look.fenceTrim, 8);
         screenShake(this.scene, 2);
         audio.pop();
@@ -231,7 +258,7 @@ export class LivePlayView {
       case 'error': {
         const label = e.kind === 'wild' ? 'WILD THROW!' : e.kind === 'drop' ? 'DROPPED IT!' : 'BOBBLED!';
         const eq = project(s.ball.pos);
-        floatingText(this.scene, eq.x, eq.y - 44, label, COLORS.red, 28);
+        this.liveCall(eq.x, eq.y - 44, label, COLORS.red, 28);
         screenShake(this.scene, 3);
         audio.whiff();
         // The flustered kid wears it on their face for the fumble beat.
@@ -252,7 +279,7 @@ export class LivePlayView {
           tspr.cycle?.stop(false);
           tspr.cycle = null;
           tspr.img.setFlipX(project(basePos(e.toBase)).x < tspr.container.x);
-          reactPose(this.scene, tspr.img, e.fielder!, 'throw', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: e.fielder! });
+          reactPose(this.scene, tspr.img, e.fielder!, 'throw', { holdMs: ANIM.ACTION_HOLD_MS, restoreTo: poseKey(tspr.charId, 'stand') });
         }
         break;
       }
@@ -269,17 +296,27 @@ export class LivePlayView {
           if (dst) rspr.img.setFlipX(dst.container.x < rspr.container.x);
           reactPose(this.scene, rspr.img, e.fielder!, 'throw', {
             holdMs: ANIM.ACTION_HOLD_MS,
-            restoreTo: e.fielder!,
+            restoreTo: poseKey(rspr.charId, 'stand'),
           });
         }
         break;
       }
       case 'out': {
-        const p = project(basePos(e.base));
-        floatingText(this.scene, p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+        const call = this.catchCall;
+        if (call?.active && s.runners.some(r => r.isBatter && r.charId === e.runner)) {
+          // The batter was retired by the catch itself, not at first.
+          this.catchIcon = this.liveCall(call.x - call.width / 2 - 22, call.y, '🧤', COLORS.gold, 28);
+        } else {
+          const p = project(basePos(e.base));
+          this.catchIcon?.destroy();
+          this.catchIcon = undefined;
+          this.catchCall?.destroy();
+          this.catchCall = undefined;
+          this.liveCall(p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+          if (s.mode === 'defense') audio.cheer();
+        }
         screenShake(this.scene, 4);
-        if (s.mode === 'defense') audio.cheer();
-        else audio.whiff();
+        if (s.mode === 'offense') audio.whiff();
         const spr = this.liveRunnerSprites.get(e.runner);
         if (spr) {
           spr.cycle?.stop(false);
@@ -299,7 +336,7 @@ export class LivePlayView {
       case 'score': {
         burst(this.scene, HOME.x, HOME.y - 20, COLORS.gold, 14);
         audio.cheer();
-        floatingText(this.scene, HOME.x, HOME.y - 60, '+1', COLORS.gold, 34);
+        this.liveCall(HOME.x, HOME.y - 60, '+1', COLORS.gold, 34);
         const spr = this.liveRunnerSprites.get(e.runner);
         if (spr) {
           spr.cycle?.stop(true);
@@ -317,7 +354,7 @@ export class LivePlayView {
       }
       case 'diveMiss': {
         const mq = project(s.fielders[s.active].pos);
-        floatingText(this.scene, mq.x, mq.y - 40, 'JUST MISSED!', COLORS.white, 24);
+        this.liveCall(mq.x, mq.y - 40, 'JUST MISSED!', COLORS.white, 24);
         burst(this.scene, mq.x, mq.y + 2, COLORS.dirt, 8);
         break;
       }
@@ -418,44 +455,40 @@ export class LivePlayView {
       // The steering capsule (chaser → ball), redrawn per frame in render().
       this.steerCapsule = this.scene.add.graphics().setDepth(24);
       if (opts.firstPlay && opts.prompts !== false) {
-        audio.say('Get the ball!', commentatorProfile('A'), 'flush');
+        audio.say(state.ball.phase === 'flight' ? 'You can help! Drag to the white ring.' : 'You can help! Drag to the ball.', commentatorProfile('A'), 'flush');
       }
-    } else if (opts.prompts === false) {
-      // Spectating the other device's play — ball and runners only.
-    } else if (opts.manualBaserunning) {
-      // Main mode: the bases ARE the controls — tap ahead to send, behind to
-      // turn a runner back. Rings show what's tappable.
-      this.showBaseRings();
-      // Just above the bottom scoreboard strip (HUD.STRIP.TOP).
-      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP A BASE TO RUN!  ◆', {
-        fill: COLORS.gold,
-        fontSize: 26,
+    } else if (opts.prompts !== false) {
+      const manual = opts.manualBaserunning;
+      if (manual) {
+        // The bases are controls. A deliberate early tap can still queue a turn.
+        this.showBaseRings();
+        this.runPaths = this.scene.add.graphics().setDepth(23);
+      }
+      const wait = flyRisk(state);
+      const prompt = manual ? pathPrompt(undefined, state.runners, wait) : kidRunPrompt(wait, false);
+      this.pathCue = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, prompt, {
+        fill: COLORS.gold, fontSize: manual ? 19 : 28, maxW: 490,
       });
+      const { container } = this.pathCue;
       container.setDepth(95);
       this.deps.pin(container);
-      this.scene.tweens.add({ targets: container, scale: 1.06, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      this.goBanner = container;
+      this.scene.tweens.add({ targets: container, scale: manual ? 1.06 : 1.07, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       if (opts.firstPlay) {
-        audio.say('Tap a base to send your runner!', commentatorProfile('A'), 'flush');
-      }
-    } else {
-      // Big tap-anywhere GO prompt, above the scoreboard strip.
-      const { container } = pill(this.scene, GAME_WIDTH / 2, HUD.STRIP.TOP - 28, 'TAP TO RUN!  ▶', {
-        fill: COLORS.gold,
-        fontSize: 28,
-      });
-      container.setDepth(95);
-      this.deps.pin(container);
-      this.scene.tweens.add({ targets: container, scale: 1.07, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      this.goBanner = container;
-      if (opts.firstPlay) {
-        audio.say('Run! Tap to take the next base!', commentatorProfile('A'), 'flush');
+        const tip = wait ? 'Fly ball! Wait for it to land.'
+          : manual ? 'Tap the path to go. Tap the old base to stay or turn back.' : 'Run! Tap to take the next base!';
+        audio.say(tip, commentatorProfile('A'), 'flush');
       }
     }
   }
 
+  private updatePathCue(prompt: string, color = COLORS.gold): void {
+    if (!this.pathCue || this.pathCue.label.text === prompt) return;
+    this.pathCue.setText(prompt, color);
+    row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
+  }
+
   /** Place everything the sim owns for this frame (live loop AND replay). */
-  render(s: LivePlayState): void {
+  render(s: LivePlayState, params?: LiveParams): void {
     // Fielders (index 0 = the mound pitcher sprite).
     s.fielders.forEach((f, i) => {
       const q = project(f.pos);
@@ -485,6 +518,45 @@ export class LivePlayView {
       }
       this.moveLiveSprite(spr, q.x, q.y, f.pos);
     });
+
+    // Show which path each runner can take, even while the old bag is
+    // hidden under a runner. Redraw from the sim so a hold stops the cue.
+    if (this.runPaths) {
+      const g = this.runPaths.clear();
+      const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
+      const advice = params ? extraBaseAdvice(s, params) : undefined;
+      const pathColor = advice?.risky ? 0xff9862 : 0x8aff91;
+      this.baseRings.forEach((ring, i) => ring.setStrokeStyle(
+        advice?.base === i + 1 ? 9 : 5, advice?.base === i + 1 ? pathColor : COLORS.gold, 0.95
+      ));
+      const prompt = pathPrompt(queued[0]?.to, s.runners, flyRisk(s),
+        s.flyCaught || !!this.catchCall, advice);
+      this.updatePathCue(prompt, queued.length || advice ? pathColor : COLORS.gold);
+      for (const r of queued) {
+        const a = project(basePos(r.to)), b = project(basePos(r.to + 1));
+        g.lineStyle(8, COLORS.ink, 0.85).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(5, pathColor, 1).lineBetween(a.x, a.y, b.x, b.y);
+        g.lineStyle(6, pathColor, 1).strokeCircle(b.x, b.y, 23);
+      }
+      for (const r of s.runners) {
+        if (r.done !== null || r.returning || r.tagging) continue;
+        const from = Math.min(r.from, r.to);
+        if (from < 1 || from > 3) continue;
+        const a = project(basePos(from));
+        const b = project(basePos(from + 1));
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        const x = (a.x + b.x) / 2;
+        const y = (a.y + b.y) / 2;
+        for (const [width, color] of [[10, COLORS.ink], [6, advice?.base === from + 1 ? pathColor : r.hold ? COLORS.gold : 0x8aff91]]) {
+          g.lineStyle(width, color, 0.95);
+          for (const offset of [-0.7, 0.7]) {
+            g.lineBetween(x, y, x - 15 * Math.cos(angle + offset), y - 15 * Math.sin(angle + offset));
+          }
+        }
+      }
+    } else if (this.pathCue) {
+      this.updatePathCue(kidRunPrompt(flyRisk(s), s.flyCaught || !!this.catchCall));
+    }
 
     // Runners. Done runners are scene-owned again (their exit animations —
     // fade on an out, hop on a score — must not be fought or their run cycle
@@ -555,13 +627,7 @@ export class LivePlayView {
       const chaserSpr = s.active === 0 ? this.deps.pitcherSprite() : this.fielderSpriteAt(s.active)?.img;
       const headY = cq.y - (chaserSpr?.displayHeight ?? 60) - 14;
       this.chevron?.setPosition(cq.x, headY);
-      // The name bubble LERPS after the kid — the lag is the Backyard charm.
-      if (this.nameBubble) {
-        this.setBubbleName(s);
-        const M = FX.LIVE_MARKER;
-        this.nameBubble.x += (cq.x - this.nameBubble.x) * M.NAME.LAG;
-        this.nameBubble.y += (cq.y + M.NAME.DY - this.nameBubble.y) * M.NAME.LAG;
-      }
+      this.placeFielderName(s, cq, headY);
     }
 
     // The Backyard steering capsule: your fielder → where the ball will be
@@ -604,23 +670,33 @@ export class LivePlayView {
         this.landingRing.setPosition(lq.x, lq.y);
       }
     }
+  }
 
-    // Throw-charge meter over the carrier.
-    const charge = this.deps.charge();
-    if (charge.active && this.chargeMeter && s.ball.phase === 'held' && s.ball.heldBy !== null) {
-      const holder = { pos: project(s.fielders[s.ball.heldBy].pos) };
-      // Clamp hard: a tiny/negative width makes fillRoundedRect paint garbage.
-      const p = Phaser.Math.Clamp((this.scene.time.now - charge.start) / LIVE.THROW_METER_MS, 0, 1);
-      const g = this.chargeMeter;
-      g.clear();
-      g.setPosition(holder.pos.x, holder.pos.y - 58);
-      g.fillStyle(COLORS.ink, 0.5);
-      g.fillRoundedRect(-30, -7, 60, 14, 7);
-      if (p > 0.08) {
-        g.fillStyle(p >= 1 ? COLORS.gold : COLORS.white, 1);
-        g.fillRoundedRect(-27, -4, 54 * p, 8, 4);
-      }
+  /** Preview the release band alongside the instructions before a press.
+   * Keep it fixed in the HUD while charging, clear of every fielder's face. */
+  showThrowMeter(power: number, errors: boolean, y: number): void {
+    if (!this.chargeMeter) {
+      this.chargeMeter = this.scene.add.graphics().setDepth(95);
+      this.deps.pin(this.chargeMeter);
     }
+    const g = this.chargeMeter.clear().setPosition(HUD.SPEND_COL.X, y);
+    const p = Phaser.Math.Clamp(power, 0, 1);
+    const width = 160;
+    const x = (fraction: number) => width * (fraction - 0.5);
+    g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(x(0) - 6, -13, width + 12, 26, 8);
+    // The marker travels over a fixed green band. When Oopsies are
+    // disabled, the full-power end is safe too.
+    const end = errors ? LIVE.THROW_WARNING : 1;
+    g.fillStyle(0x8aff91, 1).fillRect(x(LIVE.THROW_GREEN), -8, width * (end - LIVE.THROW_GREEN), 16);
+    if (errors) {
+      g.fillStyle(COLORS.gold, 1).fillRect(x(end), -8, width * (1 - end), 16);
+      g.fillStyle(COLORS.red, 1).fillRect(x(ERRORS.OVERCHARGE_START), -8, width * (1 - ERRORS.OVERCHARGE_START), 16);
+    }
+    const over = errors && p >= ERRORS.OVERCHARGE_START;
+    g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(x(0) - 6, -13, width + 12, 26, 8);
+    const cursor = x(p);
+    g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -17, 10, 34, 4);
+    g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -15, 6, 30, 3);
   }
 
   /** Direct placement + run-cycle bookkeeping for one sim-owned kid.
@@ -646,12 +722,20 @@ export class LivePlayView {
     spr.container.setPosition(x, y);
   }
 
+  /** Second sits behind the pitcher's head in this projection. Flatten its
+   * glow and release pulse only. Input still uses the logical bag locations. */
+  private baseRing(base: number, radius: number) {
+    const p = project(basePos(base));
+    return base === 2
+      ? this.scene.add.ellipse(p.x, p.y, 2 * radius, 0.85 * radius)
+      : this.scene.add.circle(p.x, p.y, radius);
+  }
+
   /** Four fat glowing rings — throw targets while you hold the ball. */
   showBaseRings(): void {
     if (this.baseRings.length > 0) return;
     ([1, 2, 3, 4] as const).forEach((base) => {
-      const p = project(basePos(base));
-      const ring = this.scene.add.circle(p.x, p.y, 30).setStrokeStyle(5, COLORS.gold, 0.9).setDepth(24);
+      const ring = this.baseRing(base, 30).setStrokeStyle(5, COLORS.gold, 0.9).setDepth(24);
       this.scene.tweens.add({ targets: ring, scale: 1.25, alpha: 0.5, duration: 430, yoyo: true, repeat: -1 });
       this.baseRings.push(ring);
     });
@@ -659,14 +743,28 @@ export class LivePlayView {
 
   hideBaseRings(): void {
     this.baseRings.forEach((r) => r.destroy());
-    this.baseRings = [];
+    this.baseRings.length = 0;
   }
 
-  /** Charge started: build the meter and paint the target ring red. */
-  beginCharge(chargeBase: 1 | 2 | 3 | 4): void {
-    this.chargeMeter?.destroy();
-    this.chargeMeter = this.scene.add.graphics().setDepth(60);
-    this.baseRings.forEach((r, i) => r.setStrokeStyle(5, i + 1 === chargeBase ? COLORS.red : COLORS.gold, 0.9));
+  /** Keep the release cue on the bag under the finger as well as the HUD.
+   * The wider green stroke also marks the window without relying on hue. */
+  aimCharge(chargeBase: 1 | 2 | 3 | 4, band?: ReturnType<typeof throwBand>): void {
+    const color = band === 'hold' ? COLORS.white : band === 'warning' ? 0xff982e
+      : band === 'over' ? COLORS.red : 0x8aff91;
+    const width = band === 'green' ? 14 : 9;
+    this.baseRings.forEach((r, i) => r.setStrokeStyle(
+      i + 1 === chargeBase ? width : 5, i + 1 === chargeBase ? color : COLORS.gold, 0.95
+    ));
+  }
+
+  /** A quick tap can start and release between paints. Echo the original
+   *  target even if the fielder sends it to another bag a tick later. */
+  markThrowAim(base: 1 | 2 | 3 | 4): void {
+    const pulse = this.baseRing(base, 19).setStrokeStyle(6, 0x8aff91).setDepth(45);
+    this.scene.tweens.add({
+      targets: pulse, scale: 1.9, alpha: 0, duration: 420, ease: 'Quad.in',
+      onComplete: () => pulse.destroy(),
+    });
   }
 
   /** Throw released: the meter goes; rings stay until the sim's throw event. */
@@ -677,13 +775,20 @@ export class LivePlayView {
 
   /** Charge cancelled (pause, half boundary): meter down, rings back to gold. */
   cancelCharge(): void {
-    this.chargeMeter?.destroy();
-    this.chargeMeter = undefined;
+    this.releaseCharge();
     this.baseRings.forEach((r) => r.setStrokeStyle(5, COLORS.gold, 0.9));
   }
 
   /** Out/scored runners faded during the live play — bring everyone back. */
   restoreRunnersForReplay(): void {
+    for (const call of this.liveCalls) if (call.active) call.setVisible(false);
+    // During a replay, a tap only skips. Hide every cue for live input.
+    this.pathCue?.container.setVisible(false);
+    this.runPaths?.setVisible(false);
+    this.hideBaseRings();
+    this.releaseCharge();
+    this.steerCapsule?.setVisible(false);
+    this.chevron?.setVisible(false);
     for (const spr of this.liveRunnerSprites.values()) {
       if (!spr.container.active) continue;
       this.scene.tweens.killTweensOf(spr.container);
@@ -691,11 +796,47 @@ export class LivePlayView {
     }
   }
 
-  /**
-   * The play settled: chrome down, fielders trot home, and the runner-token
-   * map is rebuilt from where the sim left everyone. Returns the next
-   * base→token map for the scene's `runners`.
-   */
+  /** Follow the kid, but keep the name out of the runner's path. Lag the
+   * anchor alone so a detour around a runner won't send the label drifting. */
+  private placeFielderName(s: LivePlayState, feet: Vec, headY: number): void {
+    const bubble = this.nameBubble;
+    if (!bubble || !this.nameBubbleText) return;
+    const { DY, LAG } = FX.LIVE_MARKER.NAME;
+    const anchor = this.nameAnchor;
+    // Snap to a newly elected chaser instead of naming the previous kid.
+    const lag = s.active === this.nameBubbleFor ? LAG : 1;
+    anchor.x += (feet.x - anchor.x) * lag;
+    anchor.y += (feet.y + DY - anchor.y) * lag;
+    this.setBubbleName(s);
+    const w = this.nameBubbleText.width + 18;
+    const obstacles: Box[] = [];
+    for (const { container } of this.liveRunnerSprites.values()) {
+      if (!container.active || !container.visible) continue;
+      const r = container.getBounds();
+      obstacles.push({ x: r.centerX, y: r.centerY, w: r.width + 8, h: r.height + 8 });
+    }
+    if (this.liveBall) {
+      const { x, y, displayWidth } = this.liveBall;
+      obstacles.push({ x, y, w: displayWidth + 8, h: displayWidth + 8 });
+    }
+    // Reserve the whole pulsing ring even on the first held frame, before
+    // the local coach has created the targets.
+    if (s.ball.phase === 'held') {
+      for (const base of [1, 2, 3, 4]) {
+        obstacles.push({ ...project(basePos(base)), w: 86, h: 86 });
+      }
+    }
+    // Prefer the foul side when a runner is arriving at first or third.
+    const side = (feet.x < GAME_WIDTH / 2 ? -1 : 1) * (w / 2 + 40);
+    const spot = [anchor, { x: feet.x + side, y: feet.y + DY },
+      { x: feet.x + side, y: feet.y + 2 * DY }, { x: feet.x - side, y: feet.y + DY },
+      { x: feet.x, y: headY - 24 }]
+      .find(({ x, y }) => x > w / 2 && x < GAME_WIDTH - w / 2 && y > 60 && y < HUD.STRIP.TOP - 78 &&
+        !obstacles.some(other => overlaps({ x, y, w, h: 24 }, other)));
+    bubble.setVisible(!!spot);
+    if (spot) bubble.setPosition(spot.x, spot.y);
+  }
+
   /** Re-label the bubble when steering hops to a different fielder. */
   private setBubbleName(s: LivePlayState): void {
     if (s.active === this.nameBubbleFor || !this.nameBubbleText || !this.nameBubbleBg) return;
@@ -705,12 +846,26 @@ export class LivePlayView {
     const w = this.nameBubbleText.width + 18;
     const g = this.nameBubbleBg;
     g.clear();
-    g.fillStyle(0x2e5aa8, 0.5);
+    g.fillStyle(0x203b6b, 0.94);
     g.fillRoundedRect(-w / 2, -12, w, 24, 12);
   }
 
-  settlePlay(outcome: { baseIds: Array<string | null>; outs: number }): Map<number, Phaser.GameObjects.Container> {
+  /**
+   * The play settled: chrome down, fielders trot home, and the runner-token
+   * map is rebuilt from where the sim left everyone. Returns the next
+   * base→token map for the scene's `runners`.
+   */
+  settlePlay(outcome: { baseIds: Array<string | null>; outs: number; runs?: number }): Map<number, Phaser.GameObjects.Container> {
+    this.liveCalls.length = 0;
     // Chrome down.
+    // A simple catch is already announced at the glove. Let the pair
+    // finish its own fade, even if the play settled on the catch frame.
+    if (outcome.runs) {
+      this.catchIcon?.destroy();
+      this.catchCall?.destroy();
+    }
+    this.catchCall = undefined;
+    this.catchIcon = undefined;
     this.hideBaseRings();
     this.nameBubble?.destroy();
     this.nameBubble = undefined;
@@ -726,10 +881,11 @@ export class LivePlayView {
     this.steerCapsule = undefined;
     this.landingRing?.destroy();
     this.landingRing = undefined;
-    this.chargeMeter?.destroy();
-    this.chargeMeter = undefined;
-    this.goBanner?.destroy();
-    this.goBanner = undefined;
+    this.releaseCharge();
+    this.runPaths?.destroy();
+    this.runPaths = undefined;
+    this.pathCue?.container.destroy();
+    this.pathCue = undefined;
     this.liveBall?.destroy();
     this.liveBall = undefined;
     this.liveBallShadow?.destroy();
@@ -771,7 +927,7 @@ export class LivePlayView {
       if (i === 0) {
         const pitcher = this.deps.pitcherSprite();
         if (pitcher) {
-          pitcher.setPosition(MOUND.x, MOUND.y);
+          pitcher.setPosition(home.x, home.y);
           idleBob(this.scene, pitcher, { amp: 4, dur: 1100 });
         }
         return;

@@ -8,10 +8,11 @@
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect } from 'vitest';
-import { throwPitch, isStrike, type PitchPlan } from './atbat';
+import { throwPitch, isStrike, pitchPreview, releaseScatterFt, type PitchPlan } from './atbat';
 import { makeRng } from './rng';
 import { zoneBandFt, zoneHalfWidthFt } from './athletes';
-import { ROSTER } from '../../data/characters';
+import { ROSTER, getCharacter } from '../../data/characters';
+import { effectivePitching } from './stamina';
 import { PITCH } from './params';
 import {
   PITCHES,
@@ -55,6 +56,49 @@ function missFt(pitcher: (typeof ROSTER)[number], p: PitchPlan, n = 120): number
   }
   return sum / n;
 }
+
+describe('the pitch preview separates movement from execution error', () => {
+  const dev = getCharacter('wheelchair_ace');
+  const story = { bases: [false, false, false] as const, lead: 0 };
+  it.each(['fastball', 'changeup', 'curve', 'screwball', 'crazy'] as const)(
+    'predicts the average crossing and how to compensate for %s without sampling a pitch', kind => {
+      const { dx, spread } = pitchPreview(dev, kind, true, null);
+      const pitch = { ...spec(dev), story };
+      const mean = (x: number) => {
+        let total = 0;
+        for (let i = 0; i < 160; i++) {
+          total += throwPitch(pitch, makeRng('preview' + i), plan({ kind, aimLateralFt: x })).crossing.x;
+        }
+        return total / 160;
+      };
+      expect(spread).toBe(releaseScatterFt(dev, kind, true));
+      expect(Math.abs(mean(0) - dx)).toBeLessThan(.1);
+      expect(Math.abs(mean(-dx))).toBeLessThan(.1);
+      expect(pitchPreview(dev, kind, true, null)).toEqual({ dx, spread });
+    }
+  );
+  it('keeps the moving estimate near the clean trajectory on both sides and at both heights', () => {
+    for (const pitcher of [byArm(1), dev]) for (const kind of ['curve', 'screwball', 'crazy'] as const) {
+      const preview = pitchPreview(pitcher, kind, false, null);
+      for (const aimHeightFt of [ZLO, ZHI]) for (const aimLateralFt of [-1.5, 1.5]) {
+        const clean = flyToPlate(releaseFrom(releaseAtSpot({
+          kind, pitchingStat: pitcher.stats.pitching, aimHeightFt, aimLateralFt,
+        }))).state.p;
+        expect(Math.abs(clean.x - aimLateralFt - preview.dx)).toBeLessThan(.05);
+        expect(Math.abs(clean.y - aimHeightFt)).toBeLessThan(.01);
+      }
+    }
+  });
+  it('respects an arm that compensates for break, a rainbow delivery, and fatigue', () => {
+    for (const quirk of ['one_curve', 'the_loop', 'rainbow', 'forty_percent']) {
+      const pitcher = ROSTER.find(kid => kid.quirk === quirk)!;
+      expect(pitchPreview(pitcher, 'curve', true, null).dx).toBe(0);
+      expect(pitchPreview(pitcher, 'curve', false, null).dx).toBeLessThan(-.8);
+    }
+    const tired = { ...dev, stats: { ...dev.stats, pitching: effectivePitching(dev.stats.pitching, { stamina: 0 }) } };
+    expect(pitchPreview(dev, 'screwball', true, 0)).toEqual(pitchPreview(tired, 'screwball', true, null));
+  });
+});
 
 describe('★ a person picks the pitch, and still misses by his own arm', () => {
   it('★ throws where he aimed, within the arm that threw it', () => {

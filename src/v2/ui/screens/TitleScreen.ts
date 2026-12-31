@@ -33,7 +33,8 @@ export class TitleScreen implements Screen {
     private readonly onClubhouse: () => void,
     private readonly onSeason: () => void,
     private readonly onModes: () => void,
-    private readonly startup?: 'loading' | 'error'
+    private readonly startup?: 'loading' | 'error',
+    private readonly onTball?: () => void
   ) {}
 
   mount(): HTMLElement {
@@ -76,7 +77,7 @@ export class TitleScreen implements Screen {
       button(this.startup === 'error' ? '↻ TRY AGAIN' : this.startup === 'loading' ? '⚾ LOADING…' : '⚾  PLAY',
         this.startup === 'error' ? () => location.reload() : this.onPlay, 'btn--hero'),
       button('🏠  CLUBHOUSE', this.onClubhouse, 'btn--quiet btn--clubhouse'),
-      button('🏆  RECESS WEEK', this.onSeason, 'btn--quiet btn--season'),
+      button('🏆  SEASON', this.onSeason, 'btn--quiet btn--season'),
       button('🎯  MORE GAMES', this.onModes, 'btn--quiet btn--modes')
     );
     if (this.startup) {
@@ -86,9 +87,8 @@ export class TitleScreen implements Screen {
     }
 
     // ★ THE WAY TO v1, AND IT IS DELIBERATELY SMALL. v2 took the front door
-    // at the cutover, but v1 still holds pass-and-play, online play, the
-    // Recess Week championship and its own setup shell — none of which anyone
-    // should have to guess the URL for. It is the only text on this screen a
+    // at the cutover, and v1 still has its own setup shell. Nobody
+    // should have to guess its URL. It is the only text on this screen a
     // four-year-old is not expected to read, which is why it is last, quiet,
     // and below the thing they came for. Choosing it is REMEMBERED
     // (data/gameChoice.ts): the front door sends this browser back to CLASSIC
@@ -102,7 +102,14 @@ export class TitleScreen implements Screen {
     // must read, so it stays outside the one-dominant-verb hierarchy.
     const voiceDisclosure = el('p', 'title-voice-note', 'Character voices include AI-generated performances.');
 
-    root.append(lockup, actions, classic, voiceDisclosure);
+    const shortcuts = el('div', 'title-shortcuts');
+    if (this.onTball) {
+      const tball = button('🐣 T-BALL', this.onTball, 'btn--quiet btn--small btn--tball');
+      tball.setAttribute('aria-label', 'T-Ball with automatic teams');
+      shortcuts.append(tball);
+    }
+    shortcuts.append(classic);
+    root.append(lockup, actions, shortcuts, voiceDisclosure);
     return root;
   }
 }

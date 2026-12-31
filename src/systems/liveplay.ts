@@ -76,6 +76,12 @@ export interface FielderState {
 }
 
 export interface RunnerState {
+  /** A hold lasts until another order or a force, even after touching the bag. */
+  hold?: boolean;
+  /** Round the next bag once, unless held, retired or forced to tag up. */
+  queued?: boolean;
+  /** Reason for this optional extra base, only on the current automatic leg. */
+  autoAdvance?: 'deep' | 'relay';
   charId: string;
   isBatter: boolean;
   /** Base occupied when the play began (0 for the batter). */
@@ -187,6 +193,12 @@ export interface LivePlayState {
   active: number;
   /** Where the chaser is headed to meet a loose ball, and when (see fielding.ts). */
   chase?: { point: Vec; ms: number };
+  /** Original landing ring while the defender keeps a drag on it through a bounce. */
+  heldLanding?: Vec;
+  /** A nearby bag's own defender can carry the ball there on a base tap. */
+  carryTo?: 1 | 2 | 3 | 4;
+  /** Keep explaining an overthrow until somebody recovers the ball. */
+  wildLoose?: boolean;
   /**
    * Set by whatever put the ball somewhere new (landing, carom, bonk, fumble,
    * wild throw); consumed once per tick by `stepLivePlay`, which is where
@@ -201,6 +213,10 @@ export interface LivePlayState {
   outsBefore: number;
   outs: number;
   runs: number;
+  pendingRuns?: string[];
+  /** A teammate was forced out. Remember it before marking the runner out
+   *  removes the force, even if the batter already touched first. */
+  forcedRunnerOut?: boolean;
   flyCaught: boolean;
   elapsed: number;
   /** elapsed value when the ball was last secured (for throw-delay timers). */
@@ -253,18 +269,19 @@ export interface LiveInputs {
   /** Defense: where the kid wants the chasing fielder to go. */
   pointer?: Vec;
   /**
-   * Defense: is the pointer actually steering right now (moved recently or
-   * held down)? Omitted = treat a present pointer as active, so callers that
+   * Defense: is the pointer steering (moving, or held on target)?
+   * Omitted = treat a present pointer as active, so callers that
    * don't track staleness behave exactly as before. A stale pointer lets the
    * 'auto' assist take over.
    */
   pointerActive?: boolean;
   /** Defense: a released throw (power 0..1 from the hold meter). */
   throwTo?: { base: 1 | 2 | 3 | 4; power: number };
-  /** Offense (kid mode): "everybody GO!" tap. */
+  /** Offense: "everybody GO!" tap in kid mode, Shift+Space in main. */
   run?: boolean;
   /** Offense (main mode): send this settled/tagging runner to the next base. */
   sendRunner?: string;
+  queueRunner?: string;
   /** Offense (main mode): turn this mid-leg runner back to the base behind. */
   holdRunner?: string;
   /** Defense (main mode): tap-to-dive — a one-tick lunge signal. */
@@ -352,13 +369,12 @@ export function startLivePlay(opts: {
   };
   electChaserNow(s, params, true);
 
-  // The batter always runs. Forced runners must run too — on offense right
-  // away (a caught fly returns them for free, so there's no downside); the
-  // CPU's runners wait on flies like real kids and go once it lands.
-  for (const r of s.runners) {
-    if (r.isBatter || (isForced(s, r) && (mode === 'offense' || launch.type === 'grounder'))) {
-      startLeg(s, r);
-    }
+  // Clear traffic from the front. A Classic runner waits on a catchable
+  // fly unless two are out. A tap can still gamble on the drop.
+  const go = launch.type === 'grounder' ||
+    (mode === 'offense' && (!params.manualBaserunning || opts.outs === 2));
+  for (const r of leadFirst(s.runners)) {
+    if (r.isBatter || (go && isForced(s, r))) startLeg(s, r);
   }
   return s;
 }
@@ -422,10 +438,28 @@ export function stepLivePlay(
     s.reelect = false;
     electChaserNow(s, params);
   }
+  if (halfHasThreeOuts(s)) {
+    endPlay(s);
+    return s;
+  }
   maybeThrow(s, inputs, params, rng);
+  // Capture the order before movement. A tap on the last frame of the
+  // approach still counts even when the runner touches the base this tick.
+  if (s.mode === 'offense' && params.manualBaserunning && inputs.queueRunner && !s.flyCaught) {
+    const r = s.runners.find(o => o.charId === inputs.queueRunner);
+    if (r && !r.done && !r.tagging && !r.returning && r.from < r.to && r.to < 4 &&
+        (r.to === 3 || !s.runners.some(o => !o.done && o.to === r.to + 1))) {
+      r.queued = true;
+      r.hold = false;
+    }
+  }
   moveRunners(s, dtMs);
   carrierTouchesBags(s, params);
-  decideRunning(s, inputs, params);
+  for (const r of s.runners) {
+    if (r.queued && (r.done || r.tagging || s.flyCaught)) r.queued = false;
+  }
+  if (!halfHasThreeOuts(s)) decideRunning(s, inputs, params);
+  if (s.pendingRuns?.length && !s.runners.some(r => isForced(s, r))) creditRuns(s);
   checkTermination(s, params);
   return s;
 }
@@ -441,6 +475,9 @@ function moveBall(s: LivePlayState, dtMs: number, params: LiveParams): void {
       // Dropped in — and it BOUNCES: diminishing hops carry it past the
       // landing spot before it settles into a roll. Deterministic (no rng),
       // so kid-mode sims stay byte-identical.
+      // A held landing ring follows the bounce even when a carom rewrites
+      // launch.landing. moveFielders keeps this only for a drag on the ring.
+      if (s.mode === 'defense') s.heldLanding = s.launch.landing;
       b.phase = 'rolling';
       b.height = 0;
       b.rollV = 0;
@@ -580,6 +617,29 @@ function ballHitObstacle(s: LivePlayState): boolean {
   return false;
 }
 
+/** Compare to the last accepted point, not the last event. Small moves add up. */
+export function fieldPointerMoved(anchor: Vec, pointer: Vec): boolean {
+  return dist(anchor, pointer) >= LIVE.ASSIST.POINTER_MOVE_PX;
+}
+
+/**
+ * Moving steers immediately. A stationary finger can camp on the landing
+ * ring (even through the bounce) or a loose ball. Elsewhere it yields to
+ * the normal idle chase instead of pinning the fielder for the whole play.
+ * A stationary carry has to belong to the current holder. Picking the ball
+ * up must not turn a forgotten chase gesture back into a steering command.
+ */
+export function pointerSteers(
+  play: LivePlayState, pointer: Vec, down: boolean, idleMs: number, reach: number, holderAtInput: number | null = null
+): boolean {
+  if (idleMs < LIVE.ASSIST.POINTER_STALE_MS) return true;
+  if (!down) return false;
+  if (play.ball.phase === 'held') return holderAtInput !== null && holderAtInput === play.ball.heldBy;
+  if (play.ball.phase === 'flight') return dist(pointer, play.launch.landing) <= reach;
+  return play.ball.phase === 'rolling' &&
+    (dist(pointer, play.ball.pos) <= reach || (!!play.heldLanding && dist(pointer, play.heldLanding) <= reach));
+}
+
 function moveFielders(
   s: LivePlayState,
   inputs: LiveInputs,
@@ -595,9 +655,18 @@ function moveFielders(
     // chalk, but the kid stops at the wall.
     const step = (params.fielderSpeed * statSpeedMult(chaser) * dtMs) / 1000;
     const steering = inputs.pointer && (inputs.pointerActive ?? true);
-    if (steering) {
+    if (s.heldLanding && (!steering || dist(inputs.pointer!, s.heldLanding) > params.pickupRadius)) {
+      s.heldLanding = undefined;
+    }
+    if (s.carryTo && chaser.hasBall && !inputs.throwTo) {
+      const bag = basePos(s.carryTo);
+      chaser.pos = moveToward(chaser.pos, bag, step);
+      s.ball.pos = { ...chaser.pos };
+      if (dist(chaser.pos, bag) <= RUN2.SAFE_RADIUS) s.carryTo = undefined;
+    } else if (steering) {
       s.lastSteerAt = s.elapsed;
-      let next = moveToward(chaser.pos, inputs.pointer!, step);
+      const target = s.heldLanding ? chaseTarget(s) : inputs.pointer!;
+      let next = moveToward(chaser.pos, target, step);
       if (params.assist === 'magnet' && ballBusy && params.assistBlend > 0) {
         // Magnet assist: bend the step toward the ball. Both candidate points
         // are within `step` of the kid, so the blend never exceeds speed.
@@ -657,7 +726,7 @@ function moveFielders(
       // conceded. Chasing him would take back with the glove exactly what the
       // relay just gave away, which is how the first cut of this mechanic still
       // retired every batter that reached first.
-      if (s.relay && (!s.relay.delivered || s.relay.committed.some((x) => x.id === r.charId))) continue;
+      if ((s.relay && !s.relay.delivered) || concededLeg(s, r)) continue;
       const d = dist(carrier.pos, r.pos);
       if (d < best) {
         best = d;
@@ -764,6 +833,7 @@ function electChaserNow(s: LivePlayState, params: LiveParams, initial = false): 
     inAir,
     settle,
     path,
+    directGrounder: initial && s.mode === 'defense' && s.launch.type === 'grounder',
     speedOf: (_f, i) => chaseSpeedOf(s, params, s.fielders[i]),
     reach,
   });
@@ -845,7 +915,7 @@ export function rollCatch(glove: number, kind: 'fly' | 'grounder', mult: number,
 /** Does this throw sail past the bag? Pure, exported for tests. */
 export function rollThrowError(arm: number, power: number, mult: number, rng: () => number): boolean {
   if (mult <= 0) return false;
-  const overcharge = power >= 0.98 ? ERRORS.OVERCHARGE_PENALTY : 0;
+  const overcharge = power >= ERRORS.OVERCHARGE_START ? ERRORS.OVERCHARGE_PENALTY : 0;
   const chance = (Math.max(0.01, ERRORS.WILD_BASE - (arm - 5) * ERRORS.PER_ARM) + overcharge) * mult;
   return rng() < chance;
 }
@@ -948,8 +1018,8 @@ function tryGrabBall(s: LivePlayState, params: LiveParams, rng: () => number): v
           // be doubled off on the way. Touch it and you may be sent again.
           if (r.from !== r.startBase || r.to !== r.from) {
             r.tagging = true;
-            if (r.to !== r.from) reverseLeg(r, s.elapsed);
-            else startRetreatLeg(r);
+            if (r.to > r.from) reverseLeg(r, s.elapsed);
+            else if (r.to === r.from) startRetreatLeg(r);
           }
         } else if (r.from !== r.startBase || r.to !== r.from) {
           // Kid mode: everyone strolls back for free — no doubling off.
@@ -984,6 +1054,9 @@ function secureBall(s: LivePlayState, fielderIdx: number): void {
   b.pos = { ...s.fielders[fielderIdx].pos };
   s.fielders.forEach((f, i) => (f.hasBall = i === fielderIdx));
   s.heldAt = s.elapsed;
+  s.wildLoose = false;
+  s.heldLanding = undefined;
+  s.carryTo = undefined;
   // Whoever HAS the ball is who you steer. This is the single choke point for
   // every possession change (fly catch, pickup, and the cover fielder taking a
   // throw), so it also holds the invariant `phase === 'held'` => heldBy ===
@@ -992,6 +1065,15 @@ function secureBall(s: LivePlayState, fielderIdx: number): void {
   s.active = fielderIdx;
   s.electedAt = s.elapsed;
   s.chase = undefined;
+}
+
+// Picking a nearby bag held by its own defender means racing to touch it.
+// Beyond normal cover range the throw goes to a teammate as usual.
+export function canCarryTo(s: LivePlayState, base: 1 | 2 | 3 | 4): boolean {
+  const i = s.ball.heldBy;
+  if (s.mode !== 'defense' || s.ball.phase !== 'held' || i === null) return false;
+  const carrier = s.fielders[i];
+  return carrier.position === BASE_COVER[base] && dist(carrier.pos, basePos(base)) <= LIVE.CHASE.COVER_MAX_PX;
 }
 
 function maybeThrow(
@@ -1005,7 +1087,16 @@ function maybeThrow(
   const mult = defErrorMult(s, params);
 
   if (s.mode === 'defense') {
+    if (s.carryTo && !inputs.throwTo) return;
     if (inputs.throwTo) {
+      s.carryTo = undefined;
+      // Already covering this bag? Keep possession for the tag instead of
+      // repeatedly throwing at our own feet, which makes the runner safe.
+      if (carrier && dist(carrier.pos, basePos(inputs.throwTo.base)) <= RUN2.SAFE_RADIUS) return;
+      if (canCarryTo(s, inputs.throwTo.base)) {
+        s.carryTo = inputs.throwTo.base;
+        return;
+      }
       const base = baseSheThrowsTo(s, carrier, inputs.throwTo.base, mult, rng);
       // The wrong base gets everything she has.
       const power = base === inputs.throwTo.base ? inputs.throwTo.power : 1;
@@ -1018,15 +1109,12 @@ function maybeThrow(
     } else if (s.elapsed - s.heldAt >= params.autoThrowMs && anyForwardMover(s)) {
       // Idle-kid rescue: the sim throws a decent (not perfect) ball by itself.
       const speed = params.throwSpeedMin + 0.75 * (params.throwSpeedMax - params.throwSpeedMin);
-      launchThrow(s, { kind: 'base', base: chooseThrowTarget(s, speed) }, speed, 0, false, carrier);
+      const base = chooseThrowTarget(s, speed);
+      if (carrier && dist(carrier.pos, basePos(base)) <= RUN2.SAFE_RADIUS) return;
+      if (canCarryTo(s, base)) s.carryTo = base;
+      else launchThrow(s, { kind: 'base', base }, speed, 0, false, carrier);
     }
   } else {
-    // THE LOOK-BACK RULE. The ball is back in the infield and everyone still
-    // running was already committed when it got there — the defense concedes
-    // those bases, exactly as BB's does. Without this the pitcher guns the
-    // batter down at second and the relay buys nothing (see RelayState).
-    if (s.relay?.delivered && everyForwardMoverIsCommitted(s)) return;
-
     // An ARMED, undelivered relay owns the ball: keep relaying it in. This must
     // come BEFORE `shouldRelay`, whose `!s.relay` arms-once guard would
     // otherwise send the next leg to a BAG — the relay gets created, abandoned
@@ -1144,6 +1232,7 @@ function reverseLeg(r: RunnerState, now: number): boolean {
   const { from } = r;
   r.from = r.to;
   r.to = from;
+  r.autoAdvance = undefined;
   r.progress = 1 - r.progress;
   r.reversedAt = now;
   return true;
@@ -1181,6 +1270,7 @@ function onABag(r: RunnerState): boolean {
  */
 function outAtBag(s: LivePlayState, r: RunnerState, base: 1 | 2 | 3 | 4, params: LiveParams): boolean {
   if (r.done !== null || r.returning || r.to !== base || r.to === r.from || r.progress >= 1) return false;
+  if (concededLeg(s, r)) return false;
   if (!params.manualBaserunning) return true;
   return isForced(s, r) || r.to < r.from;
 }
@@ -1244,15 +1334,14 @@ function arriveThrow(s: LivePlayState, target: ThrowTarget, params: LiveParams):
     if (missed) {
       // A blown relay leaves the ball LIVE where it died — free bases.
       settleBallAt(s, s.ball.pos, true);
-      if (s.relay) s.relay.delivered = true;
+      finishRelay(s);
       return;
     }
     secureBall(s, target.idx);
     if (s.relay) {
       s.relay.legs += 1;
       if (s.relay.legs >= LIVE.RELAY.MAX_LEGS) {
-        s.relay.delivered = true;
-        s.relay.committed = midLegRunnerIds(s);
+        finishRelay(s);
       }
     }
     return;
@@ -1262,14 +1351,14 @@ function arriveThrow(s: LivePlayState, target: ThrowTarget, params: LiveParams):
   // A wild throw sails past the bag and dies loose — nobody's out, take a base!
   if (s.ball.throw?.wild) {
     settleBallAt(s, wildSettlePoint(s.geo, s.ball.throw.from, basePos(base)), true);
+    s.wildLoose = true;
     return;
   }
   for (const r of s.runners) {
     if (halfHasThreeOuts(s)) break; // the third out ends the play — no fourth
     if (outAtBag(s, r, base, params)) {
-      r.done = 'out';
+      retireRunner(s, r);
       r.pos = { ...basePos(base) };
-      s.outs += 1;
       s.events.push({ t: 'out', base, runner: r.charId });
     }
   }
@@ -1308,9 +1397,8 @@ function carrierTouchesBags(s: LivePlayState, params: LiveParams): void {
     for (const r of s.runners) {
       if (halfHasThreeOuts(s)) return; // the third out ends the play — no fourth
       if (outAtBag(s, r, base, params)) {
-        r.done = 'out';
+        retireRunner(s, r);
         r.pos = { ...basePos(base) };
-        s.outs += 1;
         s.events.push({ t: 'out', base, runner: r.charId });
       }
     }
@@ -1321,14 +1409,41 @@ function carrierTouchesBags(s: LivePlayState, params: LiveParams): void {
     for (const r of s.runners) {
       if (halfHasThreeOuts(s)) return;
       if (r.done !== null || r.returning || onABag(r)) continue;
-      if (r.untaggable) continue; // Ollie has never been tagged out
+      if (r.untaggable || concededLeg(s, r)) continue;
       if (dist(carrier.pos, r.pos) <= RUN2.TAG_RADIUS) {
-        r.done = 'out';
-        s.outs += 1;
+        retireRunner(s, r);
         s.events.push({ t: 'out', base: Math.max(1, Math.min(4, r.to)) as 1 | 2 | 3 | 4, runner: r.charId });
       }
     }
   }
+}
+
+// The force to the next bag survives the trailing runner reaching their
+// own bag, but ends on a catch, a trailing out or touching the forced bag.
+function isForced(s: LivePlayState, r: RunnerState): boolean {
+  if (s.flyCaught || r.done || r.returning || r.from !== r.startBase) return false;
+  for (let b = 0; b < r.startBase; b++) {
+    if (!s.runners.some(o => o.startBase === b && o.done !== 'out')) return false;
+  }
+  return true;
+}
+
+function retireRunner(s: LivePlayState, r: RunnerState): void {
+  if (isForced(s, r)) {
+    if (!r.isBatter) s.forcedRunnerOut = true;
+    if (s.outsBefore + s.outs === 2) s.pendingRuns = undefined;
+  }
+  r.done = 'out';
+  s.outs += 1;
+}
+
+function creditRuns(s: LivePlayState): void {
+  if (!s.pendingRuns) return;
+  for (const runner of s.pendingRuns) {
+    s.runs += 1;
+    s.events.push({ t: 'score', runner });
+  }
+  s.pendingRuns = undefined;
 }
 
 /** True once the half's third out is on the board — the play is already over. */
@@ -1357,10 +1472,20 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
       continue;
     }
 
-    r.progress = Math.min(1, r.progress + dtMs / r.legMs);
+    // Run out a fly, but never overtake a teammate reading it at first.
+    const waiting = r.isBatter && r.from === 0 &&
+      s.runners.some(o => o !== r && o.done === null && o.from === 1 && o.to === 1);
+    r.progress = Math.min(waiting ? RUN2.OCCUPIED_FIRST_LIMIT : 1, r.progress + dtMs / r.legMs);
     r.pos = lerpVec(basePos(r.from), basePos(r.to), r.progress);
     if (r.progress >= 1) {
+      // Reaching a bag while a fly is up is reversible. At home, keep the
+      // leg open so a catch sends the runner back without a score event.
+      if (r.to === 4 && s.ball.phase === 'flight') continue;
+      if (s.relay?.committed.length) {
+        s.relay.committed = s.relay.committed.filter(c => c.id !== r.charId);
+      }
       r.from = r.to;
+      r.autoAdvance = undefined;
       r.progress = 0;
       r.touchedAt = s.elapsed;
       if (r.tagging) {
@@ -1378,9 +1503,8 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
         }
       } else if (r.to >= 4) {
         r.done = 'scored';
-        s.runs += 1;
-        s.events.push({ t: 'score', runner: r.charId });
-      } else {
+        (s.pendingRuns ??= []).push(r.charId);
+      } else if (s.ball.phase !== 'flight') {
         // Clamp like the tagging branch above: `to` is 1-3 here in practice,
         // but the event contract is 1|2|3 and a 0 would leak to the announcer.
         s.events.push({ t: 'safe', base: Math.max(1, Math.min(3, r.to)) as 1 | 2 | 3, runner: r.charId });
@@ -1392,38 +1516,57 @@ function moveRunners(s: LivePlayState, dtMs: number): void {
 function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams): void {
   if (s.mode === 'offense') {
     if (params.manualBaserunning) {
-      // While the ball is out on the grass being relayed there is provably no
-      // play on the batter-runner: no bag is targeted, the carrier is ~300px
-      // away and the cutoff man sets up ~100px off second. Tapping for a base
-      // nobody is contesting is not a decision, it is a reflex test — and the
-      // window between reaching first (4197ms) and the ball landing back on the
-      // mound (~4470ms) is 272ms, which no 6-year-old will hit. The game runs
-      // him; the player taps only to push FURTHER.
-      //
-      // BATTER ONLY. Sending a man home from third stays a real decision, and
-      // holdRunner still works, so the player can always turn him back.
-      if (s.relay && !s.relay.delivered) {
-        const b = s.runners.find((r) => r.isBatter);
-        if (b && b.done === null && b.to === b.from && b.from >= 1) startLeg(s, b);
-      }
-      // Per-runner control. Sends work after a catch too — that's a sac fly.
-      if (inputs.sendRunner) {
-        const r = s.runners.find((o) => o.charId === inputs.sendRunner && o.done === null);
-        if (r) {
-          if (r.tagging) r.goAfterTag = true; // queued: go the moment the tag completes
-          else startLeg(s, r);
+      for (const r of leadFirst(s.runners)) {
+        if (r.done !== null || r.returning) continue;
+        const forced = !s.flyCaught && isForced(s, r) &&
+          (s.launch.type === 'grounder' || s.ball.phase !== 'flight' || s.outsBefore === 2);
+        if (inputs.holdRunner === r.charId) {
+          r.hold = true;
+          r.goAfterTag = false;
+          // Cancelling a request to round the bag means stop AT the bag.
+          if (r.queued) {
+            r.queued = false;
+            continue;
+          }
+          if (!forced && !r.tagging && r.to > r.from && r.from > 0 &&
+              !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
+            reverseLeg(r, s.elapsed);
+          }
         }
-      }
-      if (inputs.holdRunner) {
-        const r = s.runners.find((o) => o.charId === inputs.holdRunner && o.done === null);
-        // reverseLeg's own guard refuses the batter (they can't return to the
-        // plate); holding a forced runner is legal-if-unwise and stays allowed,
-        // since it's how a player deliberately starts a rundown.
-        if (r && r.to > r.from && r.progress < 1) reverseLeg(r, s.elapsed);
+        if (r.queued && r.from === r.to) {
+          r.queued = false;
+          startLeg(s, r); // recheck occupancy at the moment of the turn
+          continue;
+        }
+        if (inputs.sendRunner === r.charId || (inputs.run && !s.flyCaught && !r.hold && r.from === r.to)) {
+          r.hold = false;
+          if (r.tagging) r.goAfterTag = true;
+          else if (r.to < r.from && !s.runners.some(o => o !== r && o.done === null && o.to === r.from)) {
+            reverseLeg(r, s.elapsed);
+          } else startLeg(s, r);
+        }
+        if (r.tagging || r.from !== r.to || s.flyCaught) continue;
+        // A runner waiting on a fly clears first when it lands. If the
+        // batter was blocked, start him on that same tick.
+        if (forced || r.from === 0) startLeg(s, r);
+        else if (!r.hold && !r.isBatter && r.from === r.startBase &&
+            s.ball.phase === 'rolling' && dist(s.ball.pos, HOME) >= BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS &&
+            dist(s.ball.pos, basePos(r.from + 1)) > LIVE.CPU_RUNNER_GREED_DIST) {
+          startLeg(s, r, 'deep');
+        } else if (!r.hold && r.isBatter && s.relay && !s.relay.delivered) {
+          startLeg(s, r, 'relay');
+        }
       }
       return;
     }
     if (s.flyCaught) return; // kid mode: everyone's walking back — no more advancing
+    // A deep loose ball gives existing runners one automatic advance.
+    if (!inputs.run && s.ball.phase === 'rolling' &&
+        dist(s.ball.pos, HOME) >= BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS) {
+      for (const r of leadFirst(settledRunners(s))) {
+        if (!r.isBatter && r.from === r.startBase && dist(s.ball.pos, basePos(r.from + 1)) > LIVE.CPU_RUNNER_GREED_DIST) startLeg(s, r);
+      }
+    }
     if (!inputs.run) return;
     // Lead runner first so nobody piles into an occupied base.
     for (const r of leadFirst(settledRunners(s))) startLeg(s, r);
@@ -1491,8 +1634,49 @@ function decideRunning(s: LivePlayState, inputs: LiveInputs, params: LiveParams)
   }
 }
 
+export interface ExtraBaseAdvice {
+  base: number;
+  risky: boolean;
+}
+
+/** A conservative read for the lead runner, never an order. Compare the
+ *  whole trip (including the rest of the current leg) to a clean pickup
+ *  and throw. Only count relay protection once the cutoff actually starts:
+ *  a bounce can carry the ball back into direct throwing range. */
+export function extraBaseAdvice(s: LivePlayState, params: LiveParams): ExtraBaseAdvice | undefined {
+  if (!params.manualBaserunning || s.mode !== 'offense' || s.phase !== 'live' ||
+      s.flyCaught || s.ball.phase === 'flight') return;
+  const live = leadFirst(s.runners.filter(r => !r.done));
+  const r = live[0];
+  if (!r || r.returning || r.tagging || r.to < 1 || r.to >= 4 || r.to < r.from ||
+      r.autoAdvance || (r.from !== r.to && !isForced(s, r) && !r.queued) ||
+      live.some(o => o !== r && (o.queued || o.autoAdvance || o.tagging || o.to >= r.to))) return;
+
+  const base = r.to + 1;
+  const turnMs = r.to === r.from ? 0 : (1 - r.progress) * r.legMs;
+  const b = s.ball;
+  const waitMs = Math.max(0, params.cpuThrowDelayMs - (s.elapsed - s.heldAt));
+  if (s.relay && !s.relay.delivered) {
+    // The defence concedes a leg already underway when the relay arrives.
+    const inAir = b.throw ? b.throw.totalMs - b.throw.t : 0;
+    const remaining = LIVE.RELAY.MAX_LEGS - s.relay.legs - 1;
+    const earliest = (b.phase === 'thrown' ? inAir : waitMs) + remaining * params.cpuThrowDelayMs;
+    return { base, risky: turnMs + RUN2.BASE_DWELL_MS >= earliest };
+  }
+  const f = s.fielders[s.active];
+  const reach = params.cpuPickupRadius * (f.reach ?? 1);
+  // A grounder can roll *to* its fielder. Don't recommend running just
+  // because the ball is still far from their glove at contact.
+  const pickup = b.phase === 'rolling' ? chaseTarget(s) : b.pos;
+  const pickupMs = 1000 * Math.max(0, dist(pickup, f.pos) - reach) / chaseSpeedOf(s, params, f);
+  const readyMs = b.phase === 'rolling' ? pickupMs + params.cpuThrowDelayMs : waitMs;
+  const throwMs = 1000 * dist(pickup, basePos(base)) / (params.cpuThrowSpeed * cannonOf(f));
+  const runMs = turnMs + 1000 * BASEPATH_PX / r.speed;
+  return { base, risky: b.phase === 'thrown' || runMs + RUN2.BASE_DWELL_MS >= readyMs + throwMs };
+}
+
 /** Start a runner's next leg if the base ahead is genuinely open. */
-function startLeg(s: LivePlayState, r: RunnerState): void {
+function startLeg(s: LivePlayState, r: RunnerState, autoAdvance?: RunnerState['autoAdvance']): void {
   if (r.done !== null || r.returning || r.to !== r.from) return;
   const next = Math.min(4, r.from + 1) as 1 | 2 | 3 | 4;
   if (next !== 4) {
@@ -1500,9 +1684,12 @@ function startLeg(s: LivePlayState, r: RunnerState): void {
     const taken = s.runners.some(
       (o) => o !== r && o.done === null && !o.returning && (o.to === next || (o.to === o.from && o.from === next))
     );
-    if (taken) return;
+    // The batter can leave home while first is occupied on a fly.
+    // moveRunners keeps them short of the bag until the runner clears it.
+    if (taken && !(s.mode === 'offense' && r.isBatter && next === 1 && s.ball.phase === 'flight')) return;
   }
   r.to = next;
+  r.autoAdvance = autoAdvance;
   r.progress = 0;
   r.legMs = Math.max(1, (dist(basePos(r.from), basePos(next)) / r.speed) * 1000);
   s.events.push({ t: 'run', runner: r.charId });
@@ -1511,7 +1698,8 @@ function startLeg(s: LivePlayState, r: RunnerState): void {
 function checkTermination(s: LivePlayState, params: LiveParams): void {
   if (s.phase === 'done') return;
 
-  if (s.outsBefore + s.outs >= 3) {
+  // Nobody can make a play after the last runner scores, even on a loose ball.
+  if (halfHasThreeOuts(s) || s.runners.every(r => r.done !== null)) {
     endPlay(s);
     return;
   }
@@ -1551,12 +1739,34 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
     (r) => r.done !== null || (!r.returning && r.to === r.from && r.from > 0)
   );
   if (everyoneSettled && s.ball.phase === 'held') {
-    // Main mode: hold a caught fly open long enough to send a tagged-up
-    // runner — otherwise the sac-fly window would slam shut instantly.
+    // Give the offence time to react to an outfield pickup. In Classic
+    // let the actual cutoff finish even if everyone is standing on a bag.
+    if (s.mode === 'offense' && !s.flyCaught && s.runners.some(r => r.done === null)) {
+      if (s.relay && !s.relay.delivered) return;
+      const edge = BASEPATH_PX * LIVE.RELAY.DEPTH_LEGS;
+      const carrier = s.ball.heldBy === null ? undefined : s.fielders[s.ball.heldBy];
+      if (carrier?.position.endsWith('F') && s.elapsed - s.heldAt < RUN2.SHALLOW_DECISION_MS &&
+          s.runners.some(r => !r.done && !r.hold && r.from > 0 &&
+            (r.from === 3 || !s.runners.some(o => !o.done && o.to === r.from + 1)))) return;
+      if (dist(s.ball.pos, HOME) >= edge) {
+        if (s.elapsed - s.heldAt < RUN2.OUTFIELD_DECISION_MS) return;
+        // Easy mode and strong arms can skip the normal cutoff. With no
+        // race left, toss it to the mound before closing the play.
+        const idx = s.fielders.findIndex(f => f.position === 'P' && dist(f.pos, HOME) < edge);
+        if (idx >= 0 && idx !== s.ball.heldBy) {
+          launchThrow(s, { kind: 'fielder', idx, at: { ...s.fielders[idx].pos } },
+            params.cpuThrowSpeed, 0, false, s.fielders[s.active]);
+          return;
+        }
+      }
+    }
+    // The sac-fly decision belongs to a runner on base. With only the
+    // retired batter (or after the last tag out), there is no one to send.
     if (
       params.manualBaserunning &&
       s.flyCaught &&
       s.mode === 'offense' &&
+      s.runners.some(r => !r.isBatter && r.done === null) &&
       s.elapsed - s.catchAt < RUN2.SAC_WINDOW_MS
     ) {
       return;
@@ -1566,6 +1776,11 @@ function checkTermination(s: LivePlayState, params: LiveParams): void {
 }
 
 function endPlay(s: LivePlayState): void {
+  creditRuns(s);
+  for (const r of s.runners) {
+    if (r.queued) r.queued = false;
+    r.autoAdvance = undefined;
+  }
   s.phase = 'done';
   s.events.push({ t: 'playOver' });
 }
@@ -1650,8 +1865,7 @@ function throwRelayLeg(
   if (toIdx < 0 || toIdx === s.ball.heldBy) {
     // Nobody to relay to (a one-fielder test fixture, or the pitcher IS the
     // carrier). Concede and stop — never spin.
-    rel.delivered = true;
-    rel.committed = midLegRunnerIds(s);
+    finishRelay(s);
     return;
   }
   const receiver = s.fielders[toIdx];
@@ -1670,25 +1884,24 @@ function throwRelayLeg(
   );
 }
 
-/** Every runner currently between bags, with the bag they're headed for. */
-function midLegRunnerIds(s: LivePlayState): { id: string; to: Base }[] {
-  return s.runners
+/** A missed cutoff cannot give the defence a better play than a clean
+ *  relay. The ball stays live, but runners already moving get the same leg. */
+function finishRelay(s: LivePlayState): void {
+  if (!s.relay || s.relay.delivered) return;
+  s.relay.delivered = true;
+  s.relay.committed = s.runners
     .filter((r) => r.done === null && r.to !== r.from)
     .map((r) => ({ id: r.charId, to: r.to }));
 }
 
-/**
- * Is every still-running runner on a leg the defense already conceded?
- *
- * Matches the DESTINATION too, so pushing on past the conceded bag re-arms the
- * defense — which is what makes a greedy send a real decision rather than a
- * free trip around the bases.
- */
-function everyForwardMoverIsCommitted(s: LivePlayState): boolean {
-  const c = s.relay?.committed ?? [];
-  const movers = s.runners.filter((r) => r.done === null && !r.returning && r.to !== r.from);
-  if (movers.length === 0) return false;
-  return movers.every((r) => c.some((x) => x.id === r.charId && x.to === r.to));
+/** One runner and one destination. A teammate's extra send doesn't
+ *  reopen a play on this runner, but turning toward a new bag does. */
+function concededLeg(s: LivePlayState, r: RunnerState): boolean {
+  return s.relay?.committed.some(c => c.id === r.charId && c.to === r.to) ?? false;
+}
+
+function canTargetRunner(s: LivePlayState, r: RunnerState): boolean {
+  return r.done === null && !r.returning && r.to !== r.from && !concededLeg(s, r);
 }
 
 // --- Policies & helpers ----------------------------------------------------
@@ -1698,9 +1911,7 @@ function everyForwardMoverIsCommitted(s: LivePlayState): boolean {
  * if nobody's gettable, fire at the lead runner's target anyway (pressure).
  */
 export function chooseThrowTarget(s: LivePlayState, throwSpeed: number): 1 | 2 | 3 | 4 {
-  const movers = s.runners.filter(
-    (r) => r.done === null && !r.returning && r.to !== r.from
-  );
+  const movers = s.runners.filter(r => canTargetRunner(s, r));
   if (movers.length === 0) return 1;
   const bestBase = bestBeatableBase(s, throwSpeed);
   if (bestBase !== null) return bestBase;
@@ -1714,7 +1925,7 @@ export function chooseThrowTarget(s: LivePlayState, throwSpeed: number): 1 | 2 |
 function bestBeatableBase(s: LivePlayState, throwSpeed: number): 1 | 2 | 3 | 4 | null {
   let bestBase: 1 | 2 | 3 | 4 | null = null;
   for (const r of s.runners) {
-    if (r.done !== null || r.returning || r.to === r.from) continue;
+    if (!canTargetRunner(s, r)) continue;
     if (r.to < 1 || r.to > 4) continue; // retreating past first: not a bag we throw to
     const base = r.to as 1 | 2 | 3 | 4;
     const throwMs = (dist(s.ball.pos, basePos(base)) / throwSpeed) * 1000;
@@ -1722,18 +1933,6 @@ function bestBeatableBase(s: LivePlayState, throwSpeed: number): 1 | 2 | 3 | 4 |
     if (throwMs < runnerMs && (bestBase === null || base > bestBase)) bestBase = base;
   }
   return bestBase;
-}
-
-/** Standard force chain: forced iff every base behind (down to the plate) is occupied. */
-function isForced(s: LivePlayState, r: RunnerState): boolean {
-  if (r.isBatter) return r.from === 0;
-  const occupied = new Set(
-    s.runners.filter((o) => o.done === null && !o.returning).map((o) => o.from)
-  );
-  for (let b = 0; b < r.from; b++) {
-    if (!occupied.has(b as Base)) return false;
-  }
-  return true;
 }
 
 function settledRunners(s: LivePlayState): RunnerState[] {
@@ -1747,7 +1946,7 @@ function leadFirst(runners: RunnerState[]): RunnerState[] {
 }
 
 function anyForwardMover(s: LivePlayState): boolean {
-  return s.runners.some((r) => r.done === null && !r.returning && r.to !== r.from);
+  return s.runners.some(r => canTargetRunner(s, r));
 }
 
 /**
@@ -1778,7 +1977,7 @@ function anyRetreatingTarget(s: LivePlayState): boolean {
 // --- Wrap-up ---------------------------------------------------------------
 
 /** Summarize a finished play so the rules layer can fold it into the inning. */
-export function finishLivePlay(s: LivePlayState): LiveOutcome {
+export function finishLivePlay(s: LivePlayState): LiveOutcome & { hitBases: Base } {
   const bases: [boolean, boolean, boolean] = [false, false, false];
   const baseIds: [string | null, string | null, string | null] = [null, null, null];
   for (const r of s.runners) {
@@ -1800,17 +1999,23 @@ export function finishLivePlay(s: LivePlayState): LiveOutcome {
     bases,
     baseIds,
     batterOut: batter.done === 'out',
+    // A tag while stretching a hit costs the out, not the bag already
+    // earned. Reversing direction swaps the leg ends. A catch cancels
+    // even a provisional touch of first, and a force is a choice.
+    hitBases: s.flyCaught || s.forcedRunnerOut ? 0
+      : batter.done === 'out' ? Math.min(batter.from, batter.to) as Base : batter.from,
     flyCaught: s.flyCaught,
-    description: describePlay(s),
+    description: describePlay(s, batter.from),
   };
 }
 
-function describePlay(s: LivePlayState): string {
+function describePlay(s: LivePlayState, batterBase: Base): string {
   let line: string;
   if (s.outs >= 2) line = 'DOUBLE PLAY!';
   else if (s.flyCaught) line = 'CAUGHT IT!';
-  else if (s.outs === 1) line = 'OUT!';
-  else line = 'SAFE!';
+  else if (s.outs === 1) line = s.forcedRunnerOut ? 'RUNNER OUT!' : 'OUT!';
+  // Name the hit that put the batter on base, including after an auto pitch.
+  else line = ['SAFE!', 'HIT! SAFE AT 1ST!', 'HIT! SAFE AT 2ND!', 'HIT! SAFE AT 3RD!', 'INSIDE-THE-PARK HOMER!'][batterBase];
   if (s.runs > 0) line += `\n+${s.runs} RUN${s.runs > 1 ? 'S' : ''}!`;
   return line;
 }

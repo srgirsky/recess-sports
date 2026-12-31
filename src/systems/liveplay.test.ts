@@ -5,9 +5,9 @@
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect } from 'vitest';
-import { LIVE, ERRORS } from '../config';
+import { LIVE, ERRORS, RUN2 } from '../config';
 import type { Character } from '../data/types';
-import { resolveContact, type Launch } from './atbat';
+import { buildLaunch, resolveContact, type Launch } from './atbat';
 import { resolveLiveParams, type LiveParams } from './mode';
 import {
   HOME,
@@ -34,8 +34,12 @@ import {
   startLivePlay,
   stepLivePlay,
   finishLivePlay,
+  extraBaseAdvice,
+  fieldPointerMoved,
+  pointerSteers,
   rollCatch,
   rollThrowError,
+  canCarryTo,
   wildSettlePoint,
   type LivePlayState,
   type LiveInputs,
@@ -328,6 +332,103 @@ describe('live play: fielding assist', () => {
     expect(dist(end.fielders[end.active].pos, clampToField(end.geo, corner))).toBeLessThan(30);
   });
 
+  it.each([
+    { params: main, q: 0.3, spray: 0.18 },
+    { params: kid, q: 0.1, spray: 0.49 },
+  ])('follows a bounce when a drag stays on the landing marker ($params.assist)', ({ params, q, spray }) => {
+    const launch = buildLaunch({
+      band: 'good', forceType: 'liner', q, typeBias: 0, rng: () => 0.5, sprayT: () => spray,
+    });
+    // Read the liner for a second, then drag from the fielder to the ring
+    // and keep holding. The hop carries the ball far past the old ring.
+    const { s, events } = runPlay(start(params, launch), params, state => ({
+      pointer: state.elapsed < 1000 ? state.fielders[state.active].home : launch.landing,
+      pointerActive: true,
+    }));
+    expect(events.some(e => e.t === 'pickup')).toBe(true);
+    expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+    expect(s.runs).toBe(0);
+  });
+
+  it('lets a fresh drag leave the old landing ring, then ends when the last run scores', () => {
+    const launch = buildLaunch({ band: 'good', forceType: 'liner', q: 0.3, typeBias: 0,
+      rng: () => 0.5, sprayT: () => 0.18 });
+    const { s, events } = runPlay(start(main, launch), main, state => ({
+      pointer: state.elapsed < 1000 ? state.fielders[state.active].home
+        : state.elapsed < 1700 ? launch.landing : FIRST,
+      pointerActive: true,
+    }));
+    expect(events.some(e => e.t === 'pickup')).toBe(false);
+    expect(s.runs).toBe(1);
+    expect(s.events.map(e => e.t)).toContain('score');
+    expect(finishLivePlay(s).description).toContain('INSIDE-THE-PARK HOMER!');
+    expect(s.elapsed).toBeLessThan(main.maxPlayMs);
+  });
+
+  it.each([kid, main])('resumes chasing under a planted finger ($assist)', params => {
+    const launch = buildLaunch({ band: 'good', forceType: 'liner', q: 0.3, typeBias: 0,
+      rng: () => 0.5, sprayT: () => 0.18 });
+    const startState = start(params, launch);
+    const finger = { ...startState.fielders[startState.active].pos };
+    const { events, s } = runPlay(startState, params, st => ({
+      pointer: finger, pointerActive: pointerSteers(st, finger, true, st.elapsed, params.pickupRadius),
+    }));
+    expect(events.some(e => e.t === 'pickup' || e.t === 'catch')).toBe(true);
+    expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+    expect(s.runs).toBe(0);
+  });
+
+  it('a fresh steer wins immediately, a stationary press keeps its marked landing through a bounce', () => {
+    const s = start(main, flyToCenter);
+    const marker = s.launch.landing;
+    const idle = LIVE.ASSIST.POINTER_STALE_MS;
+    const steer = (p: typeof marker, down = true, ms = idle) => pointerSteers(s, p, down, ms, main.pickupRadius);
+    expect(steer(FIRST, true, 0)).toBe(true);
+    expect(steer(FIRST)).toBe(false);
+    expect(steer(marker)).toBe(true);
+    expect(steer(marker, false)).toBe(false);
+    s.ball.phase = 'rolling';
+    s.heldLanding = marker;
+    s.ball.pos = THIRD;
+    expect(steer(marker)).toBe(true);
+    expect(steer(THIRD)).toBe(true);
+    expect(steer(FIRST)).toBe(false);
+  });
+
+  it('lets auto chase recover from 1px jitter, but accepts small deliberate moves', () => {
+    const launch = buildLaunch({ band: 'good', forceType: 'fly', q: 0.5, typeBias: 0,
+      rng: () => 0.65, sprayT: () => 0.26 });
+    const anchor = { x: 140, y: 190 };
+    const target = { x: 180, y: 265 };
+    let lastMove = 0;
+    const { s, events } = runPlay(start(main, launch), main, play => {
+      const x = anchor.x + Math.floor(play.elapsed / 160) % 2;
+      if (fieldPointerMoved(anchor, { ...anchor, x })) lastMove = play.elapsed;
+      return { pointer: target, pointerActive: pointerSteers(play, target, true,
+        play.elapsed - lastMove, main.pickupRadius) };
+    }, () => 0.9, 40);
+    expect(lastMove).toBe(0);
+    expect(events.some(e => e.t === 'catch' || e.t === 'pickup')).toBe(true);
+    expect(s.elapsed).toBeLessThan(main.maxPlayMs);
+    expect(fieldPointerMoved(anchor, { ...anchor, x: 143 })).toBe(true);
+  });
+
+  it('does not revive an old chase target when the ball is picked up or relayed', () => {
+    const s = start(main, grounderToShort);
+    const target = { x: 710, y: 500 };
+    const steer = (holder?: number, idle = 2000) =>
+      pointerSteers(s, target, true, idle, main.pickupRadius, holder);
+    expect(steer()).toBe(false);
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    expect(steer()).toBe(false);
+    expect(steer(s.active)).toBe(true); // deliberate carry on this possession
+    const previous = s.active;
+    s.ball.heldBy = (s.active + 1) % s.fielders.length;
+    expect(steer(previous)).toBe(false);
+    expect(steer(s.ball.heldBy, 0)).toBe(true);
+  });
+
   it('a stale pointer yields to auto: pointerActive false behaves like no input', () => {
     const corner = { x: 60, y: 560 };
     const { events } = runPlay(start(kid, flyToCenter), kid, () => ({
@@ -586,11 +687,13 @@ describe('live play: stat-driven fielders & errors', () => {
     // rng: clean pickup (0.9), then the overcharged throw sails (0.05 < 18%),
     // then clean rolls for the recovery.
     const rng = seq([0.9, 0.05, 0.9]);
+    let sawWild = false;
     let threw = false;
     const { s: end, events } = runPlay(
       s,
       main,
       (st) => {
+        if (st.wildLoose && st.ball.phase === 'rolling') sawWild = true;
         if (st.ball.phase === 'held' && !threw) {
           threw = true;
           return { throwTo: { base: 1 as const, power: 1 } };
@@ -600,6 +703,8 @@ describe('live play: stat-driven fielders & errors', () => {
       rng
     );
     expect(events.some((e) => e.t === 'error' && e.kind === 'wild')).toBe(true);
+    expect(sawWild).toBe(true);
+    expect(end.wildLoose).toBeFalsy();
     expect(events.some((e) => e.t === 'out')).toBe(false);
     expect(finishLivePlay(end).batterOut).toBe(false);
   });
@@ -630,6 +735,37 @@ describe('live play: stat-driven fielders & errors', () => {
 describe('live play: manual baserunning (main mode)', () => {
   const main = resolveLiveParams('main');
   const kid = resolveLiveParams('kid');
+
+  it('ends on the catch with empty bases or when the catch is the third out', () => {
+    for (const outs of [0, 1, 2]) {
+      const play = startLivePlay({
+        mode: 'offense',
+        launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false },
+        batter: { charId: 'bat', speed: 5 },
+        baseRunners: outs === 2 ? [{ base: 3, charId: 'r3', speed: 7 }] : [],
+        outs, defense: DEFENSE, params: main,
+      });
+      const { s } = runPlay(play, main, () => ({}), () => 0.9);
+      expect(s.flyCaught).toBe(true);
+      expect(s.elapsed).toBe(s.catchAt);
+      expect(s.events.map(e => e.t)).toContain('catch');
+      expect(finishLivePlay(s).outs).toBe(1);
+    }
+  });
+
+  it('keeps the whole decision window when someone on third could still tag up', () => {
+    const play = startLivePlay({
+      mode: 'offense',
+      launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false },
+      batter: { charId: 'bat', speed: 5 },
+      baseRunners: [{ base: 3, charId: 'r3', speed: 7 }],
+      outs: 1, defense: DEFENSE, params: main,
+    });
+    const { s } = runPlay(play, main, () => ({}), () => 0.9);
+    expect(s.flyCaught).toBe(true);
+    expect(s.elapsed - s.catchAt).toBeGreaterThanOrEqual(RUN2.SAC_WINDOW_MS);
+    expect(finishLivePlay(s).baseIds[2]).toBe('r3');
+  });
 
   it('tag-up and score: a deep caught fly becomes a sac fly', () => {
     let s = startLivePlay({
@@ -997,6 +1133,78 @@ describe('live play: the cutoff relay (CPU defense)', () => {
     expect(bat.from).toBeGreaterThanOrEqual(2); // at least a double
   });
 
+  it('marks only a genuine automatic relay turn and clears the reason on a return tap', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 5 },
+      baseRunners: [], outs: 0, defense: DEFENSE, params: main,
+    });
+    const bat = s.runners[0];
+    for (let i = 0; i < 200 && !bat.autoAdvance; i++) stepLivePlay(s, {}, 50, main, () => 0.5);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([1, 2, 'relay']);
+    for (let i = 0; i < 4; ++i) stepLivePlay(s, {}, 50, main, () => 0.5);
+    stepLivePlay(s, { holdRunner: 'bat' }, 50, main, () => 0.5);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([2, 1, undefined]);
+    runPlay(s, main, () => ({}));
+    expect(bat.from).toBe(1);
+    expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, description: 'HIT! SAFE AT 1ST!' });
+  });
+
+  it.each([false, true])('protects an automatic double, then contests a third-base send (wild relay: %s)', wild => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [], outs: 1, defense: DEFENSE, params: main,
+    });
+    const bat = s.runners.find(r => r.isBatter)!;
+    // Miss only the final throw back to the mound. A quick recovery used
+    // to let the CPU tag the auto-runner it would concede on a clean throw.
+    const rng = () => wild && s.relay?.legs === 1 && !s.relay.delivered ? 0 : 0.5;
+    let missed = false;
+    for (let i = 0; i < 200 && !s.relay?.delivered; ++i) {
+      stepLivePlay(s, {}, 40, main, rng);
+      missed ||= s.events.some(e => e.t === 'error' && e.kind === 'wild');
+    }
+    expect(missed).toBe(wild);
+    expect(s.relay?.committed).toEqual([{ id: 'bat', to: 2 }]);
+    expect([bat.from, bat.to, bat.autoAdvance]).toEqual([1, 2, 'relay']);
+    stepLivePlay(s, { queueRunner: 'bat' }, 40, main, rng);
+    const { events } = runPlay(s, main, () => ({}), rng, 40);
+    expect(events).toContainEqual({ t: 'safe', runner: 'bat', base: 2 });
+    expect(events).toContainEqual({ t: 'out', runner: 'bat', base: 3 });
+    expect(finishLivePlay(s)).toMatchObject({ batterOut: true, hitBases: 2, outs: 1 });
+    expect(s.relay?.committed).toEqual([]);
+  });
+
+  it('lets both automatic runners finish when the final relay goes wild', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [{ base: 2, charId: 'lead', speed: 6 }], outs: 1, defense: DEFENSE, params: main,
+    });
+    const { events } = runPlay(s, main, () => ({}),
+      () => s.relay?.legs === 1 && !s.relay.delivered ? 0 : 0.5, 40);
+    expect(events).toContainEqual(expect.objectContaining({ t: 'error', kind: 'wild' }));
+    expect(events.some(e => e.t === 'throw')).toBe(false);
+    expect(finishLivePlay(s)).toMatchObject({ outs: 0, baseIds: [null, 'bat', 'lead'] });
+  });
+
+  it('resumes the tag chase if a runner reverses away from the conceded bag', () => {
+    const s = startLivePlay({
+      mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 4 },
+      baseRunners: [], outs: 0, defense: DEFENSE, params: main,
+    });
+    const step = (inputs: LiveInputs = {}) => stepLivePlay(s, inputs, 40, main, () => 0.5);
+    for (let i = 0; i < 200 && !s.relay?.delivered; ++i) step();
+    expect(s.relay?.committed).toEqual([{ id: 'bat', to: 2 }]);
+    const carrier = s.fielders[s.ball.heldBy!];
+    const before = { ...carrier.pos };
+    step({ holdRunner: 'bat' });
+    expect(s.runners[0].to).toBe(1);
+    expect(carrier.pos).toEqual(before);
+    step();
+    expect(carrier.pos).not.toEqual(before);
+    runPlay(s, main, () => ({}));
+    expect(s.relay?.committed).toEqual([]);
+  });
+
   it('never records an out on a relay leg', () => {
     // The safety argument, asserted rather than described: arriveThrow's
     // fielder branch returns before the runner loop, so outs cannot happen
@@ -1240,6 +1448,20 @@ describe('live play: who chases it', () => {
       expect(pos, `mode ${params.manualBaserunning ? 'main' : 'kid'}`).not.toBe('RF');
       expect(pos).not.toBe('P'); // ...and not the pitcher-vacuum either
       expect(['2B', '1B', 'SS']).toContain(pos);
+    }
+  });
+
+  it('lets the pitcher field a direct grounder headed for CF, without taking the gaps', () => {
+    for (const params of [kid, main]) {
+      const s = chaserFor(grounder({ x: 483, y: 224 }), params);
+      expect(s.fielders[s.active].position).toBe('P');
+      for (let n = 0; n < 60 && s.ball.phase === 'rolling'; n++) {
+        stepLivePlay(s, {}, 40, params, () => 0.9);
+      }
+      expect(s.ball.phase).toBe('held');
+      expect(s.fielders[s.active].position).toBe('P');
+      const gap = chaserFor(grounder({ x: 556, y: 224 }), params);
+      expect(gap.fielders[gap.active].position).not.toBe('P');
     }
   });
 
@@ -1738,5 +1960,262 @@ describe('live play: the dive verb (main mode)', () => {
     const { events } = runPlay(s, kid, () => ({ pointer: camp, pointerActive: true, dive: true }));
     expect(events.some((e) => e.t === 'dive')).toBe(false);
     expect(events.some((e) => e.t === 'diveMiss')).toBe(false);
+  });
+});
+
+describe('offensive runner decisions', () => {
+  const params = resolveLiveParams('main');
+  const fly: Launch = { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 2583, rollSpeed: 0, homer: false };
+  const play = (base: 1 | 2 | 3, outs = 0, launch = fly) => startLivePlay({
+    mode: 'offense', launch, batter: { charId: 'bat', speed: 5 },
+    baseRunners: [{ base, charId: 'lead', speed: 5 }], defense: DEFENSE, outs, params,
+  });
+  it('reads the fly with one out and goes on contact with two', () => {
+    const wait = play(1, 1);
+    expect(wait.runners[0].to).toBe(1);
+    expect(play(1, 2).runners[0].to).toBe(2);
+    expect(finishLivePlay(runPlay(wait, params, () => ({}), () => 0.9).s).outs).toBe(1);
+  });
+  it('the batter runs on a high fly and waits short of an occupied first', () => {
+    const s = play(1, 0, { ...fly, hangMs: 6000 });
+    for (let i = 0; i < 100; i++) stepLivePlay(s, {}, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(1);
+    expect(s.runners[1].progress).toBeGreaterThan(0);
+    expect(s.runners[1].from).toBe(0);
+    expect(s.runners[1].to).toBe(1);
+  });
+  it('an explicit team order overrides a fly read but respects an individual hold', () => {
+    const s = play(1);
+    stepLivePlay(s, { run: true }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(2);
+    const held = play(1);
+    stepLivePlay(held, { holdRunner: 'lead' }, 50, params, () => 0.9);
+    stepLivePlay(held, { run: true }, 50, params, () => 0.9);
+    expect(held.runners[0].to).toBe(1);
+  });
+  it('keeps an outfield pickup live so a runner can go on a later tap', () => {
+    const s = play(2);
+    s.runners[1].done = 'out';
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { x: 480, y: 230 };
+    s.ball.pos = { ...s.fielders[s.active].pos };
+    stepLivePlay(s, {}, 50, params, () => 0.9);
+    expect(s.phase).toBe('live');
+    stepLivePlay(s, { sendRunner: 'lead' }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(3);
+  });
+  it('distinguishes a deep loose ball from a manual send, a hold and a force', () => {
+    for (const input of [{}, { sendRunner: 'lead' }, { holdRunner: 'lead' }]) {
+      const s = play(2);
+      s.ball.phase = 'rolling';
+      s.ball.pos = { x: 380, y: 201 };
+      stepLivePlay(s, input, 50, params, () => 0.9);
+      expect(s.runners[0].to).toBe(input.holdRunner ? 2 : 3);
+      expect(s.runners[0].autoAdvance).toBe(input.sendRunner || input.holdRunner ? undefined : 'deep');
+      runPlay(s, params, () => ({}));
+      expect(s.runners[0].autoAdvance).toBeUndefined();
+    }
+    expect(play(1, 0, grounderToShort).runners[0].autoAdvance).toBeUndefined();
+  });
+  it('a hold cannot undo a force on the ground', () => {
+    const s = play(1, 0, grounderToShort);
+    stepLivePlay(s, { holdRunner: 'lead' }, 50, params, () => 0.9);
+    expect(s.runners[0].to).toBe(2);
+  });
+});
+
+describe('orders while approaching a bag', () => {
+  const params = resolveLiveParams('main');
+  const setup = (outs = 0, base?: 1 | 2 | 3) => startLivePlay({
+    mode: 'offense', launch: { type: 'fly', landing: { x: 480, y: 235 }, hangMs: 6000, rollSpeed: 0, homer: false },
+    batter: { charId: 'bat', speed: 5 },
+    baseRunners: base ? [{ base, charId: 'lead', speed: 9 }] : [], defense: DEFENSE, outs, params,
+  });
+  const tick = (s: LivePlayState, input: LiveInputs = {}) => stepLivePlay(s, input, 50, params, () => 0.95);
+  it('warns about a risky stretch without taking away send or cancel', () => {
+    const s = setup();
+    const r = s.runners[0];
+    expect(extraBaseAdvice(s, params)).toBeUndefined(); // airborne
+    s.ball.phase = 'rolling';
+    s.ball.pos = { x: 380, y: 201 };
+    r.progress = 0.45;
+    const before = structuredClone(s);
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: true });
+    expect(s).toEqual(before);
+    tick(s, { queueRunner: 'bat' });
+    expect(r.queued).toBe(true);
+    expect(extraBaseAdvice(s, params)?.risky).toBe(true);
+    tick(s, { holdRunner: 'bat' });
+    expect(r.queued).toBe(false);
+    expect(r.hold).toBe(true);
+  });
+  it('reads the remaining leg against a relay and skips automatic or unavailable turns', () => {
+    const s = setup();
+    const r = s.runners[0];
+    s.ball.phase = 'held';
+    s.relay = { cutoff: 3, spot: SECOND, legs: 0, delivered: false, committed: [] };
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: true });
+    r.progress = 0.95;
+    expect(extraBaseAdvice(s, params)).toEqual({ base: 2, risky: false });
+    r.from = 1;
+    r.to = 2;
+    r.autoAdvance = 'relay';
+    expect(extraBaseAdvice(s, params)).toBeUndefined();
+    const occupied = setup(0, 2);
+    occupied.ball.phase = 'rolling';
+    expect(extraBaseAdvice(occupied, params)?.base).toBe(3);
+    occupied.flyCaught = true;
+    expect(extraBaseAdvice(occupied, params)).toBeUndefined();
+  });
+  it('rounds first once without another tap, even on a last-frame order', () => {
+    for (const fraction of [0, .999]) {
+      const s = setup();
+      const r = s.runners[0];
+      r.progress = fraction;
+      tick(s, { queueRunner: 'bat' });
+      if (!fraction) expect(r.queued).toBe(true);
+      for (let i = 0; i < 110 && r.from === 0; i++) tick(s);
+      expect([r.from, r.to, r.queued]).toEqual([1, 2, false]);
+    }
+  });
+  it('cancels a turn, and a blocked destination does not open a delayed order', () => {
+    for (const blocked of [false, true]) {
+      const s = setup(0, blocked ? 2 : undefined);
+      const r = s.runners.find(o => o.isBatter)!;
+      tick(s, { queueRunner: 'bat' });
+      if (!blocked) tick(s, { holdRunner: 'bat' });
+      for (let i = 0; i < 110 && r.from === 0; ++i) tick(s);
+      expect(r.queued).toBeFalsy();
+      expect([r.from, r.to]).toEqual([1, 1]);
+    }
+  });
+  it('waits for the catch before announcing any runs, but still scores on a drop', () => {
+    for (const caught of [true, false]) {
+      const s = setup(2, 3);
+      let firstGrab = true;
+      const { events } = runPlay(s, params, p => p.elapsed === 0 ? { sendRunner: 'lead' } : {}, () => {
+        const drop = firstGrab && !caught;
+        firstGrab = false;
+        return drop ? 0.01 : 0.95;
+      });
+      expect(s.elapsed).toBeLessThan(params.maxPlayMs);
+      expect(s.flyCaught).toBe(caught);
+      expect(events.filter(e => e.t === 'score')).toHaveLength(caught ? 0 : 1);
+      expect(s.runs).toBe(caught ? 0 : 1);
+    }
+  });
+  it('does not credit a runner who crosses before a third-out force at first', () => {
+    const s = setup(2, 3);
+    const [lead, bat] = s.runners;
+    s.ball.phase = 'rolling';
+    s.ball.pos = { ...SECOND };
+    lead.to = 4;
+    lead.legMs = 1;
+    tick(s);
+    expect(lead.done).toBe('scored');
+    expect(s.events.some(e => e.t === 'score')).toBe(false);
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { ...FIRST };
+    s.ball.pos = { ...FIRST };
+    tick(s);
+    expect(bat.done).toBe('out');
+    expect(s.phase).toBe('done');
+    expect(s.runs).toBe(0);
+  });
+  it('keeps the force at second after a faster batter reaches first', () => {
+    const s = setup(2, 1);
+    const [lead, bat] = s.runners;
+    bat.from = bat.to = 1;
+    lead.to = 2;
+    lead.legMs = 3000;
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { ...SECOND };
+    s.ball.pos = { ...SECOND };
+    tick(s);
+    expect(lead.done).toBe('out');
+    expect(s.phase).toBe('done');
+    expect(finishLivePlay(s)).toMatchObject({
+      hitBases: 0, batterOut: false, bases: [true, false, false], description: 'RUNNER OUT!',
+    });
+  });
+
+  it('credits a real hit when a teammate is tagged on an optional advance', () => {
+    const s = setup(2, 2);
+    const [lead, bat] = s.runners;
+    bat.from = bat.to = 1;
+    lead.to = 3;
+    lead.legMs = 3000;
+    lead.progress = 0.5;
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { x: (SECOND.x + THIRD.x) / 2, y: (SECOND.y + THIRD.y) / 2 };
+    s.ball.pos = { ...s.fielders[s.active].pos };
+    tick(s);
+    expect(lead.done).toBe('out');
+    expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, batterOut: false, outs: 1 });
+  });
+
+  it('races to a nearby own bag at normal speed instead of throwing to an empty base', () => {
+    for (const late of [false, true]) {
+      const s = setup();
+      s.mode = 'defense';
+      s.active = s.fielders.findIndex(f => f.position === '1B');
+      const f = s.fielders[s.active];
+      f.pos = { x: FIRST.x - 65, y: FIRST.y };
+      f.hasBall = true;
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.ball.pos = { ...f.pos };
+      s.runners[0].progress = late ? 0.98 : 0.1;
+      expect(canCarryTo(s, 1)).toBe(true);
+      expect(canCarryTo(s, 2)).toBe(false);
+      tick(s, { throwTo: { base: 1, power: 0.51 } });
+      expect(s.carryTo).toBe(1);
+      expect(s.events.some(e => e.t === 'throw')).toBe(false);
+      const before = { ...f.pos };
+      tick(s);
+      expect(dist(f.pos, before)).toBeGreaterThan(0);
+      expect(dist(f.pos, before)).toBeLessThanOrEqual(params.fielderSpeed * 0.05 + 0.001);
+      expect(s.ball.pos).toEqual(f.pos);
+      const { events } = runPlay(s, params, () => ({}));
+      expect(events.some(e => e.t === 'throw')).toBe(false);
+      expect(finishLivePlay(s).batterOut).toBe(!late);
+    }
+  });
+
+  it('takes the force without throwing at the carrier’s own feet', () => {
+    for (const manual of [true, false]) {
+      const s = setup(2);
+      s.mode = 'defense';
+      s.elapsed = params.autoThrowMs + 100;
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.fielders[s.active].pos = { ...FIRST };
+      s.ball.pos = { ...FIRST };
+      tick(s, manual ? { throwTo: { base: 1, power: 1 } } : {});
+      expect(s.events.some(e => e.t === 'throw')).toBe(false);
+      expect(s.runners[0].done).toBe('out');
+    }
+  });
+
+  it('gives a shallow outfielder pickup a decision window without slowing routine infield plays', () => {
+    for (const pos of ['CF', 'SS']) {
+      const s = setup(0, 1);
+      s.runners[1].done = 'out';
+      s.active = s.fielders.findIndex(f => f.position === pos);
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.fielders[s.active].pos = { x: 480, y: 350 };
+      s.ball.pos = { ...s.fielders[s.active].pos };
+      for (let i = 0; i < 8; i++) tick(s);
+      expect(s.phase).toBe(pos === 'CF' ? 'live' : 'done');
+      if (pos === 'CF') {
+        tick(s, { sendRunner: 'lead' });
+        expect(s.runners[0].to).toBe(2);
+      }
+    }
   });
 });

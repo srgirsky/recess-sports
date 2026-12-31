@@ -12,7 +12,7 @@
 
 import type { Character } from '../data/types';
 import type { SwingBand } from './atbat';
-import { PITCH_TIMING, WILD_PITCH_CHANCE, PITCHES, QUIRKS } from '../config';
+import { PITCH_METER_MS, PITCH_NOMINAL_ERROR_MS, PITCH_TIMING, WILD_PITCH_CHANCE, PITCHES, QUIRKS } from '../config';
 import { ballBumpFor, cpuBlindBand, leansIn, neverSwings, planForBatter } from './quirks';
 import { distOffZone, edgeFactor, type PitchPlan } from './pitchkind';
 
@@ -25,6 +25,13 @@ export function pitchBandFromError(errorMs: number): PitchBand {
   if (e <= PITCH_TIMING.GOOD) return 'good';
   if (e <= PITCH_TIMING.WEAK) return 'weak';
   return 'wild';
+}
+
+// An idle timeout uses an ordinary release. A real tap keeps its signed timing error.
+export function pitchRelease(tappedAtMs?: number) {
+  const automatic = tappedAtMs === undefined;
+  const error = automatic ? PITCH_NOMINAL_ERROR_MS.good : tappedAtMs - PITCH_METER_MS;
+  return { band: pitchBandFromError(error), error, automatic };
 }
 
 const PITCH_ORDER: PitchBand[] = ['wild', 'weak', 'good', 'perfect'];

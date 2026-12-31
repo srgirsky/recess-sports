@@ -27,8 +27,6 @@ import type { Json } from './jsonDelta';
 import { FrameEncoder, RemoteGame, type FrameMsg } from './frameWire';
 import { joinInputs, sanitizeInputs, type Side } from './inputWire';
 
-/** How long the host waits past its own clock for the guest's answer, seconds. */
-export const NET_GRACE_SEC = 1.5;
 /** The guest's steering pointer is streamed no faster than this, ms. */
 export const POINTER_SEND_MS = 50;
 
@@ -42,7 +40,7 @@ export type Cue =
 export type SeatSend = (k: string, d?: unknown) => void;
 
 /** The verbs that are one event each: sent once, cleared by the next advance. */
-const ONE_SHOTS = ['dive', 'throwTo', 'sendRunner', 'holdRunner', 'swing', 'pitch', 'throwDown', 'pickoff'] as const;
+const ONE_SHOTS = ['dive', 'throwTo', 'queueRunner', 'sendRunner', 'holdRunner', 'swing', 'pitch', 'throwDown', 'pickoff'] as const;
 
 export class OnlineSeat {
   /** Host: the guest's verbs, waiting for the sim to read them. */
@@ -177,8 +175,11 @@ export class OnlineSeat {
       if (inputs.shift) out.shift = inputs.shift;
     }
     const p = inputs.pointer;
-    if (!p) this.lastPointer = null;
-    else if (
+    if (!p) {
+      // Release is an input too. Never throttle it behind the last drag.
+      if (this.lastPointer) out.pointer = null;
+      this.lastPointer = null;
+    } else if (
       (!this.lastPointer || this.lastPointer.x !== p.x || this.lastPointer.z !== p.z) &&
       nowMs - this.lastPointerAt >= POINTER_SEND_MS
     ) {
@@ -220,6 +221,9 @@ export class OnlineSeat {
       if (k === 'in') {
         const clean = sanitizeInputs(d);
         Object.assign(this.remote, clean);
+        if (typeof d === 'object' && d !== null && (d as { pointer?: unknown }).pointer === null) {
+          delete this.remote.pointer;
+        }
         if (typeof d === 'object' && d !== null && (d as { steal?: unknown }).steal === false) {
           delete this.remote.steal;
         }

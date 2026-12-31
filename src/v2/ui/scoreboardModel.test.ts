@@ -136,7 +136,8 @@ describe("★ the pip capacities are the sim's, not a guess", () => {
       const m = scoreboardModel(f, TEAMS, names);
       if (m.balls.lit !== f.balls) clamped.push(`balls ${f.balls} > ${MAX_BALLS}`);
       if (m.strikes.lit !== f.strikes) clamped.push(`strikes ${f.strikes} > ${MAX_STRIKES}`);
-      if (m.outs.lit !== f.outs) clamped.push(`outs ${f.outs} > ${MAX_OUTS}`);
+      const outs = f.outs + (f.phase === 'live' ? f.play!.retirements.length : 0);
+      if (m.outs.lit !== outs) clamped.push(`outs ${outs} > ${MAX_OUTS}`);
       peak.balls = Math.max(peak.balls, f.balls);
       peak.strikes = Math.max(peak.strikes, f.strikes);
       peak.outs = Math.max(peak.outs, f.outs);
@@ -192,6 +193,23 @@ describe('the model reads a frame', () => {
     expect(m.home.name).toBe('COMETS');
     expect(m.away.runs).toBe(frame.awayScore);
     expect(m.home.runs).toBe(frame.homeScore);
+  });
+
+  it('posts confirmed runs during the play and clears the scored runner without counting them twice', () => {
+    const play = { runs: 1, outs: 1, pendingRuns: ['unconfirmed'], runners: [
+      { from: 4, to: 4, done: 'scored' }, { from: 1, to: 2, done: null },
+    ] } as LiveFrame['play'];
+    for (const half of ['top', 'bottom'] as const) {
+      const live: LiveFrame = { ...frame, phase: 'live', half, play, bases: [false, false, true] };
+      const model = scoreboardModel(live, TEAMS, names);
+      expect(model.bases).toEqual([true, false, false]);
+      expect(model.outs.lit).toBe(live.outs + 1);
+      expect(model.away.runs).toBe(live.awayScore + Number(half === 'top'));
+      expect(model.home.runs).toBe(live.homeScore + Number(half === 'bottom'));
+      const after = scoreboardModel({ ...live, phase: 'between', awayScore: model.away.runs,
+        homeScore: model.home.runs }, TEAMS, names);
+      expect(after.away.runs + after.home.runs).toBe(live.awayScore + live.homeScore + 1);
+    }
   });
 
   it('resolves ids to names through the injected lookup, never a global', () => {

@@ -62,6 +62,15 @@ describe('★ the held features add events, and those make a sound too', () => {
 });
 
 describe('★ every event the sim can emit makes a sound', () => {
+  it('calls the runner out rather than calling the whole play safe', () => {
+    const mixed = EVENTS.filter(e => e.t === 'contact' && e.hit !== 'out' && e.play?.outs.length);
+    expect(mixed.length).toBeGreaterThan(0);
+    for (const e of mixed) expect(announceFor(e)?.kind).toBe('outRace');
+    const tags = EVENTS.filter(e => e.t === 'pa' && e.outAdvancing);
+    expect(tags.length).toBeGreaterThan(0);
+    for (const e of tags) expect(cuesForEvent(e)).toEqual(['pop']);
+  });
+
   it('★ leaves no pitch and no contact silent', () => {
     // The failure this catches is a cue table that has drifted from the union —
     // a new `PitchResult` kind, or a renamed one, falls straight through and

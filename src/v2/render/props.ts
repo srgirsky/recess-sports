@@ -175,19 +175,20 @@ export function attachGloveProp(view: { bones: readonly { name: string; add(o: O
 }
 
 /** The band's tube, proud of a reference forearm (~0.07ft radius). */
-export const TEAM_BAND_RADIUS_FT = 0.1;
-export const TEAM_BAND_WIDTH_FT = 0.12;
+export const TEAM_BAND_RADIUS_FT = 0.13;
+export const TEAM_BAND_WIDTH_FT = 0.32;
 
 /**
- * A WRISTBAND, not an armband: most kids wear sleeves over the upper arm, and
+ * Forearm cuffs on both arms. Most kids wear sleeves over the upper arm and
  * a band mounted there vanished inside the sleeve geometry on the first
- * painted check. Forearms are bare on nearly every outfit, and a wristband on
- * the throwing arm is the most baseball accessory there is.
+ * painted check. The two cuffs share one geometry and follow the forearms through every pose.
  */
-const TEAM_BAND_ALONG_ARM_FT = 0.38;
+const TEAM_BAND_ALONG_ARM_FT = 0.245;
 
 export const TEAM_BAND_ANCHOR_BONE = 'RightForeArm';
 export const TEAM_BAND_PROP_NAME = 'prop_team_band';
+// Both cuffs follow their own forearm, with a single dress/undress lifecycle.
+const oppositeCuff = new WeakMap<Object3D, Object3D>();
 
 let bandGeometry: CylinderGeometry | null = null;
 let bandTrimGeometry: CylinderGeometry | null = null;
@@ -199,7 +200,7 @@ function bandParts(colorHex: number) {
   // white edges are what keep the team colour legible when a kid's own
   // sleeve happens to BE the team colour (first painted check: a blue band
   // on Ace's blue cuff read as nothing at all).
-  bandGeometry ??= new CylinderGeometry(TEAM_BAND_RADIUS_FT + 0.006, TEAM_BAND_RADIUS_FT + 0.006, TEAM_BAND_WIDTH_FT * 0.55, 10, 1, true);
+  bandGeometry ??= new CylinderGeometry(TEAM_BAND_RADIUS_FT + 0.006, TEAM_BAND_RADIUS_FT + 0.006, TEAM_BAND_WIDTH_FT * 0.79, 10, 1, true);
   bandTrimGeometry ??= new CylinderGeometry(TEAM_BAND_RADIUS_FT, TEAM_BAND_RADIUS_FT, TEAM_BAND_WIDTH_FT, 10, 1, true);
   bandTrimMaterial ??= makeToonMaterial({ color: 0xf6f2e8 });
   let material = bandMaterials.get(colorHex);
@@ -211,7 +212,7 @@ function bandParts(colorHex: number) {
 }
 
 /**
- * A team-coloured armband on the throwing arm, hidden until a team dresses it.
+ * Team-coloured cuffs, hidden until a team dresses the player.
  *
  * ★ THE TEAM HAS TO READ WITHOUT REPAINTING THE KID. A finished signature
  * palette is identity, not team paint (`render/CLAUDE.md`), and the one
@@ -219,7 +220,7 @@ function bandParts(colorHex: number) {
  * disappears at field distance — so a "Purple Tigers" game showed no purple
  * anywhere (2026-08-24 review; Seth's call: identity stays, accents get
  * louder). The band is a PROP like the bat and the mitt: one shared tube, one
- * toon material per palette colour, parented to the arm bone so it rides
+ * toon material per palette colour, parented to each forearm bone so it rides
  * every clip for free. `GameView` shows and tints it from `teamUniforms` —
  * a kid with no team (the draft pod, spectators) never wears one.
  */
@@ -235,11 +236,21 @@ export function attachTeamBandProp(view: {
   holder.rotation.z = Math.PI / 2;
   holder.visible = false;
   anchor.add(holder);
+  const left = view.bones.find(b => b.name === 'LeftForeArm');
+  if (left) {
+    const other = holder.clone();
+    other.name += '_left';
+    other.position.x *= -1;
+    left.add(other);
+    oppositeCuff.set(holder, other);
+  }
   return holder;
 }
 
 /** Dress (or undress) an attached band in a team colour. */
 export function paintTeamBand(band: Object3D, colorHex: number | null): void {
+  const other = oppositeCuff.get(band);
+  if (other) paintTeamBand(other, colorHex);
   const holder = band as Group;
   if (colorHex === null) {
     holder.visible = false;

@@ -109,15 +109,27 @@ export function scoreboardModel(
   you: 'bat' | 'pitch' | null = null
 ): ScoreboardModel {
   const batting = battingSide(frame.half);
+  // Until the inning folds, the frame still carries the pre-contact
+  // totals. Only confirmed runs count here. A pending force can erase
+  // a provisional crossing, and the next frame already has the new score.
+  const live = frame.phase === 'live' ? frame.play : null;
+  const runs = live?.runs ?? 0;
+  const bases: ScoreboardModel['bases'] = live ? [false, false, false] : [...frame.bases];
+  if (live) for (const r of live.runners) {
+    if (r.done) continue;
+    // Keep the last bag through a turn back. Reversing swaps both ends.
+    const bag = Math.min(r.from, r.to);
+    if (bag >= 1 && bag <= 3) bases[bag - 1] = true;
+  }
   return {
-    away: { name: teams.away, runs: frame.awayScore, batting: batting === 'away' },
-    home: { name: teams.home, runs: frame.homeScore, batting: batting === 'home' },
+    away: { name: teams.away, runs: frame.awayScore + (batting === 'away' ? runs : 0), batting: batting === 'away' },
+    home: { name: teams.home, runs: frame.homeScore + (batting === 'home' ? runs : 0), batting: batting === 'home' },
     inning: frame.inning,
     half: frame.half,
     balls: pips(frame.balls, MAX_BALLS),
     strikes: pips(frame.strikes, MAX_STRIKES),
-    outs: pips(frame.outs, MAX_OUTS),
-    bases: [frame.bases[0], frame.bases[1], frame.bases[2]],
+    outs: pips(frame.outs + (live?.outs ?? 0), MAX_OUTS),
+    bases,
     batter: names(frame.batterId),
     pitcher: names(frame.pitcherId),
     you,

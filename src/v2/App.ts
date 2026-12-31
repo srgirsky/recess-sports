@@ -29,16 +29,17 @@ import { DEFAULT_INNINGS, GameView } from './game/GameView';
 import type { VenueId } from './sim/field';
 import { parseSkill, type Skill } from './sim/assist';
 import { loadCoachCounts, loadSkill, saveCoachCounts, saveSkill } from './ui/skillStore';
+import { openingOrder } from '../systems/lineup';
+import { neverSwings } from './sim/quirks';
 import { Coach } from './ui/coachModel';
 import { Router } from './ui/Router';
 import { TitleScreen } from './ui/screens/TitleScreen';
 import { PauseScreen } from './ui/screens/PauseScreen';
-import { DraftScreen } from './ui/screens/DraftScreen';
-import { LobbyScreen } from './ui/screens/LobbyScreen';
+import type { DraftScreen as DraftView } from './ui/screens/DraftScreen';
+import type { LobbyScreen } from './ui/screens/LobbyScreen';
 import { NoticeScreen } from './ui/screens/NoticeScreen';
-import { OnlineMatch, type OnlineHooks } from './net/OnlineMatch';
+import type { OnlineMatch, OnlineHooks } from './net/OnlineMatch';
 import { VENUE_GEOMETRY } from './sim/field';
-import { TeamScreen } from './ui/screens/TeamScreen';
 import {
   TEAM_COLOR_NAMES,
   getTeamIdentity,
@@ -54,25 +55,23 @@ import { MuteButton } from './ui/MuteButton';
 import type { SessionLog } from './ui/sessionLog';
 import { isLogEnabled } from './ui/sessionLogEnabled';
 import { ROSTER, getCharacter } from '../data/characters';
+import { completeDraft, startDraft } from './ui/draftSession';
 import { makeRng } from './sim/rng';
 import { getGamesPlayed, readPickRates, recordGamePlayed } from '../systems/picklog';
 import { getAlbum, recordAlbumGame, recordTrophy } from '../systems/album';
 import type { GameResult } from './sim/game';
-import { ClubhouseScreen } from './ui/screens/ClubhouseScreen';
 import { clubhouseModel } from './ui/clubhouseModel';
-import { StrategyScreen } from './ui/screens/StrategyScreen';
 import {
   clearSeason,
   getSeason,
-  isWeekOver,
+  recordFinal,
   newSeason,
   recordSeasonGame,
   saveSeason,
   type SeasonState,
 } from '../systems/season';
-import { SeasonScreen } from './ui/screens/SeasonScreen';
+import type { leagueMatchup } from '../systems/leagueProgress';
 import { statEventsFromLines } from './ui/seasonModel';
-import { CustomPlayerScreen } from './ui/screens/CustomPlayerScreen';
 import {
   customPlayerCharacter,
   loadCustomPlayer,
@@ -100,7 +99,7 @@ export class App {
   /** The draft/setup is creating a new week rather than an exhibition. */
   private seasonDraft = false;
   /** The game currently under the canvas belongs to this week. */
-  private seasonGame = false;
+  private seasonGame: ReturnType<typeof leagueMatchup> = null;
   private season: SeasonState | null = null;
   /**
    * The player's colours. Read from `recess_team` — the SAME key v1 writes, so
@@ -118,7 +117,7 @@ export class App {
   private customPlayer: Character | null = this.customProfile
     ? customPlayerCharacter(this.customProfile)
     : null;
-  private activeMode: 'pickup' | 'season' | ExtraModeId = 'pickup';
+  private activeMode: 'pickup' | 'auto' | 'season' | ExtraModeId = 'pickup';
   /** The online match in progress — lobby to GOOD GAME — or null. */
   private match: OnlineMatch | null = null;
   private lobby: LobbyScreen | null = null;
@@ -202,7 +201,8 @@ export class App {
           this.log?.end('quit');
           this.game.setPaused(false);
           this.showTitle();
-        }
+        },
+        (line) => this.sound.sayCoach(line)
       )
     );
   }
@@ -228,8 +228,11 @@ export class App {
     this.leaveOnline();
     this.rosters = null;
     this.seasonDraft = false;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.season = null;
+    if (this.activeMode === 'auto') {
+      this.skill = parseSkill(new URLSearchParams(location.search).get('skill') ?? loadSkill());
+    }
     this.activeMode = 'pickup';
     this.game.setControlMode('both');
     this.router.show(
@@ -258,23 +261,52 @@ export class App {
         () => {
           this.sound.start();
           this.showModes();
+        },
+        undefined,
+        () => {
+          // T-Ball goes straight to setup. Auto picks never count as votes.
+          this.sound.start();
+          const rng = makeRng(`draft-${this.seedBase()}-${this.gameNo}`);
+          const captain = this.customPlayer?.id;
+          const fresh = startDraft(ROSTER.map(c => c.id), captain ? { player: captain, rng } : undefined);
+          const teams = completeDraft(fresh, rng);
+          this.rosters = { away: this.defaultOrder(teams.playerTeam), home: teams.aiTeam };
+          this.activeMode = 'auto';
+          this.skill = 'tball';
+          this.showTeam();
         }
       )
     );
   }
 
   /** The five-day schedule, resumed from the shared `recess_season` key. */
-  private showSeason(season: SeasonState): void {
+  private async showSeason(season: SeasonState): Promise<void> {
+    // Load the standings and championship only when a player opens the league.
+    this.router.show(new NoticeScreen('🏆', 'SEASON'));
+    const league = await import('./ui/screens/SeasonScreen').catch(() => null);
+    if (!league) {
+      this.router.show(new NoticeScreen('🏆', 'TRY AGAIN', 'YOUR WEEK IS SAVED', {
+        label: 'HOME', onTap: () => this.showTitle(),
+      }));
+      return;
+    }
+    const { SeasonScreen, leagueMatchup, nextWeek } = league;
     this.game.setScreenCue('DEEP');
     this.season = season;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.identity = season.identity;
     this.router.show(
       new SeasonScreen(
         season,
-        () => this.startSeasonGame(season),
-        (awardIds) => {
+        () => this.startSeasonGame(season, leagueMatchup(season)),
+        (awardIds, advance) => {
           for (const id of awardIds) recordTrophy(id);
+          if (advance) {
+            const week = nextWeek(season, makeRng(`league-${this.seedBase()}-${season.career?.week ?? 1}`));
+            saveSeason(week);
+            this.showSeason(week);
+            return;
+          }
           clearSeason();
           this.showTitle();
         },
@@ -283,22 +315,43 @@ export class App {
     );
   }
 
-  private startSeasonGame(season: SeasonState): void {
-    if (isWeekOver(season)) return;
+  private startSeasonGame(season: SeasonState, game: ReturnType<typeof leagueMatchup>): void {
+    if (this.seasonGame || !game) return;
     this.season = season;
-    this.seasonGame = true;
+    this.seasonGame = game;
     this.activeMode = 'season';
     this.game.setControlMode('both');
     this.identity = season.identity;
     this.rosters = {
-      away: [...season.playerTeam],
-      home: [...season.rivalTeams[season.gameIndex]],
+      away: [...game.away],
+      home: [...game.home],
     };
     void this.playBall();
   }
 
+  /** Only opening a side room pays for its code. A late response cannot
+   * reopen a menu that has since been replaced by another screen. */
+  private async loadRoom<T>(icon: string, title: string, load: () => Promise<T>): Promise<T | null> {
+    const pending = new NoticeScreen(icon, title);
+    this.router.show(pending);
+    try {
+      const room = await load();
+      return this.router.showing === pending ? room : null;
+    } catch {
+      if (this.router.showing === pending) {
+        this.router.show(new NoticeScreen(icon, 'TRY AGAIN', 'CHECK YOUR CONNECTION', {
+          label: 'HOME', onTap: () => this.showTitle(),
+        }));
+      }
+      return null;
+    }
+  }
+
   /** Personal records and stickers, read from the same stores v1 maintains. */
-  private showClubhouse(): void {
+  private async showClubhouse(): Promise<void> {
+    const room = await this.loadRoom('🏠', 'CLUBHOUSE', () => import('./ui/screens/ClubhouseScreen'));
+    if (!room) return;
+    const { ClubhouseScreen } = room;
     this.game.setScreenCue('PITCH_HERO');
     const rosterOrder = ROSTER.map((c) => c.id);
     this.router.show(
@@ -313,7 +366,10 @@ export class App {
     );
   }
 
-  private showCustomPlayer(): void {
+  private async showCustomPlayer(): Promise<void> {
+    const room = await this.loadRoom('🧢', 'MAKE A PLAYER', () => import('./ui/screens/CustomPlayerScreen'));
+    if (!room) return;
+    const { CustomPlayerScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new CustomPlayerScreen(
@@ -343,7 +399,7 @@ export class App {
     if (mode === 'online') return this.showLobby();
     this.activeMode = mode;
     this.seasonDraft = false;
-    this.seasonGame = false;
+    this.seasonGame = null;
     this.season = null;
     const option = EXTRA_MODES.find((entry) => entry.id === mode)!;
     this.game.setControlMode(option.controls);
@@ -362,7 +418,10 @@ export class App {
     // The person is AWAY in every mode that seats them (`humanSideOf`), so
     // their own kid goes on that team — never the one they pitch against.
     if (this.customPlayer && mode !== 'watch') away[0] = this.customPlayer.id;
-    this.rosters = { away, home };
+    this.rosters = {
+      away: mode === 'watch' ? away : this.defaultOrder(away),
+      home: mode === 'versus' ? this.defaultOrder(home) : home,
+    };
     await this.playBall();
   }
 
@@ -374,7 +433,10 @@ export class App {
    * than mean the greedy value function. `draftSession.ts` owns that rule and a
    * test asserts the exact set of ids counted.
    */
-  private showDraft(): void {
+  private async showDraft(): Promise<void> {
+    const room = await this.loadRoom('⚾', 'PICK YOUR TEAM', () => import('./ui/screens/DraftScreen'));
+    if (!room) return;
+    const { DraftScreen } = room;
     this.activeMode = this.seasonDraft ? 'season' : 'pickup';
     this.game.setControlMode('both');
     this.game.setScreenCue('DEEP');
@@ -384,8 +446,8 @@ export class App {
         makeRng(`draft-${this.seedBase()}-${this.gameNo}`),
         (c) => this.sound.sayDraft(c),
         (playerTeam, aiTeam) => {
-          this.rosters = { away: playerTeam, home: aiTeam };
-          // The batting order is a choice, not a gate: the drafted order bats
+          this.rosters = { away: this.defaultOrder(playerTeam), home: aiTeam };
+          // The batting order is a choice. The suggested order bats
           // unless the player opens BATTING ORDER on the team screen
           // (maintainer decision, 2026-09-29).
           this.showTeam();
@@ -399,9 +461,18 @@ export class App {
     );
   }
 
+  /** Only the first automatic order moves a take-only batter out of leadoff. */
+  private defaultOrder(ids: string[]): string[] {
+    if (new URLSearchParams(location.search).get('stories') === '0') return ids;
+    return openingOrder(ids, (id) => neverSwings(this.lookup(id)));
+  }
+
   /** One real strategy decision: the human batting order handed to the sim. */
-  private showStrategy(): void {
+  private async showStrategy(): Promise<void> {
     if (!this.rosters) return;
+    const room = await this.loadRoom('📋', 'BATTING ORDER', () => import('./ui/screens/StrategyScreen'));
+    if (!room || !this.rosters) return;
+    const { StrategyScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new StrategyScreen(
@@ -418,7 +489,10 @@ export class App {
   }
 
   /** Colours and a logo, which together are the team's spoken name. */
-  private showTeam(): void {
+  private async showTeam(): Promise<void> {
+    const room = await this.loadRoom('⚾', 'GAME SETUP', () => import('./ui/screens/TeamScreen'));
+    if (!room) return;
+    const { TeamScreen } = room;
     this.game.setScreenCue('PLAY');
     this.router.show(
       new TeamScreen(
@@ -467,7 +541,8 @@ export class App {
           saveSkill(k);
           this.game.setSkill(k);
         },
-        () => this.showStrategy()
+        () => this.showStrategy(),
+        (line) => this.sound.sayCoach(line)
       )
     );
   }
@@ -481,7 +556,7 @@ export class App {
 
   private rival(): TeamIdentity {
     if (this.seasonGame && this.season) {
-      return this.season.rivals[this.season.gameIndex] ?? pickRival(this.identity, this.gameNo);
+      return this.season.rivals[this.seasonGame.opponent];
     }
     return pickRival(this.identity, this.gameNo);
   }
@@ -540,32 +615,35 @@ export class App {
     // nobody played over the PLAY button. If a screen is up, the game on the
     // canvas is scenery.
     if (this.router.showing) return;
+    const playerIds = this.rosters?.[this.game.humanSide] ?? [];
     const model = resultModel(
       result,
       { ...this.game.teams, you: this.game.humanSide },
-      [...ROSTER.map((c) => c.id), ...(this.customPlayer ? [this.customPlayer.id] : [])]
+      [...ROSTER.map((c) => c.id), ...(this.customPlayer ? [this.customPlayer.id] : [])],
+      this.activeMode === 'versus' || this.activeMode === 'watch' ? [] : playerIds
     );
+    model.uniforms = Object.fromEntries(Object.keys(result.lines).map(id => [id, this.game.uniformFor(id)]));
     // One completed v2 game advances the SAME sticker book v1 shows. Only the
     // human roster counts: CPU picks are neither votes nor earned stickers.
-    const playerIds = this.rosters?.[this.game.humanSide] ?? [];
     // An online game was drafted by a person too — it earns stickers like any
     // other drafted game, for the nine on THIS device's side.
     const isProgressGame =
-      this.activeMode === 'pickup' || this.activeMode === 'season' || this.activeMode === 'online';
+      this.activeMode === 'pickup' || this.activeMode === 'season' || this.activeMode === 'auto' || this.activeMode === 'online';
     if (isProgressGame) {
       const authored = new Set(ROSTER.map((c) => c.id));
       recordAlbumGame(playerIds.filter((id) => authored.has(id)), model.verdict === 'win');
     }
     let completedWeek: SeasonState | null = null;
     if (this.activeMode === 'season' && this.seasonGame && this.season) {
-      completedWeek = recordSeasonGame(
-        this.season,
-        model.verdict === 'win' ? 'W' : model.verdict === 'loss' ? 'L' : 'T',
-        statEventsFromLines(result.lines)
-      );
+      const game = this.seasonGame;
+      const verdict = model.verdict === 'win' ? 'W' : model.verdict === 'loss' ? 'L' : 'T';
+      const events = statEventsFromLines(result.lines);
+      completedWeek = game.final
+        ? recordFinal(this.season, game.opponent, verdict, events)
+        : recordSeasonGame(this.season, verdict, events);
       saveSeason(completedWeek);
       this.season = completedWeek;
-      this.seasonGame = false;
+      this.seasonGame = null;
     }
     if (this.activeMode === 'online') {
       this.showOnlineResult(model);
@@ -595,12 +673,18 @@ export class App {
   // --- Online ---------------------------------------------------------------
 
   /** MAKE A GAME / JOIN A GAME. Leaving it leaves the room. */
-  private showLobby(): void {
+  private async showLobby(): Promise<void> {
     this.leaveOnline();
+    const room = await this.loadRoom('⚾', 'PLAY A FRIEND', () => Promise.all([
+      import('./ui/screens/LobbyScreen'), import('./net/OnlineMatch'), import('./ui/screens/DraftScreen'),
+    ]));
+    if (!room) return;
+    // Have the board ready before a friend can send the first pick.
+    const [{ LobbyScreen }, { OnlineMatch }, { DraftScreen }] = room;
     this.game.setScreenCue('PLAY');
     const lobby = new LobbyScreen(
-      () => void this.openMatch().host(),
-      (code) => void this.openMatch().join(code),
+      () => void this.openMatch(OnlineMatch, DraftScreen).host(),
+      (code) => void this.openMatch(OnlineMatch, DraftScreen).join(code),
       () => {
         this.leaveOnline();
         this.showModes();
@@ -611,7 +695,7 @@ export class App {
   }
 
   /** A fresh room object, carrying this device's colours and table rules. */
-  private openMatch(): OnlineMatch {
+  private openMatch(Match: typeof OnlineMatch, DraftScreen: typeof DraftView): OnlineMatch {
     this.match?.leave();
     const hooks: OnlineHooks = {
       onLobby: (state) => {
@@ -625,7 +709,7 @@ export class App {
           lobby.showFailed(state.why);
         }
       },
-      onDraft: () => this.showOnlineDraft(),
+      onDraft: () => this.showOnlineDraft(DraftScreen),
       onStart: (start) => void this.playOnline(start.rosters),
       onPause: (paused) => this.friendPaused(paused),
       onStatus: (status) => {
@@ -637,13 +721,13 @@ export class App {
       onRematch: (vote) => {
         if (vote.agreed) {
           this.match?.beginDraft();
-          this.showOnlineDraft();
+          this.showOnlineDraft(DraftScreen);
         } else {
           this.onlineResult?.setAgain(vote.waitingOnThem ? '🔍  WAITING…' : '🔁  PLAY AGAIN!');
         }
       },
     };
-    const match = new OnlineMatch(
+    const match = new Match(
       this.identity,
       { innings: this.innings, venueId: this.venue, night: this.night },
       hooks,
@@ -658,7 +742,7 @@ export class App {
    * vote, and only THIS device's taps: the friend's picks were counted on the
    * friend's device (`draftSession.pickByFriend`).
    */
-  private showOnlineDraft(): void {
+  private showOnlineDraft(DraftScreen: typeof DraftView): void {
     const match = this.match;
     if (!match) return;
     this.lobby = null;
@@ -705,7 +789,7 @@ export class App {
     const match = this.match;
     if (!match || this.onlineLive) return;
     if (match.role === 'host') {
-      const rosters = { away: mine, home: theirs };
+      const rosters = { away: this.defaultOrder(mine), home: this.defaultOrder(theirs) };
       match.sendStart({ rosters });
       void this.playOnline(rosters);
     } else {
@@ -793,7 +877,7 @@ export class App {
       result?.setAgain('👋  FRIEND WENT HOME', false);
       return;
     }
-    if (inLobby) return this.showLobby();
+    if (inLobby) return void this.showLobby();
     this.game.setPaused(false);
     this.router.show(
       new NoticeScreen('👋', title, 'YOUR FRIEND WENT HOME', {

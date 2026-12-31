@@ -72,7 +72,9 @@ export function draftValue(char: Character, aiNeedsPitcher: boolean): number {
  * `rng` (0-1) only breaks ties, so behavior is deterministic-ish but not
  * robotic. Returns the chosen id.
  */
-export function chooseBestPick(state: DraftState, rng: () => number): string {
+export function chooseBestPick(
+  state: DraftState, rng: () => number, skipForAuto?: (kid: Character) => boolean
+): string {
   // Does this side already have a real pitcher (7+)?
   const team = state.turn === 'player' ? state.playerTeam : state.aiTeam;
   const needsPitcher = !team.some(
@@ -82,8 +84,11 @@ export function chooseBestPick(state: DraftState, rng: () => number): string {
   let best: string = state.pool[0];
   let bestScore = -Infinity;
   for (const id of state.pool) {
-    const score =
-      draftValue(getCharacter(id), needsPitcher) + rng() * 0.5; // tiny jitter
+    // Keep the same tie-break draws. A non-swinging turn should be an
+    // explicit choice, even when AUTO is filling out the rest of a bench.
+    const kid = getCharacter(id);
+    const score = draftValue(kid, needsPitcher) + rng() * 0.5;
+    if (skipForAuto?.(kid)) continue;
     if (score > bestScore) {
       bestScore = score;
       best = id;

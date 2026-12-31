@@ -5,6 +5,7 @@
 // renderer at slow motion. The classifier decides which plays deserve it.
 // ---------------------------------------------------------------------------
 
+import { FX } from '../config';
 import type { LivePlayState } from './liveplay';
 import type { Vec } from './geometry';
 
@@ -31,6 +32,7 @@ export interface ReplayFrame {
     from: number;
     to: number;
     progress: number;
+    queued?: boolean;
     done: 'safe' | 'out' | 'scored' | null;
   }>;
 }
@@ -53,6 +55,14 @@ export function isReplayWorthy(h: PlayHighlights): boolean {
   return h.diveCatch || h.outs >= 2 || h.carom;
 }
 
+/** Slow down only the action around the highlight. Keep the original
+ * last frame untouched for settlement, including when the player skips. */
+export function replayWindow(first: number, last: number, highlight: number): { start: number; end: number } {
+  const span = FX.REPLAY.MAX_WATCH_MS * FX.REPLAY.SPEED;
+  const end = Math.min(last, highlight + FX.REPLAY.FOLLOW_MS);
+  return { start: Math.max(first, end - span), end };
+}
+
 /** Capture this tick. Small plain objects — a 9s play is ~550 frames. */
 export function snapshotLive(s: LivePlayState): ReplayFrame {
   return {
@@ -73,6 +83,7 @@ export function snapshotLive(s: LivePlayState): ReplayFrame {
       from: r.from,
       to: r.to,
       progress: r.progress,
+      queued: r.queued,
       done: r.done,
     })),
   };
@@ -111,6 +122,7 @@ export function lerpFrames(a: ReplayFrame, b: ReplayFrame, t01: number): ReplayF
         to: br.to,
         progress: ar ? num(ar.progress, br.progress) : br.progress,
         done: br.done,
+        queued: br.queued,
       };
     }),
   };
@@ -142,5 +154,6 @@ export function applyFrame(s: LivePlayState, f: ReplayFrame): void {
     r.to = snap.to as typeof r.to;
     r.progress = snap.progress;
     r.done = snap.done;
+    r.queued = snap.queued;
   });
 }

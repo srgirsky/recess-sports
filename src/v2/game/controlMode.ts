@@ -3,6 +3,11 @@
 
 export type PlayerControlMode = 'both' | 'batting' | 'pitching' | 'watch' | 'versus' | 'home';
 
+/** Only a solo player facing a CPU delivery needs time to get ready. */
+export function openingBeat(mode: PlayerControlMode, online: boolean): boolean {
+  return !online && (mode === 'both' || mode === 'batting');
+}
+
 /**
  * PASS AND PLAY (`versus`): two people, one device. Player 1 bats the top and
  * pitches the bottom; Player 2 the reverse — so in EVERY half one person bats
@@ -61,23 +66,31 @@ export function controlHint(
    * fielder's one tap is the throw down, and the plate camera cannot see the
    * runner break, so the hint says who is going.
    */
-  stealing: string | false = false
+  stealing: string | false = false,
+  throwQueued = false,
+  eyesClosed = false
 ): string {
   const controls = controlsAt(mode, half);
+  if (phase === 'pitch' && controls.field && stealing && throwQueued) return '✅ THROW READY!';
   if (mode === 'versus') {
     const bat = `P${playerOf(half, 'bat')}`;
     const field = `P${playerOf(half, 'field')}`;
     if (phase === 'windup') return `👆 ${field}: AIM AT THE BOX · TAP TO PITCH`;
     if (phase === 'pitch' && stealing) return `🚨 ${field}: ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
-    if (phase === 'pitch') return `🏏 ${bat}: TAP AS THE BALL REACHES THE PLATE`;
-    if (phase === 'live') return `🧤 ${field}: DRAG TO RUN · TAP A BASE TO THROW`;
+    if (phase === 'pitch' && eyesClosed) return `🙈 ${bat}: YAZ · EYES CLOSED · AIM ↕ & TAP`;
+    if (phase === 'pitch') return `🏏 ${bat}: AIM ↕ · TAP AS BALL ARRIVES`;
+    if (phase === 'live') return `🧤 ${field}: DRAG ON FIELD · TAP BASE TO THROW`;
     return '';
   }
   if (phase === 'windup' && controls.pitch) return '👆 AIM AT THE BOX · TAP TO PITCH';
-  if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL';
+  if (eyesClosed && controls.bat) {
+    if (phase === 'windup') return '🙈 YAZ · EYES CLOSED · WATCH EARLY';
+    if (phase === 'pitch') return '🙈 YAZ · EYES CLOSED · AIM ↕ & TAP';
+  }
+  if (phase === 'windup' && controls.bat) return '👀 WATCH THE BALL · AIM ↕';
   if (phase === 'pitch' && controls.field && stealing) return `🚨 ${stealing.toUpperCase()} IS GOING! TAP TO THROW`;
-  if (phase === 'pitch' && controls.bat) return '🏏 TAP AS THE BALL REACHES THE PLATE';
-  if (phase === 'live' && controls.field) return '🧤 DRAG TO RUN · TAP A BASE TO THROW';
-  if (phase === 'live' && controls.run) return '👟 TAP THE NEXT BASE TO RUN';
+  if (phase === 'pitch' && controls.bat) return '🏏 AIM ↕ · TAP AS BALL ARRIVES';
+  if (phase === 'live' && controls.field) return '🧤 DRAG ON FIELD · TAP BASE TO THROW';
+  if (phase === 'live' && controls.run) return '👟 TAP A BASE OR PATH TO RUN';
   return '';
 }

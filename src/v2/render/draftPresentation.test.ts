@@ -15,6 +15,11 @@ import {
 } from './draftPresentation';
 
 describe('draft presentation policy', () => {
+  it('hands the board back quickly without dropping the pick reaction', () => {
+    expect(DRAFT_REACT_SEC).toBeGreaterThan(0.4);
+    expect(DRAFT_REACT_SEC + DRAFT_WALK_OFF_SEC).toBeLessThan(1.5);
+  });
+
   it('turns the batting face toward the lens and walks toward the chosen bench', () => {
     // BattingPose points the head down local -X; the stage camera is on -Z.
     const yaw = draftHeroFacing('bat_stance', 'pick');
