@@ -2316,6 +2316,9 @@ export class GameView {
     // play's events tick by tick, because the reducer clears `play.events`
     // every tick and the `between` frame that follows carries none of them.
     if (this.frame.phase === 'windup') {
+      // Even when a whole play is stepped without a paint, the previous
+      // hit's lens effect must never carry into the next delivery.
+      this.impactPunch = 0;
       this.contactTrace = undefined;
       clearGroundPoses(this.refs, this.draftProtected);
       this.tape = [];
@@ -2930,6 +2933,14 @@ export class GameView {
       // A cut can move hundreds of feet between paints. Size the ball and
       // characters through the same lens that will draw this frame.
       this.driveCamera(painted, dt, holdElapsedSec);
+      if (this.impactPunch > 0) {
+        const punch = this.impactPunch;
+        this.impactPunch = Math.max(0, punch - dt * 3.4);
+        // A brief lens punch, never a sim slowdown. The contact frame remains
+        // the physical instant and the following camera still tracks the real ball.
+        if (!this.liveControl) this.camera.fov *= 1 - punch * 0.035;
+        this.camera.updateProjectionMatrix();
+      }
       this.applyPresence(painted.phase === 'live', painted);
       applyFrame(this.refs, painted, dt, this.pitchElapsed, this.draftProtected, {
         readability: this.screenCue === null,
@@ -2965,14 +2976,6 @@ export class GameView {
           this.tape.push(snap);
           if (this.tape.length > REPLAY.MAX_FRAMES) this.tape.shift();
         }
-      }
-      if (this.impactPunch > 0) {
-        const punch = this.impactPunch;
-        this.impactPunch = Math.max(0, punch - dt * 3.4);
-        // A brief lens punch, never a sim slowdown. The contact frame remains
-        // the physical instant and the following camera still tracks the real ball.
-        if (!this.liveControl) this.camera.fov *= 1 - punch * 0.035;
-        this.camera.updateProjectionMatrix();
       }
       this.paintHud(this.frame);
     }
