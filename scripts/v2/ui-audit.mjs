@@ -828,8 +828,13 @@ async function main() {
       // because `font-display: swap` re-layouts every text box when Fredoka
       // lands, and a box measured mid-swap is a box measured in the wrong
       // font.
+      // The fixed pump owns this page. A real frame between probes moves
+      // the next swing by several ticks, occasionally ending the game before
+      // either the tired pitcher or the spend tray appears. The screen audit
+      // below uses its own page with normal animation frames.
+      await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
       await page.goto(GAME_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.waitForFunction('!!window.__spike', { timeout: 30_000 });
+      await page.waitForFunction(() => window.__spike?.scoreboard(), null, { polling: 100, timeout: 30_000 });
       // Bounded: in an occluded headless page `fonts.ready` can wait for a
       // rendering opportunity that never comes — the uncapped version hung a
       // CI run for its whole 480s budget with no output and no error. A font

@@ -188,7 +188,9 @@ Use Node 22.18+ and install the test browser once with `npx playwright install c
 2. Turn that play and a nearby legal alternative into persistent checks. For
    example, a third-out catch erases a crossing, a dropped ball can score.
 3. Run `npm run verify:gameplay` on the final changes. It builds, runs the tests,
-   probes mouse and touch, plays both games and checks both layouts. For
+   probes mouse and touch, plays both games and checks both layouts.
+   The 3D HUD audit runs on one stepped clock so every screen size
+   reaches the same plays. Menu checks use normal browser frames. For
    changes to the seeded Classic path also compare `scripts/goldlog.browser.js`.
 4. Review the screenshots and traces. Retest the original gesture at normal
    speed on the affected screen sizes. For discoverability or feel, have a
