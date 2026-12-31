@@ -627,7 +627,11 @@ const SCREENS = [
         await new Promise((r) => setTimeout(r, 1780));
       }
       document.querySelector('.screen--draft .btn--hero')?.click();
-      await new Promise((r) => setTimeout(r, 500));
+      // Team and Strategy load on demand. Wait for the controls we exercise
+      // so slow chunk loads cannot turn the next click into a silent no-op.
+      for (let i = 0; i < 100 && !document.querySelector('.screen--team .swatch, .screen--strategy'); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       if (document.querySelector('.screen--strategy')) return 'the draft routed through the batting order';
       return document.querySelector('.screen--team') ? 'ok' : 'never reached the team picker';
     })()`,
@@ -645,7 +649,9 @@ const SCREENS = [
     name: 'strategy',
     reach: `(async () => {
       document.querySelector('.screen--team .btn--order')?.click();
-      await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < 100 && !document.querySelector('.screen--strategy .strategy-row'); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       const before = document.querySelector('.strategy-row')?.dataset.id;
       document.querySelector('.strategy-move--down')?.click();
       const after = document.querySelector('.strategy-row')?.dataset.id;
