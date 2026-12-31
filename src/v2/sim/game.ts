@@ -1365,8 +1365,7 @@ function* runPlayLive(
   assist: { bats: boolean; pitches: boolean } | null,
   onEvent?: (e: SimEvent) => void
 ): Generator<LiveFrame, void, PlayInputs> {
-  const s = beginPlay(spec, rng);
-  s.humanRunning = assist?.bats;
+  const s = beginPlay({ ...spec, control: !assist ? undefined : assist.bats ? 'run' : 'field' }, rng);
   const dt = 1 / 60;
   let guard = 0;
   frame.phase = 'live';

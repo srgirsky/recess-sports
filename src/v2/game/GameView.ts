@@ -124,9 +124,10 @@ import { parseFeatures, type Features } from '../sim/features';
 import { ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, type Skill } from '../sim/assist';
 import { FieldGuidance, type Bag } from '../ui/FieldGuidance';
-import { finalHalf, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
+import { finalHalf, flyRunHint, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { releaseScatterFt } from '../sim/atbat';
+import { pitchSpreadGuide } from '../render/plateGuide';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
@@ -502,7 +503,7 @@ export class GameView {
   private zoneBox: LineSegments | null = null;
   private aimBar: Mesh | null = null;
   private readonly heightGuide = new Group();
-  private readonly spreadGuide = new Group();
+  private readonly spreadGuide = pitchSpreadGuide();
   private autoPitch = false;
   private spotMarker: Mesh | null = null;
   private readonly crossingTrail = new Group();
@@ -1635,18 +1636,13 @@ export class GameView {
     // The pitcher's spot. A point, not a bar — he aims in two axes, and unlike
     // the batter his lateral intent IS read (`aimLateralFt` reaches the release).
     this.spotMarker = new Mesh(
-      new BoxGeometry(0.35, 0.35, 0.02),
-      new MeshStandardMaterial({ color: 0xff5470, emissive: 0x66131f, ...overlay, opacity: 0.85 })
+      new BoxGeometry(0.22, 0.22, 0.02),
+      new MeshBasicMaterial({ color: 0xff2879, ...overlay, toneMapped: false })
     );
     this.spotMarker.renderOrder = 41;
     this.spot = { x: 0, y: (lo + hi) / 2 };
     this.spotMarker.position.set(this.spot.x, this.spot.y, HOME.z);
     this.scene.add(this.spotMarker);
-    const halo = new Mesh(new RingGeometry(0.89, 1, 48),
-      new MeshBasicMaterial({ color: 0xff89a2, opacity: 0.92, ...overlay, side: DoubleSide, toneMapped: false }));
-    halo.renderOrder = 40;
-    this.spreadGuide.add(halo);
-    this.spreadGuide.visible = false;
     this.scene.add(this.spreadGuide);
 
     // The pink square remains the intent. The white circle and the dots
@@ -3523,7 +3519,7 @@ export class GameView {
         if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
         else if (this.controlMode !== 'versus') {
           hint = this.spreadGuide.scale.x >= zoneHalfWidthFt() * 0.75
-            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK RING SHOWS SPREAD';
+            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK SHOWS DRIFT';
         }
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
@@ -3537,6 +3533,7 @@ export class GameView {
         if (!showRunningTargets(frame.play) || frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
         else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
         else if (controls.run && runner) hint = queuedRunHint(runner.to);
+        else if (controls.run) hint = flyRunHint(frame.play) || hint;
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
       } else if (frame.phase === 'windup' || frame.phase === 'pitch') {
         if (this.waitsForWalk && !(controls.field && frame.steal)) {

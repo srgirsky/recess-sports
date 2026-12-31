@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayState } from '../sim/play';
-import { finalHalf, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
+import { finalHalf, flyRunHint, queuedRunHint, showRunningTargets, throwHint } from './playGuidance';
 
 describe('only suggest a possible next action', () => {
   const last = { inning: 2, half: 'top' as const, homeScore: 2, awayScore: 1, outs: 3 };
@@ -28,6 +28,17 @@ describe('only suggest a possible next action', () => {
     expect(showRunningTargets(play)).toBe(true);
     play.phase = 'done';
     expect(showRunningTargets(play)).toBe(false);
+  });
+
+  it('warns runners on a catchable fly and clears the warning when the ball drops', () => {
+    const play = { outsBefore: 1, landedAtSec: null, trace: { apexFt: 40 },
+      runners: [{ startBase: 2, to: 2 }] } as PlayState;
+    expect(flyRunHint(play)).toContain('WAIT');
+    play.runners[0].to = 3;
+    expect(flyRunHint(play)).toContain('GO BACK');
+    expect(flyRunHint({ ...play, outsBefore: 2 })).toBe('');
+    expect(flyRunHint({ ...play, landedAtSec: 1 })).toBe('');
+    expect(flyRunHint({ ...play, flyCaught: true })).toBe('');
   });
 
   it('distinguishes the requested destination from the bag that cancels it', () => {

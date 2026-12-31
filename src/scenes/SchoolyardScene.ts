@@ -246,6 +246,13 @@ export class SchoolyardScene extends Phaser.Scene {
     this.drawSchoolyard();
     this.turnPill = pill(this, GAME_WIDTH - 160, 34, '', { fill: COLORS.gold, minW: 250 });
     this.turnPill.container.setVisible(false).setDepth(80);
+    // Pre-register NEXT so even the first visible frame accepts a tap.
+    // Online drafts must wait for both devices to confirm the final pick.
+    if (!this.netDraft && getMode() === 'main' && !this.registry.get('seasonDraft')) {
+      hitFromBox(this.turnPill.container);
+      this.turnPill.container.disableInteractive();
+      this.turnPill.container.once('pointerdown', () => this.openDraftedTeams());
+    }
     makeMuteButton(this, 34, 34);
 
     // A tap anywhere fast-forwards the cutscene.
@@ -1551,7 +1558,9 @@ export class SchoolyardScene extends Phaser.Scene {
       kid.idle?.stop();
       this.tweens.add({ targets: kid.root, alpha: 0, duration: 320 });
     }
-    this.turnPill.setText(getMode() === 'main' ? 'NEXT · LINEUP' : 'PLAY BALL!', COLORS.gold);
+    const next = this.registry.get('seasonDraft') ? 'RECESS WEEK!' : getMode() === 'main' ? 'NEXT · LINEUP' : 'PLAY BALL!';
+    this.turnPill.setText(next, COLORS.gold);
+    if (this.turnPill.container.input) this.turnPill.container.setInteractive();
     audio.cheer();
     confetti(this, 70);
     // Both clusters cheer, in a wave.
@@ -1632,14 +1641,16 @@ export class SchoolyardScene extends Phaser.Scene {
         go();
         return;
       }
-      const teams = {
-        playerTeam: this.state.playerTeam,
-        aiTeam: this.state.aiTeam,
-        matchType: (this.passplay ? 'passplay' : 'solo') as 'solo' | 'passplay',
-      };
-      // CLASSIC gets the lineup screen (order/positions/pitcher); kid mode
-      // goes straight to the game with the automatic defaults.
-      this.scene.start(getMode() === 'main' ? 'Lineup' : 'Game', teams);
+      this.openDraftedTeams();
+    });
+  }
+
+  private openDraftedTeams(): void {
+    // CLASSIC gets the lineup screen. Kid mode uses automatic defaults.
+    this.scene.start(getMode() === 'main' ? 'Lineup' : 'Game', {
+      playerTeam: this.state.playerTeam,
+      aiTeam: this.state.aiTeam,
+      matchType: this.passplay ? 'passplay' : 'solo',
     });
   }
 }

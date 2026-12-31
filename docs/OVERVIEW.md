@@ -3992,3 +3992,17 @@ In Classic the missed pitching tap used to score as a very late release.
 The rescue now uses ordinary timing. Automatic running, boosts and missed
 pitches give feedback where the player acts. A catch and a batter retirement
 are still separate baseball events, but the player gets a single catch call.
+
+### Timing at the plate and decisions on the bases
+
+A fourth blind run finished both games but found a Classic swing could
+register as a take just after the rings met. The complete browser replays
+now exercise a slightly late swing on the rematch in both games. Classic
+also keeps help topics in place and separates replay prompts from live
+controls. Both versions warn about leaving early on a fly.
+
+In solo 3D a manual fielder gets an intercept for a grounder from the
+first frame. On offense, forced runners leave with two outs even on a fly,
+and automatic decisions at home account for a pickup before the ball
+stops. A possible run remains provisional until the play rules allow it.
+The test sweep checks for stalls under both player roles as well as CPU play.

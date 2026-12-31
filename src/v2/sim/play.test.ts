@@ -454,7 +454,7 @@ describe('★ who gets sent, which took three bugs to get right', () => {
 });
 
 describe('★ no play can hang', () => {
-  it('always terminates, and never on the clock', () => {
+  it.each([undefined, 'field', 'run'] as const)('always terminates, and never on the clock (control %s)', control => {
     // ★ THE CAP FIRING IS A BUG THAT WAS CAUGHT, NOT A RULE. v1's `MAX_PLAY_MS`
     // is 21862 and "NOT measured -- scaled with RUNNER_SPEED"; nothing there
     // asserts a legitimate play stays under it, so the cap silently became the
@@ -475,7 +475,7 @@ describe('★ no play can hang', () => {
               ],
             }
           );
-          const s = beginPlay(sp, makeRng(`hang${id}${sprayDeg}${ev}`));
+          const s = beginPlay({ ...sp, control }, makeRng(`hang${id}${sprayDeg}${ev}`));
           let ticks = 0;
           while (s.phase === 'live' && ticks++ < 60 * PLAY.MAX_PLAY_SEC + 60) stepPlay(s, 1 / 60);
           expect(s.phase, `${id} @${sprayDeg} ${ev}fts never ended`).toBe('done');
@@ -1096,6 +1096,36 @@ it('leaves a bounded chance to run after a deep pickup on the human side', () =>
 describe('playtest replays on the diamond', () => {
   const sprout = getCharacter('sprout');
   const high: LaunchSpec = { exitVelocityFts: 75, launchAngleDeg: 75, sprayDeg: -5, spinRpm: 1600, heightFt: 2.5 };
+
+  it('gives the player an infielder who can reach a hard grounder up the third-base line', () => {
+    const s = beginPlay(spec(GROUNDER(-40, 74), { control: 'field' }), makeRng('hot corner'));
+    expect(s.fielders[s.active].position).toBe('3B');
+    expect(s.chase.index).toBe(s.active);
+    expect(s.chase.point.z).toBeGreaterThan(s.trace.landing!.z);
+  });
+
+  it('does not send a player home on patience alone when a nearby pickup wins the race', () => {
+    const s = beginPlay(spec(GROUNDER(0), { control: 'run', runners: [{ base: 3, char: sprout }] }), makeRng('no gamble'));
+    s.elapsedSec = PLAY.RUNNER_PATIENCE_SEC + 1;
+    s.landedAtSec = 0;
+    s.lastReadSec = s.elapsedSec;
+    s.ballPhase = 'rolling';
+    s.chase.point = { x: 0, z: 42 };
+    s.fielders[s.active].p = { x: 0, z: 45 };
+    s.trace.settle = { x: 0, z: 190 };
+    stepPlay(s, TICK);
+    expect(s.runners[0].to).toBe(3);
+    stepPlay(s, TICK, { sendRunner: sprout.id });
+    expect(s.runners[0].to).toBe(4);
+  });
+
+  it.each([0, 1, 2])('gets forced runners moving on a fly with two away (%i out)', outs => {
+    const s = beginPlay(spec(high, { control: 'run', outs, runners: [{ base: 1, char: sprout }] }), makeRng('two away'));
+    for (let i = 0; i < 90; i++) stepPlay(s, TICK);
+    expect(s.landedAtSec).toBeNull();
+    expect(s.runners[0].to).toBe(outs === 2 ? 2 : 1);
+    expect(s.runners[1].alongFt).toBeGreaterThan(0);
+  });
 
   it.each(['air', 'drop2'])('waits for a catch or drop before confirming a run (%s)', seed => {
     const s = beginPlay(spec(high, { batter: getCharacter('chip'), runners: [{ base: 3, char: sprout }], outs: 2 }), makeRng(seed));

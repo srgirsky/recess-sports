@@ -67,3 +67,23 @@
   font: inherit;
   font-weight: 700;
 }
+
+.setup-guide-focus {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.setup-guide-cards {
+  display: grid;
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+.setup-guide-cards .setup-guide-tip { grid-area: 1 / 1; }
+.setup-guide-focus details { overflow-y: auto; }
+.setup-guide-choices button[aria-pressed="true"] {
+  background: #ffce3a;
+  color: #14202e;
+}
+@media (max-height: 400px) {
+  .setup-guide:has(.setup-guide-focus) h2 { display: none; }
+  .setup-guide-cards { max-height: 27dvh; }
+}

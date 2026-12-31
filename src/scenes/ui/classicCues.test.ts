@@ -89,12 +89,22 @@ describe('Classic action prompts', () => {
   });
 
   it('explains an automatic turn, prioritizes explicit orders and only offers a free return bag', () => {
-    const turn = { from: 1, to: 2, done: null, returning: false, autoAdvance: 'relay' } as const;
+    const turn = { from: 1, to: 2, startBase: 0, done: null, returning: false, autoAdvance: 'relay' } as const;
     expect(pathPrompt(undefined, [turn])).toMatch(/LONG THROW.*AUTO TO 2ND.*TAP 1ST TO RETURN/);
     expect(pathPrompt(undefined, [{ ...turn, from: 2, to: 3, autoAdvance: 'deep' }])).toContain('DEEP HIT');
     expect(pathPrompt(undefined, [turn, { ...turn, from: 0, to: 1 }])).not.toContain('RETURN');
     expect(pathPrompt(2, [turn])).toContain('GOING TO 3RD');
     expect(pathPrompt(undefined, [{ ...turn, done: 'out' }])).toBe(pathPrompt(undefined));
+  });
+
+  it('teaches waiting on a fly, returning early, and tagging up after a catch', () => {
+    const onSecond = { startBase: 2, from: 2, to: 2, done: null, returning: false } as const;
+    const sent = { ...onSecond, to: 3 } as const;
+    expect(pathPrompt(undefined, [onSecond], true)).toContain('WAIT FOR THE CATCH');
+    expect(pathPrompt(undefined, [sent], true)).toContain('TAP 2ND TO GO BACK');
+    expect(pathPrompt(undefined, [{ ...onSecond, tagging: true, from: 3 }])).toContain('RUN BACK TO 2ND');
+    expect(pathPrompt(undefined, [onSecond], false)).not.toContain('WAIT');
+    expect(pathPrompt(undefined, [{ ...onSecond, startBase: 0 }], true)).not.toContain('WAIT');
   });
 
   it('names the next leg and the bag that cancels the queued advance', () => {

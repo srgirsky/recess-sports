@@ -16,6 +16,7 @@ export function setupHelp(
   const list = document.createElement('div');
   list.className = 'setup-guide-list';
   if (!focusAction) list.tabIndex = 0;
+  else list.classList.add('setup-guide-focus');
   // During play show one action. Other topics are short, tappable names
   // that replace the current instruction and read it aloud.
   const topics = document.createElement('details');
@@ -24,7 +25,12 @@ export function setupHelp(
   const choices = document.createElement('div');
   choices.className = 'setup-guide-choices';
   topics.append(summary, choices);
-  const cards: HTMLElement[] = [];
+  // Stack the tips in one grid cell. The tallest tip sets the height,
+  // so switching to a longer explanation cannot move the buttons.
+  const cards = document.createElement('div');
+  cards.className = 'setup-guide-cards';
+  cards.setAttribute('aria-live', 'polite');
+  if (focusAction) list.append(cards);
   for (const [label, tip] of tips) {
     const card = document.createElement(read ? 'button' : 'div');
     card.className = 'setup-guide-tip';
@@ -36,22 +42,26 @@ export function setupHelp(
       name.append('  🔊');
     }
     if (focusAction) {
-      card.hidden = cards.length !== 0;
-      cards.push(card);
+      const first = !cards.childElementCount;
+      if (!first) card.style.visibility = 'hidden';
+      cards.append(card);
       const topic = document.createElement('button');
       topic.textContent = label;
+      topic.setAttribute('aria-pressed', String(first));
       topic.addEventListener('click', () => {
-        for (const other of cards) other.hidden = other !== card;
-        topics.open = false;
-        list.scrollTop = 0;
-        card.focus();
+        for (const other of cards.querySelectorAll<HTMLElement>('.setup-guide-tip')) {
+          other.style.visibility = other === card ? 'visible' : 'hidden';
+        }
+        for (const button of choices.querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button === topic));
+        }
+        cards.scrollTop = 0;
         read?.(label + '. ' + tip);
       });
       choices.append(topic);
-    }
-    list.append(card);
+    } else list.append(card);
   }
-  if (focusAction && cards.length > 1) list.append(topics);
+  if (focusAction && tips.length > 1) list.append(topics);
   const done = document.createElement('button');
   done.className = 'interactive setup-guide-close';
   done.textContent = 'Got it!';

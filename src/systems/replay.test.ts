@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect } from 'vitest';
+import { FX } from '../config';
 import { resolveLiveParams } from './mode';
 import { startLivePlay, stepLivePlay, type LivePlayState } from './liveplay';
 import type { Launch } from './atbat';
@@ -15,6 +16,7 @@ import {
   lerpFrames,
   newHighlights,
   isReplayWorthy,
+  replayWindow,
   type ReplayFrame,
 } from './replay';
 
@@ -189,5 +191,20 @@ describe('highlights classifier (piggyback coverage)', () => {
     expect(isReplayWorthy({ ...newHighlights(), outs: 2 })).toBe(true);
     expect(isReplayWorthy({ ...newHighlights(), carom: true })).toBe(true);
     expect(isReplayWorthy({ ...newHighlights(), outs: 1, sawDive: true })).toBe(false);
+  });
+});
+
+
+describe('instant replay window', () => {
+  it('keeps an early fence bounce in view even during a long relay', () => {
+    const { start, end } = replayWindow(40, 13000, 3300);
+    expect(start).toBeLessThan(3300);
+    expect(end).toBeGreaterThan(3300);
+    expect((end - start) / FX.REPLAY.SPEED).toBeLessThanOrEqual(2500);
+  });
+
+  it('stays inside the recorded play and can show an out on the final frame', () => {
+    expect(replayWindow(40, 680, 660)).toEqual({ start: 40, end: 680 });
+    expect(replayWindow(20, 9000, 9000).end).toBe(9000);
   });
 });

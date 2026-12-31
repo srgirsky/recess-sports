@@ -141,6 +141,19 @@ async function classic(page, url, shot, trace) {
       await expectScene('Game');
       assert.deepEqual(await page.evaluate(() => game.playerTeam), team);
       assert.deepEqual(await page.evaluate(() => [game.playerScore, game.aiScore]), [0, 0]);
+      // A tap just AFTER the rings meet used to register as taking a pitch.
+      // Probe the rematch so an intentionally late input cannot change the
+      // scored game's trace, and assert acceptance, not the luck of a hit.
+      const point = await page.evaluate(() => {
+        for (let k = 0; k < 100 && game.phase !== 'pitching'; k++) pump(100);
+        if (game.phase !== 'pitching') throw Error('Classic rematch never pitched');
+        pump(game.pitchTravelMs - (game.time.now - game.pitchStart) + 35);
+        return game.pitchPlan && [480 + 1.8 * game.pitchPlan.actual.x, 390 + 1.8 * game.pitchPlan.actual.y];
+      });
+      assert.equal(await page.evaluate(() => game.phase), 'pitching', 'Classic closed the swing window at arrival');
+      assert.equal(await page.evaluate(() => game.swung), false);
+      await click(...point, 40);
+      assert.equal(await page.evaluate(() => game.swung), true, 'Classic ignored a just-late tap');
       return { bats, pitches, plays, inning, score: state.score, queued, rematch: true };
     }
     inning = state.inning;
@@ -305,6 +318,13 @@ async function three(page, url, shot, trace) {
         null, { polling: 100 });
       assert.deepEqual(await page.evaluate(() => [game.frame.half, game.frame.awayScore, game.frame.homeScore]),
         ['top', 0, 0], '3D Play Again must restart from a clean first inning');
+      await page.evaluate(() => {
+        seek(f => f.phase === 'pitch' && game.pitchElapsed >= f.pitch.travelSec + .035);
+        game.devPaint(1);
+        verbs.length = 0;
+      });
+      await page.mouse.click(454, 251);
+      assert.equal(await page.evaluate(() => verbs.filter(v => v === 'swing').length), 1, '3D ignored a just-late tap');
       const voting = () => page.evaluate(() => ['recess_pickcounts', 'recess_games_played'].map(k => localStorage.getItem(k)));
       const votes = await voting();
       await page.reload({ waitUntil: 'domcontentloaded' });

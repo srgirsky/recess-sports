@@ -44,9 +44,18 @@ export function throwPrompt(power: number, errors: boolean): string {
 
 export const bagName = (base: number): string => ['HOME', '1ST', '2ND', '3RD', 'HOME'][base];
 
-type PathRunner = Pick<RunnerState, 'from' | 'to' | 'autoAdvance' | 'done' | 'returning' | 'tagging'>;
+type PathRunner = Pick<RunnerState, 'from' | 'to' | 'autoAdvance' | 'done' | 'returning' | 'tagging' | 'startBase' | 'queued'>;
 
-export function pathPrompt(next: number | undefined, runners: readonly PathRunner[] = []): string {
+export function pathPrompt(next: number | undefined, runners: readonly PathRunner[] = [], flyRisk = false): string {
+  const tagging = runners.find(r => !r.done && r.tagging);
+  if (tagging) return `CAUGHT! RUN BACK TO ${bagName(tagging.startBase)}`;
+  if (flyRisk && runners.some(r => !r.done && r.startBase > 0 && !r.returning)) {
+    const off = runners.find(r => !r.done && r.startBase > 0 && r.to > r.startBase);
+    return off && off.from === off.startBase && !off.queued &&
+      !runners.some(r => r !== off && !r.done && r.to === off.startBase)
+      ? `FLY BALL · TAP ${bagName(off.startBase)} TO GO BACK`
+      : 'FLY BALL · WAIT FOR THE CATCH!';
+  }
   if (next !== undefined) return `GOING TO ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;
   const auto = runners.find(r => r.autoAdvance && !r.done && !r.returning && !r.tagging && r.from < r.to);
   if (!auto) return 'TAP PATH TO GO  ·  TAP OLD BASE TO HOLD';

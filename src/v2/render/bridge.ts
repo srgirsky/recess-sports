@@ -306,8 +306,11 @@ function applyIdleDefence(
     const kid = refs.kids.get(id);
     if (!kid) continue;
     const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
-    kid.setPosition(at.x, at.z);
-    kid.setFacing(Math.atan2(HOME.x - at.x, HOME.z - at.z));
+    // Open a clear receiving lane for the plate camera. This is only
+    // staging while at the plate. The sim's post owns every live play.
+    const x = pos === 'C' ? at.x + 2.6 : at.x;
+    kid.setPosition(x, at.z);
+    kid.setFacing(Math.atan2(HOME.x - x, HOME.z - at.z));
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post
     // is z -5 and the PITCH rig watches from z -18, so he is the nearest thing
     // to the lens by a factor of three and a standing catcher fills the middle
@@ -333,9 +336,11 @@ function applyIdleDefence(
     dir?.setGloveVisible(true);
     // A new pitch needs the catcher below the plate camera even if the
     // last play's reaction is still running when the teams change sides.
-    const crouch = pos === 'C' && frame.phase === 'windup';
+    const crouch = pos === 'C' && (frame.phase === 'windup' || frame.phase === 'pitch');
     if (!protectedIds.has(id) && (crouch || !holdsOneShot(dir))) {
-      if (pos === 'C') dir?.play(CATCHER_STANCE);
+      // A slow frame can skip the entire transition between sides. Start
+      // fully crouched even if the outgoing kid was standing or celebrating.
+      if (pos === 'C') dir?.play(CATCHER_STANCE, { fadeMs: 0 });
       else dir?.setLocomotionSpeed(0);
     }
   }

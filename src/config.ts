@@ -480,6 +480,8 @@ export const FX = {
   /** 📼 instant replay (great live plays re-run in slow motion). */
   REPLAY: {
     SPEED: 0.55, // playback rate vs real time
+    MAX_WATCH_MS: 2500, // show just the highlight, not the entire play
+    FOLLOW_MS: 350, // recorded action to keep after the highlight
     MAX_FRAMES: 1320, // snapshot cap (~22s at 60fps — covers MAX_PLAY_MS's 21862)
   },
   /** The home-run show (scenes/ui/Spectacle.ts). */
@@ -762,6 +764,8 @@ export const LIVE = {
    * into right field.
    */
   CHASE: {
+    /** A direct comebacker passes through the pitcher's body, even if headed for CF. */
+    COMEBACKER_PX: 14,
     /** Path samples used to find the cut-off point. */
     SAMPLES: 24,
     /** Never predict further ahead than this (sanity cap, ms). */

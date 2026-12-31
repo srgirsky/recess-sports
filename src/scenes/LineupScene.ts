@@ -86,7 +86,7 @@ export class LineupScene extends Phaser.Scene {
   private selected?: Chip;
   private identity!: TeamIdentity;
   private rival!: TeamIdentity;
-  private identityUi?: Phaser.GameObjects.Container;
+  private refreshIdentity?: () => void;
   private seasonGame = false;
   private seasonFinal = false;
   private matchType: 'solo' | 'passplay' | 'net' = 'solo';
@@ -213,7 +213,7 @@ export class LineupScene extends Phaser.Scene {
     const who =
       this.matchType === 'passplay' ? (this.pass === 2 ? '2️⃣ PLAYER 2' : '1️⃣ PLAYER 1') : '⚾ YOUR';
     ribbon(this, GAME_WIDTH / 2, 46, `${who} LINEUP`);
-    heading(this, 190, 96, '1 → 9', 26, '#fff4de');
+    heading(this, 180, 96, '1 → 9 · TAP TWO TO SWAP', 22, '#fff4de', { maxW: 330, minFontSize: 16 });
     heading(this, 700, 110, 'POSITIONS', 26, '#fff4de');
 
     this.buildChips();
@@ -345,7 +345,7 @@ export class LineupScene extends Phaser.Scene {
    * reading. Changing either re-bakes the jersey textures in the background.
    */
   private buildIdentityPicker(): void {
-    this.identityUi?.destroy();
+    this.refreshIdentity = undefined;
     // Net: identities were agreed in the lobby — show the badge, no editing.
     const locked = this.matchType === 'net';
     const root = this.add.container(440, 150);
@@ -357,10 +357,7 @@ export class LineupScene extends Phaser.Scene {
     const preview = this.add.circle(0, 16, 34, jersey).setStrokeStyle(4, COLORS.ink, 0.9);
     const logo = this.add.text(0, 16, TEAM_LOGOS[this.identity.logo].icon, { fontSize: '34px' }).setOrigin(0.5);
     root.add([title, preview, logo]);
-    if (locked) {
-      this.identityUi = root;
-      return;
-    }
+    if (locked) return;
 
     // Give each choice the same target even when the glyph is small. Put
     // the two grids between the order and the diamond, above the buttons.
@@ -396,7 +393,18 @@ export class LineupScene extends Phaser.Scene {
       }
     }
     column(rows, { top: 60, gap: 2 });
-    this.identityUi = root;
+    // Keep the registered targets alive for quick colour → logo taps.
+    this.refreshIdentity = () => {
+      preview.setFillStyle(parseInt(UNIFORM_COLORS[this.identity.color].jersey.slice(1), 16));
+      logo.setText(TEAM_LOGOS[this.identity.logo].icon);
+      colors.forEach((cell, i) => {
+        (cell.getAt(0) as Phaser.GameObjects.Arc).setStrokeStyle(3, i === this.identity.color ? COLORS.gold : COLORS.ink);
+      });
+      logos.forEach((cell, i) => {
+        const active = i === this.identity.logo;
+        (cell.getAt(0) as Phaser.GameObjects.Text).setFontSize(active ? 34 : 26).setAlpha(active ? 1 : 0.65);
+      });
+    };
   }
 
   private setIdentity(next: TeamIdentity): void {
@@ -418,7 +426,7 @@ export class LineupScene extends Phaser.Scene {
     }
     audio.pop();
     audio.say(`${teamName(next)}!`, commentatorProfile('A'), 'flush');
-    this.buildIdentityPicker();
+    this.refreshIdentity?.();
     this.queueJerseys();
   }
 

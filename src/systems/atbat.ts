@@ -29,7 +29,14 @@ export type SwingType = 'normal' | 'safe' | 'big' | 'grounder' | 'bunt' | 'crazy
  * BIG narrows the contact tail (crushed or nothing), BUNT is trivially easy
  * to get bat on. The band the caller computes from these feeds the resolver.
  */
-export function timingForSwing(base: typeof TIMING, type: SwingType): typeof TIMING {
+export function timingForSwing(base: typeof TIMING, type: SwingType, rally = false): typeof TIMING {
+  const timing = swingWindows(base, type);
+  if (!rally) return timing;
+  const f = JUICE.RALLY_FORGIVE_MS;
+  return { PERFECT: timing.PERFECT + f * 0.5, GOOD: timing.GOOD + f, CONTACT: timing.CONTACT + f };
+}
+
+function swingWindows(base: typeof TIMING, type: SwingType): typeof TIMING {
   switch (type) {
     case 'safe': {
       const f = SWING_TYPES.SAFE.FORGIVE_MS;
@@ -76,7 +83,14 @@ export interface AtBatResult {
   description: string;
 }
 
-/** Map swing-timing error (ms) to a band. A late/no swing is handled by the caller. */
+/** Crossing is the middle of the window. An early miss still spends a
+ * swing. An untouched pitch is taken after the last legal contact frame. */
+export function swingInput(errorMs: number, timing: typeof TIMING, tapped: boolean): SwingBand | 'take' | 'wait' {
+  if (errorMs > timing.CONTACT) return 'take';
+  return tapped ? bandFromError(errorMs, timing) : 'wait';
+}
+
+/** Map swing-timing error (ms) to a band. */
 export function bandFromError(errorMs: number, timing: typeof TIMING = TIMING): SwingBand {
   const e = Math.abs(errorMs);
   if (e <= timing.PERFECT) return 'perfect';

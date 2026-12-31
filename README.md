@@ -78,6 +78,10 @@ can still play, but saves and preferences may disappear on reload.
   An automatic advance tells you why the runner is going. If you miss the
   second pitching tap, your pitcher uses ordinary timing. Boost buttons
   explain what they do and show when they are on.
+- Aim to swing when the rings meet in Classic. A tap a little before or
+  after that instant still counts. Tap during an instant replay to skip it.
+- With fewer than two outs, wait for a fly to land or be caught before
+  sending a runner. An early start can cost an extra out on a catch.
 
 ### 3D review flags
 

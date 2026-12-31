@@ -50,6 +50,12 @@ including behavior seen only with a clock driver or a simulated device.
 | 39 | 3D | Compare gold arrows with actual pitch height, green bat alignment, timing and the call. Try a hidden pitch, a walk-only batter and All-Star. Compare pitch spread on a steady and wild arm, then allow a timeout. |
 | 40 | 3D | Change the team and park in a short window. Confirm whole rows and preserved selections. Check both cuffs, the plate and scoreboard on a live play and the local team’s highlight after a loss. |
 | 41 | Both | Change halves after a slide or catch. Inspect old poses, batters, uniforms and callouts. Compare both games’ prompts with the real actions taken after a delayed input. |
+| 42 | Both | Tap just before, at and just after the plate crossing. Check that an actual swing registers on each side. Take the next pitch, try a walk-only kid and compare the final accepted and first rejected frames. |
+| 43 | Classic | Advance from the last pick. Choose Blue as the first input on the lineup, swap two names, change the logo and start. Check the actual jersey and scoreboard. Tap six different help topics in succession and confirm their positions stay fixed. |
+| 44 | Both | Compare the first fielder on a grounder near third with the actual pickup. Compare a throw from short with a first baseman carrying the ball to first. Check a wild throw separately. |
+| 45 | Both | With runners on base, compare a fly with one and two outs. Check the warning, tag-up, drop and third-out cases. In 3D check that time alone cannot send a runner into a losing race at home. |
+| 46 | 3D | Follow a pitch past a helmet and check the lower corners of the aim box with a catcher present. Compare visible spread for different arms. Match result totals to the winning players’ stats. |
+| 47 | Classic | Trigger a replay, read the skip prompt, and tap. Repeat without tapping. Check duration, absence of live hints and return to play. |
 
 ## Fresh-player pass
 

@@ -193,6 +193,10 @@ export interface LivePlayState {
   active: number;
   /** Where the chaser is headed to meet a loose ball, and when (see fielding.ts). */
   chase?: { point: Vec; ms: number };
+  /** A nearby bag's own defender can carry the ball there on a base tap. */
+  carryTo?: 1 | 2 | 3 | 4;
+  /** Keep explaining an overthrow until somebody recovers the ball. */
+  wildLoose?: boolean;
   /**
    * Set by whatever put the ball somewhere new (landing, carom, bonk, fumble,
    * wild throw); consumed once per tick by `stepLivePlay`, which is where
@@ -623,7 +627,12 @@ function moveFielders(
     // chalk, but the kid stops at the wall.
     const step = (params.fielderSpeed * statSpeedMult(chaser) * dtMs) / 1000;
     const steering = inputs.pointer && (inputs.pointerActive ?? true);
-    if (steering) {
+    if (s.carryTo && chaser.hasBall && !inputs.throwTo) {
+      const bag = basePos(s.carryTo);
+      chaser.pos = moveToward(chaser.pos, bag, step);
+      s.ball.pos = { ...chaser.pos };
+      if (dist(chaser.pos, bag) <= RUN2.SAFE_RADIUS) s.carryTo = undefined;
+    } else if (steering) {
       s.lastSteerAt = s.elapsed;
       let next = moveToward(chaser.pos, inputs.pointer!, step);
       if (params.assist === 'magnet' && ballBusy && params.assistBlend > 0) {
@@ -792,6 +801,7 @@ function electChaserNow(s: LivePlayState, params: LiveParams, initial = false): 
     inAir,
     settle,
     path,
+    directGrounder: initial && s.mode === 'defense' && s.launch.type === 'grounder',
     speedOf: (_f, i) => chaseSpeedOf(s, params, s.fielders[i]),
     reach,
   });
@@ -1012,6 +1022,8 @@ function secureBall(s: LivePlayState, fielderIdx: number): void {
   b.pos = { ...s.fielders[fielderIdx].pos };
   s.fielders.forEach((f, i) => (f.hasBall = i === fielderIdx));
   s.heldAt = s.elapsed;
+  s.wildLoose = false;
+  s.carryTo = undefined;
   // Whoever HAS the ball is who you steer. This is the single choke point for
   // every possession change (fly catch, pickup, and the cover fielder taking a
   // throw), so it also holds the invariant `phase === 'held'` => heldBy ===
@@ -1020,6 +1032,15 @@ function secureBall(s: LivePlayState, fielderIdx: number): void {
   s.active = fielderIdx;
   s.electedAt = s.elapsed;
   s.chase = undefined;
+}
+
+// Picking a nearby bag held by its own defender means racing to touch it.
+// Beyond normal cover range the throw goes to a teammate as usual.
+export function canCarryTo(s: LivePlayState, base: 1 | 2 | 3 | 4): boolean {
+  const i = s.ball.heldBy;
+  if (s.mode !== 'defense' || s.ball.phase !== 'held' || i === null) return false;
+  const carrier = s.fielders[i];
+  return carrier.position === BASE_COVER[base] && dist(carrier.pos, basePos(base)) <= LIVE.CHASE.COVER_MAX_PX;
 }
 
 function maybeThrow(
@@ -1033,10 +1054,16 @@ function maybeThrow(
   const mult = defErrorMult(s, params);
 
   if (s.mode === 'defense') {
+    if (s.carryTo && !inputs.throwTo) return;
     if (inputs.throwTo) {
+      s.carryTo = undefined;
       // Already covering this bag? Keep possession for the tag instead of
       // repeatedly throwing at our own feet, which makes the runner safe.
       if (carrier && dist(carrier.pos, basePos(inputs.throwTo.base)) <= RUN2.SAFE_RADIUS) return;
+      if (canCarryTo(s, inputs.throwTo.base)) {
+        s.carryTo = inputs.throwTo.base;
+        return;
+      }
       const base = baseSheThrowsTo(s, carrier, inputs.throwTo.base, mult, rng);
       // The wrong base gets everything she has.
       const power = base === inputs.throwTo.base ? inputs.throwTo.power : 1;
@@ -1051,7 +1078,8 @@ function maybeThrow(
       const speed = params.throwSpeedMin + 0.75 * (params.throwSpeedMax - params.throwSpeedMin);
       const base = chooseThrowTarget(s, speed);
       if (carrier && dist(carrier.pos, basePos(base)) <= RUN2.SAFE_RADIUS) return;
-      launchThrow(s, { kind: 'base', base }, speed, 0, false, carrier);
+      if (canCarryTo(s, base)) s.carryTo = base;
+      else launchThrow(s, { kind: 'base', base }, speed, 0, false, carrier);
     }
   } else {
     // THE LOOK-BACK RULE. The ball is back in the infield and everyone still
@@ -1296,6 +1324,7 @@ function arriveThrow(s: LivePlayState, target: ThrowTarget, params: LiveParams):
   // A wild throw sails past the bag and dies loose — nobody's out, take a base!
   if (s.ball.throw?.wild) {
     settleBallAt(s, wildSettlePoint(s.geo, s.ball.throw.from, basePos(base)), true);
+    s.wildLoose = true;
     return;
   }
   for (const r of s.runners) {

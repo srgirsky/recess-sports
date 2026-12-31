@@ -81,8 +81,8 @@ export class ResultScreen implements Screen {
     for (const [icon, label, id] of [
       ['🏅', 'YOUR STAR', m.yourStarId ?? null],
       ['⭐', 'MVP', m.mvpId],
-      ['💥', 'HOMERS', m.homerId],
-      ['🔥', 'K THROWN', m.strikeoutId],
+      ['💥', m.homers ? m.homers + (m.homers === 1 ? ' HOMER' : ' HOMERS') : 'HOMERS', m.homerId],
+      ['🔥', m.strikeouts ? m.strikeouts + ' K THROWN' : 'K THROWN', m.strikeoutId],
     ] as Array<[string, string, string | null]>) {
       if (!id) continue;
       labels.set(id, [...labels.get(id) ?? [], `${icon} ${label}`]);

@@ -25,6 +25,8 @@ export interface ResultModel {
   homerId: string | null;
   /** Most strikeouts thrown, if anyone threw one. */
   strikeoutId: string | null;
+  homers?: number;
+  strikeouts?: number;
   /** Give the local team a place on the board even in a shutout. */
   yourStarId?: string | null;
   uniforms?: Record<string, number | undefined>;
@@ -88,6 +90,8 @@ export function resultModel(
     mvpId: awards.mvp,
     homerId: awards.homerKing,
     strikeoutId: awards.strikeoutKing,
+    homers: awards.homerKing ? result.lines[awards.homerKing].hr : 0,
+    strikeouts: awards.strikeoutKing ? result.lines[awards.strikeoutKing].k : 0,
     lineScore: result.lineScore,
     awayName: teams.away,
     homeName: teams.home,

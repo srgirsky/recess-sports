@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 5297 } });
+const server = await createServer({ server: { host: '127.0.0.1', port: 5297, hmr: false, watch: null } });
 let browser;
 try {
   await server.listen();
@@ -57,10 +57,45 @@ try {
   const tip = page.locator('.setup-guide-tip:visible');
   assert.match(await tip.innerText(), /Pitch.*square/s);
   await page.locator('.setup-guide summary').tap();
-  await page.getByRole('button', { name: /Tired arm/ }).tap();
+  const topics = page.locator('.setup-guide-choices button');
+  const positions = () => topics.evaluateAll(nodes => nodes.map(node => {
+    const { x, y } = node.getBoundingClientRect();
+    return [x, y];
+  }));
+  const before = await positions();
+  for (let i = 0; i < 6; i++) {
+    const topic = topics.nth(i);
+    await topic.tap();
+    assert.equal(await topic.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await positions(), before, 'Switching tips must not move or close the topic list');
+  }
+  await page.locator('.setup-guide-choices button').filter({ hasText: /Tired arm/ }).tap();
   assert.match(await tip.innerText(), /Switch/);
   assert.match(await page.evaluate(() => window.spoken), /Switch/);
   await page.locator('.setup-guide-close').tap();
+
+  // The trial tapped NEXT during the draft celebration and BLUE as the
+  // yard faded. NEXT must advance immediately, with Blue ready on arrival.
+  await page.mouse.click(800, 92);
+  await page.waitForFunction(() => yard.phase === 'done', null, { timeout: 25000 });
+  await painted();
+  await page.touchscreen.tap(800, 34);
+  await painted();
+  assert.equal(await page.evaluate(() => __game.scene.isActive('Lineup')), true, 'NEXT must open the lineup');
+  await page.mouse.click(440, 236);
+  const chosen = await page.evaluate(() => {
+    const lineup = window.lineup = __game.scene.getScene('Lineup');
+    return [lineup.identity.color, JSON.parse(localStorage.getItem('recess_team'))?.color];
+  });
+  assert.deepEqual(chosen, [1, 1], 'First blue tap must change the lineup and the saved team');
+  await page.touchscreen.tap(494, 396);
+  assert.deepEqual(await page.evaluate(() => lineup.identity), { color: 1, logo: 2 }, 'Blue Bolts');
+  const order = await page.evaluate(() => [...lineup.plan.order]);
+  await page.waitForFunction(() => lineup.chips[0].container.scale === 1);
+  await page.mouse.click(76, 160);
+  await page.touchscreen.tap(236, 410);
+  [order[0], order[8]] = [order[8], order[0]];
+  assert.deepEqual(await page.evaluate(() => lineup.plan.order), order, 'Tap two kids to swap them');
 
   // Reset the yard before the stationary fixture. This also drops all
   // per-kid timers without relying on the order of the last preview.
@@ -91,7 +126,7 @@ try {
   await page.mouse.click(94, 148);
   assert.deepEqual(await page.evaluate(() => picks), ['in', 'walk']);
   await page.evaluate(() => menu.destroy());
-  console.log('Classic draft, help and pitch menu checks passed.');
+  console.log('Classic draft, help, lineup and pitch menu checks passed.');
   await page.evaluate(async () => {
     const { makeCardStack } = await import('/src/scenes/ui/EdgeCards.ts');
     const { ROSTER } = await import('/src/data/characters.ts');

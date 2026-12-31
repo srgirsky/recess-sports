@@ -15,7 +15,7 @@ import {
   draftValue,
   isDraftComplete,
 } from './draft';
-import { bandFromError, resolveContact, resolveContactAimed, timingForSwing, type SwingBand } from './atbat';
+import { bandFromError, resolveContact, resolveContactAimed, swingInput, timingForSwing, type SwingBand } from './atbat';
 import { SWING_TYPES } from '../config';
 import type { PitchPlan } from './pitchkind';
 import { CURSOR } from '../config';
@@ -603,6 +603,26 @@ describe('draft', () => {
 });
 
 describe('at-bat timing bands', () => {
+  it('accepts taps through both sides of the window, then takes untouched pitches', () => {
+    const main = MODES.main.swingTiming!;
+    const windows = [TIMING, ...(['normal', 'safe', 'big', 'bunt', 'grounder', 'crazyBunt'] as const)
+      .flatMap(type => [timingForSwing(main, type), timingForSwing(main, type, true)])];
+    for (const timing of windows) {
+      expect(swingInput(18, timing, false)).toBe('wait');
+      expect(swingInput(timing.CONTACT, timing, false)).toBe('wait');
+      expect(swingInput(timing.CONTACT + 1, timing, false)).toBe('take');
+      expect(swingInput(18, timing, true)).toBe('perfect');
+      for (const sign of [-1, 1]) {
+        expect(swingInput(sign * timing.PERFECT, timing, true)).toBe('perfect');
+        expect(swingInput(sign * timing.GOOD, timing, true)).toBe('good');
+        expect(swingInput(sign * timing.CONTACT, timing, true)).toBe('weak');
+      }
+      expect(swingInput(-timing.CONTACT - 1, timing, true)).toBe('miss');
+      expect(swingInput(timing.CONTACT + 1, timing, true)).toBe('take');
+    }
+    expect(timingForSwing(main, 'safe', true).CONTACT).toBe(main.CONTACT + SWING_TYPES.SAFE.FORGIVE_MS + JUICE.RALLY_FORGIVE_MS);
+  });
+
   it('maps swing error to the right band', () => {
     // DERIVED from TIMING, not restated. These are absolute-ms windows and they
     // move with the pitch corridor -- they were scaled 0.371 when the flight was

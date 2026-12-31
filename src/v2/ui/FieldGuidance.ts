@@ -1,5 +1,5 @@
 import type { Vec2 } from '../sim/field';
-import type { PlayState } from '../sim/play';
+import { isCatchableFly, type PlayState } from '../sim/play';
 import { chaseTarget } from '../sim/fielders';
 import { showRunningTargets } from './playGuidance';
 import './styles/fieldGuidance.css';
@@ -12,7 +12,7 @@ type Project = (p: Vec2, h?: number) => Point;
  * Remote viewers receive the landing and settle, but no election details. */
 export function fieldTarget(play: PlayState): Vec2 | null {
   if (play.heldBy !== null || play.throw || !showRunningTargets(play) || play.trace.leftPark) return null;
-  const fly = play.ballPhase === 'flight' && play.landedAtSec === null;
+  const fly = isCatchableFly(play);
   if (fly && play.trace.landing) return play.trace.landing;
   return play.chase ? chaseTarget(play.trace, play.ball.p, play.chase, false) : play.trace.settle;
 }
@@ -113,10 +113,13 @@ export class FieldGuidance {
       // Put the label below the feet if it would run into the sky edge.
       const above = at.y - Math.max(32, height * 0.08);
       const nearBall = loose && Math.abs(at.x - ball.x) < 54 && Math.abs(above - 12 - ball.y) < 26;
-      const below = above < 50 || nearBall && at.y + 46 < height;
+      const landing = target && project(target);
+      const nearMark = !!landing && Math.abs(at.x - landing.x) < 68 && Math.abs(above - 12 - landing.y) < 30;
+      const obstructs = nearBall || nearMark;
+      const below = above < 50 || obstructs && at.y + 46 < height;
       this.name.classList.toggle('is-below', below);
       place(this.name, { x: Math.max(50, Math.min(width - 50, at.x)),
-        y: below ? at.y + 13 : nearBall ? above - 38 : above });
+        y: below ? at.y + 13 : obstructs ? above - 38 : above });
     }
 
     this.ball.hidden = play.heldBy !== null;

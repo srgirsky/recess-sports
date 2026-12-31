@@ -5,6 +5,7 @@
 // renderer at slow motion. The classifier decides which plays deserve it.
 // ---------------------------------------------------------------------------
 
+import { FX } from '../config';
 import type { LivePlayState } from './liveplay';
 import type { Vec } from './geometry';
 
@@ -52,6 +53,14 @@ export function newHighlights(): PlayHighlights {
 /** Does this play earn the 📼 treatment? */
 export function isReplayWorthy(h: PlayHighlights): boolean {
   return h.diveCatch || h.outs >= 2 || h.carom;
+}
+
+/** Slow down only the action around the highlight. Keep the original
+ * last frame untouched for settlement, including when the player skips. */
+export function replayWindow(first: number, last: number, highlight: number): { start: number; end: number } {
+  const span = FX.REPLAY.MAX_WATCH_MS * FX.REPLAY.SPEED;
+  const end = Math.min(last, highlight + FX.REPLAY.FOLLOW_MS);
+  return { start: Math.max(first, end - span), end };
 }
 
 /** Capture this tick. Small plain objects — a 9s play is ~550 frames. */

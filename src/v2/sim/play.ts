@@ -250,6 +250,7 @@ export interface Retirement {
 }
 
 export interface PlayState {
+  /** True on offense, false on defense, absent for two CPU teams. */
   humanRunning?: boolean;
   phase: 'live' | 'done';
   elapsedSec: number;
@@ -354,6 +355,8 @@ export interface PlayOutcome {
 }
 
 export interface PlaySpec {
+  /** Player's role. An unassisted simulation leaves this unset. */
+  control?: 'run' | 'field';
   launch: LaunchSpec;
   batter: Character;
   runners?: Array<{ base: 1 | 2 | 3; char: Character }>;
@@ -416,9 +419,15 @@ export function beginPlay(spec: PlaySpec, rng: Rng): PlayState {
     horizonSec: DEFENSE.CHASE_HORIZON_SEC,
     samples: Math.round(DEFENSE.CHASE_HORIZON_SEC / DEFENSE.CHASE_STEP_SEC),
   });
-  const chase = electChaser({ fielders, trace, inAir: trace.landAtSec !== null, nowSec: 0 });
+  // A nearest-bounce read can start the catcher on a ball already past
+  // the plate. For manual steering choose the intercept before showing
+  // the first control label, instead of waiting for the next defensive read.
+  const inAir = spec.control === 'field'
+    ? isCatchableFly({ trace, landedAtSec: null }) : trace.landAtSec !== null;
+  const chase = electChaser({ fielders, trace, inAir, nowSec: 0 });
 
   const s: PlayState = {
+    humanRunning: spec.control && spec.control === 'run',
     phase: 'live',
     elapsedSec: 0,
     geo: spec.geo,
@@ -714,7 +723,7 @@ function reelect(s: PlayState, retrace: boolean): void {
  * the other two are about frequency, not meaning — but it is redundancy, not a
  * gated invariant, and the verification sweep records it as such.
  */
-function isCatchableFly(s: PlayState): boolean {
+export function isCatchableFly(s: Pick<PlayState, 'trace' | 'landedAtSec'>): boolean {
   return s.landedAtSec === null && s.trace.apexFt > DEFENSE.CATCH_CENTRE_FT + reachFt();
 }
 
@@ -759,7 +768,7 @@ function assignCover(s: PlayState): void {
 
 function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): void {
   const ballP = { x: s.ball.p.x, z: s.ball.p.z };
-  const inAir = s.ballPhase === 'flight' && s.heldBy === null && !s.throw;
+  const inAir = (s.humanRunning === false ? isCatchableFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
   for (let i = 0; i < s.fielders.length; i++) {
     const f = s.fielders[i];
     let target: Vec2;
@@ -1190,7 +1199,10 @@ function ballSecTo(s: PlayState, base: 1 | 2 | 3 | 4): number {
   // Loose. Somebody has to reach it first.
   const ch = s.fielders[s.active];
   const at =
-    s.ballPhase === 'atRest' ? { x: s.ball.p.x, z: s.ball.p.z } : s.trace.settle;
+    s.ballPhase === 'atRest' ? { x: s.ball.p.x, z: s.ball.p.z }
+      : s.humanRunning && base === 4 && s.chase.index === s.active
+        ? chaseTarget(s.trace, s.ball.p, s.chase, isCatchableFly(s))
+        : s.trace.settle;
   const gap = Math.max(0, dist(ch.p, at) - reachFt());
   const get = sprintTimeForFt(gap, ch.topFts, ch.accelFtS2, ch.speedFts);
   return get + DEFENSE.RELEASE_SEC + throwOrRelaySec(s, at, base, ch.arm);
@@ -1425,12 +1437,16 @@ function decideRunning(s: PlayState, inputs: PlayInputs): void {
       send(s, r, next);
       continue;
     }
-    if (isForced(s, r) && landed) {
+    // With two out, a catch ends the half. A forced runner gains nothing
+    // by waiting to tag. Scoring still waits for the catch/force decision.
+    if (isForced(s, r) && (landed || (s.humanRunning && s.outsBefore === 2))) {
       send(s, r, next);
       continue;
     }
     if (!landed) continue;
-    if (unattended || worthTaking(s, r, next)) send(s, r, next);
+    // A long chase alone is no reason to risk a player's run at home.
+    // Compare the relay from the projected pickup, even after patience runs out.
+    if ((unattended && !(s.humanRunning && next === 4)) || worthTaking(s, r, next)) send(s, r, next);
   }
 
   // ★ AND A RUNNER ALREADY MOVING CAN BE TURNED BACK. `reverseLeg` owns the two

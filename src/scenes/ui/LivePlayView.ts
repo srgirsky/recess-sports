@@ -519,7 +519,7 @@ export class LivePlayView {
     if (this.runPaths) {
       const g = this.runPaths.clear();
       const queued = s.runners.filter(r => r.queued && !r.done && !r.returning && !r.tagging && r.to < 4);
-      const prompt = pathPrompt(queued[0]?.to, s.runners);
+      const prompt = pathPrompt(queued[0]?.to, s.runners, s.ball.phase === 'flight' && s.outsBefore < 2);
       if (this.pathCue && this.pathCue.label.text !== prompt) {
         this.pathCue.setText(prompt, queued.length ? 0x8aff91 : COLORS.gold);
         row([this.pathCue.container], { centerX: GAME_WIDTH / 2, y: HUD.STRIP.TOP - 28 });
@@ -669,6 +669,7 @@ export class LivePlayView {
 
     // Throw-charge meter over the carrier.
     const charge = this.deps.charge();
+    this.chargeMeter?.setVisible(charge.active);
     if (charge.active && this.chargeMeter && s.ball.phase === 'held' && s.ball.heldBy !== null) {
       const holder = { pos: project(s.fielders[s.ball.heldBy].pos) };
       // Clamp hard: a tiny/negative width makes fillRoundedRect paint garbage.
@@ -771,6 +772,13 @@ export class LivePlayView {
 
   /** Out/scored runners faded during the live play — bring everyone back. */
   restoreRunnersForReplay(): void {
+    // During a replay, a tap only skips. Hide every cue for live input.
+    this.goBanner?.setVisible(false);
+    this.runPaths?.setVisible(false);
+    this.hideBaseRings();
+    this.releaseCharge();
+    this.steerCapsule?.setVisible(false);
+    this.chevron?.setVisible(false);
     for (const spr of this.liveRunnerSprites.values()) {
       if (!spr.container.active) continue;
       this.scene.tweens.killTweensOf(spr.container);

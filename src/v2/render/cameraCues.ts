@@ -94,48 +94,11 @@ export interface CameraRig {
  * the classic looking-across-the-yard framing.
  */
 export const RIGS: Record<CameraPreset, CameraRig> = {
-  // ★ RAISED IN PR 13, THE FIRST TIME THIS RIG SAW A REAL SCENE. At eye 4.6ft
-  // the camera sat at a standing catcher's own height, eight feet behind him —
-  // so he filled the middle of the frame and the pitch, the one thing this view
-  // exists to show, was behind his head. The preset's own comment always said
-  // "behind-the-catcher view"; it now actually looks OVER him. Found by
-  // watching `/v2/?play=1`, which is what that page is for.
-  // ★ OFFSET BECAUSE A CENTRED CAMERA CANNOT SEE THE PLATE. The catcher posts
-  // 5ft behind home and stands 6.43ft in drawn feet, so from a rig on the
-  // z-axis he covers the STRIKE ZONE ENTIRELY — measured by raycasting the
-  // camera at seven points across the zone and asking what is hit first: from
-  // [0, 8.2, -18] the answer is the catcher at all seven. Height cannot fix it
-  // (an eye at 16.5ft is still blocked; raising the eye steepens the ray but he
-  // is close and tall), so the sightline has to go around him. 7.5ft is the
-  // smallest offset at which all seven clear — 7.0 still loses the low inside
-  // corner. `render.pitchFraming`.
-  //
-  // The +x side is not arbitrary: the batter stands at -2.2, so the far side
-  // keeps him out of the sightline too, and `PITCH_HERO` was already offset
-  // this way. Nothing in the policy changes — `chooseCamera` focuses PITCH at
-  // [0, 2.4, 1] and always did; only where it watches from moved.
-  //
-  // ★ THE CAMERA PASS `render.pitchFraming` ASKED FOR, AND THE TWO THINGS IT
-  // TURNED OUT TO BE. Sweeping 233 occlusion-free eyes × fov × target found the
-  // shipped shot was wrong in ways the offset was never going to fix:
-  //
-  //   * THE TARGET, not the eye, was putting the zone off-centre. The rig
-  //     looked 6ft IN FRONT of the plate, so with the eye offset +7.5 the zone
-  //     landed at x +0.13 of frame — pushed toward the batter and the catcher,
-  //     which is most of why the shot read as crowded. Looking AT the plate
-  //     (z 0) centres it exactly, and costs nothing.
-  //   * THE ZONE WAS TOO SMALL TO JUDGE. 8.3% of frame height for the one
-  //     rectangle a six-year-old has to read. Coming in to 16ft on a longer
-  //     lens (34° from 42°) puts it at 12.3%, up 48%.
-  //
-  // ★ AND CLOSER IS NOT BETTER, which is what the sweep had to be run to learn.
-  // The obvious move — get near the plate so the zone is big — makes the
-  // CATCHER the subject: at 11ft he spans 52% of frame width against 23% here,
-  // and every close candidate was worse-composed than what it replaced. Depth
-  // is what keeps him a foreground element, so the zone is bought with FOV
-  // rather than with distance. The eye stays offset 7.5 for the reason above
-  // it; occlusion is angular and no amount of dolly or lens changes that.
-  PITCH: { eye: [7.5, 5, -16], target: [0, 3.2, 0], fov: 34 },
+  // Look through the lane between the batter and catcher. The old offset
+  // cleared the zone but placed a mid-flight pitch behind Sonny's helmet.
+  // The catcher's receiving position in bridge.ts keeps his mitt outside
+  // the box from the first frame of a windup.
+  PITCH: { eye: [1.25, 5.3, -18.5], target: [0, 2.4, 1], fov: 34 },
   PITCH_HERO: { eye: [3.6, 4.4, -11], target: [0, 2.6, 2], fov: 36 },
   // ★ SOLVED, not chosen. See FIELD_SOLVE below and cameraCues.test.ts.
   // The ESTABLISHING shot: conforms to `geometry.fieldScale`, shows the whole

@@ -36,6 +36,7 @@ import {
   finishLivePlay,
   rollCatch,
   rollThrowError,
+  canCarryTo,
   wildSettlePoint,
   type LivePlayState,
   type LiveInputs,
@@ -586,11 +587,13 @@ describe('live play: stat-driven fielders & errors', () => {
     // rng: clean pickup (0.9), then the overcharged throw sails (0.05 < 18%),
     // then clean rolls for the recovery.
     const rng = seq([0.9, 0.05, 0.9]);
+    let sawWild = false;
     let threw = false;
     const { s: end, events } = runPlay(
       s,
       main,
       (st) => {
+        if (st.wildLoose && st.ball.phase === 'rolling') sawWild = true;
         if (st.ball.phase === 'held' && !threw) {
           threw = true;
           return { throwTo: { base: 1 as const, power: 1 } };
@@ -600,6 +603,8 @@ describe('live play: stat-driven fielders & errors', () => {
       rng
     );
     expect(events.some((e) => e.t === 'error' && e.kind === 'wild')).toBe(true);
+    expect(sawWild).toBe(true);
+    expect(end.wildLoose).toBeFalsy();
     expect(events.some((e) => e.t === 'out')).toBe(false);
     expect(finishLivePlay(end).batterOut).toBe(false);
   });
@@ -1259,6 +1264,20 @@ describe('live play: who chases it', () => {
     }
   });
 
+  it('lets the pitcher field a direct grounder headed for CF, without taking the gaps', () => {
+    for (const params of [kid, main]) {
+      const s = chaserFor(grounder({ x: 483, y: 224 }), params);
+      expect(s.fielders[s.active].position).toBe('P');
+      for (let n = 0; n < 60 && s.ball.phase === 'rolling'; n++) {
+        stepLivePlay(s, {}, 40, params, () => 0.9);
+      }
+      expect(s.ball.phase).toBe('held');
+      expect(s.fielders[s.active].position).toBe('P');
+      const gap = chaserFor(grounder({ x: 556, y: 224 }), params);
+      expect(gap.fielders[gap.active].position).not.toBe('P');
+    }
+  });
+
   it('still gives the pitcher a real comebacker', () => {
     for (const params of [kid, main]) {
       const s = chaserFor(grounder({ x: 480, y: 380 }, 0), params);
@@ -1915,6 +1934,34 @@ describe('orders while approaching a bag', () => {
     tick(s);
     expect(lead.done).toBe('out');
     expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, batterOut: false, outs: 1 });
+  });
+
+  it('races to a nearby own bag at normal speed instead of throwing to an empty base', () => {
+    for (const late of [false, true]) {
+      const s = setup();
+      s.mode = 'defense';
+      s.active = s.fielders.findIndex(f => f.position === '1B');
+      const f = s.fielders[s.active];
+      f.pos = { x: FIRST.x - 65, y: FIRST.y };
+      f.hasBall = true;
+      s.ball.phase = 'held';
+      s.ball.heldBy = s.active;
+      s.ball.pos = { ...f.pos };
+      s.runners[0].progress = late ? 0.98 : 0.1;
+      expect(canCarryTo(s, 1)).toBe(true);
+      expect(canCarryTo(s, 2)).toBe(false);
+      tick(s, { throwTo: { base: 1, power: 0.51 } });
+      expect(s.carryTo).toBe(1);
+      expect(s.events.some(e => e.t === 'throw')).toBe(false);
+      const before = { ...f.pos };
+      tick(s);
+      expect(dist(f.pos, before)).toBeGreaterThan(0);
+      expect(dist(f.pos, before)).toBeLessThanOrEqual(params.fielderSpeed * 0.05 + 0.001);
+      expect(s.ball.pos).toEqual(f.pos);
+      const { events } = runPlay(s, params, () => ({}));
+      expect(events.some(e => e.t === 'throw')).toBe(false);
+      expect(finishLivePlay(s).batterOut).toBe(!late);
+    }
   });
 
   it('takes the force without throwing at the carrier’s own feet', () => {

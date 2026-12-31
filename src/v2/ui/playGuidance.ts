@@ -4,7 +4,7 @@ import { decideAfterHalf, shouldSkipBottom } from '../../systems/gameflow';
 import type { LiveFrame } from '../sim/game';
 import { GAME } from '../sim/params';
 import { isFair } from '../sim/field';
-import type { PlayState } from '../sim/play';
+import { isCatchableFly, type PlayState } from '../sim/play';
 
 export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore' | 'awayScore' | 'outs'>, regulation: number): boolean {
   if (frame.outs < 3) return false;
@@ -16,6 +16,13 @@ export function finalHalf(frame: Pick<LiveFrame, 'inning' | 'half' | 'homeScore'
 export function showRunningTargets(play: PlayState): boolean {
   if (play.foul || play.homeRun || play.phase === 'done') return false;
   return play.landedAtSec !== null || !play.trace.landing || isFair(play.trace.landing);
+}
+
+export function flyRunHint(play: PlayState): string {
+  if (play.outsBefore >= 2 || play.flyCaught || !isCatchableFly(play)) return '';
+  const onBase = play.runners.filter(r => r.startBase > 0 && !r.done);
+  if (onBase.some(r => r.to > r.startBase)) return '⚠ FLY BALL · CATCH MEANS GO BACK';
+  return onBase.length ? '✋ FLY BALL · WAIT FOR THE CATCH' : '';
 }
 
 const BAG_NAMES = ['', '1ST', '2ND', '3RD', 'HOME'];

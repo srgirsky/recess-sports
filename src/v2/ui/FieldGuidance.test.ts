@@ -5,11 +5,13 @@ import { fieldTarget } from './FieldGuidance';
 it('marks the first landing, then the ground intercept, then clears at pickup', () => {
   const play = {
     ballPhase: 'flight', heldBy: null, landedAtSec: null,
-    trace: { landing: { x: 1, z: 30 }, settle: { x: 1, z: 120 } },
+    trace: { apexFt: 20, landing: { x: 1, z: 30 }, settle: { x: 1, z: 120 } },
     chase: { point: { x: 1, z: 52 } },
     ball: { p: { x: 1, z: 25 } },
   } as PlayState;
   expect(fieldTarget(play)).toEqual(play.trace.landing);
+  play.trace.apexFt = 2;
+  expect(fieldTarget(play)).toEqual(play.chase.point);
   play.landedAtSec = 0.9;
   expect(fieldTarget(play)).toEqual(play.chase.point);
   play.ball.p.z = 65;
