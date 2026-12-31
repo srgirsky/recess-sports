@@ -1867,6 +1867,25 @@ describe('orders while approaching a bag', () => {
     tick(s);
     expect(lead.done).toBe('out');
     expect(s.phase).toBe('done');
+    expect(finishLivePlay(s)).toMatchObject({
+      hitBases: 0, batterOut: false, bases: [true, false, false], description: 'RUNNER OUT!',
+    });
+  });
+
+  it('credits a real hit when a teammate is tagged on an optional advance', () => {
+    const s = setup(2, 2);
+    const [lead, bat] = s.runners;
+    bat.from = bat.to = 1;
+    lead.to = 3;
+    lead.legMs = 3000;
+    lead.progress = 0.5;
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    s.fielders[s.active].pos = { x: (SECOND.x + THIRD.x) / 2, y: (SECOND.y + THIRD.y) / 2 };
+    s.ball.pos = { ...s.fielders[s.active].pos };
+    tick(s);
+    expect(lead.done).toBe('out');
+    expect(finishLivePlay(s)).toMatchObject({ hitBases: 1, batterOut: false, outs: 1 });
   });
 
   it('takes the force without throwing at the carrier’s own feet', () => {

@@ -101,6 +101,28 @@ try {
     }
   });
   assert.ok(idle >= 8 && idle < 8.02, 'The idle pitcher should throw at eight seconds');
+  // Exercise both states of the real menu on short and tall screens. In the
+  // old grid the very same pointer coordinate switched from Fast to Pick Off.
+  for (const [width, height] of [[880, 480], [740, 320], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => {
+      const tray = document.querySelector('.pitch-picker');
+      tray.classList.add('is-open');
+      tray.classList.remove('has-specials');
+      for (const b of tray.querySelectorAll('.pitch-card--pickoff,.pitch-card--special')) b.hidden = true;
+    });
+    const hit = await page.evaluate(() => {
+      const tray = document.querySelector('.pitch-picker');
+      const fast = tray.querySelector('[data-kind="fastball"]');
+      const { x, y, width, height } = fast.getBoundingClientRect();
+      const pickoff = tray.querySelector('.pitch-card--pickoff');
+      pickoff.hidden = false;
+      const r = pickoff.getBoundingClientRect();
+      return [fast.contains(document.elementFromPoint(x + width/2, y + height/2)),
+        pickoff.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))];
+    });
+    assert.deepEqual(hit, [true, true], 'Fast should stay put when Pick Off appears at ' + width + '×' + height);
+  }
   assert.deepEqual(errors, []);
   console.log(count + ' 3D pitch selections passed, including pause, delivery and timeout checks.');
 } finally {

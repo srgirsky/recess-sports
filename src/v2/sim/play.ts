@@ -241,6 +241,14 @@ export interface PlayInputs {
   pickoff?: boolean;
 }
 
+/** The force must be recorded at the instant the runner is retired.
+ * A later out on the same play can lift it. */
+export interface Retirement {
+  base: 1 | 2 | 3 | 4;
+  runner: string;
+  forced: boolean;
+}
+
 export interface PlayState {
   humanRunning?: boolean;
   phase: 'live' | 'done';
@@ -268,6 +276,7 @@ export interface PlayState {
 
   outsBefore: number;
   outs: number;
+  retirements: Retirement[];
   runs: number;
   /** Crossed home while an inning-ending force was still possible. */
   pendingRuns?: string[];
@@ -328,6 +337,7 @@ export interface PlayState {
  */
 export interface PlayOutcome {
   outs: number;
+  retirements: Retirement[];
   runs: number;
   bases: [boolean, boolean, boolean];
   baseIds: [string | null, string | null, string | null];
@@ -425,6 +435,7 @@ export function beginPlay(spec: PlaySpec, rng: Rng): PlayState {
     cover: new Map(),
     outsBefore: spec.outs ?? 0,
     outs: 0,
+    retirements: [],
     runs: 0,
     flyCaught: false,
     homeRun: false,
@@ -965,7 +976,9 @@ function recordOut(s: PlayState, base: 1 | 2 | 3 | 4, runner: string): void {
   s.outs += 1;
   const retired = s.runners.find(r => r.charId === runner)!;
   retired.queued = false;
-  if (halfHasThreeOuts(s) && isForced(s, retired)) s.pendingRuns = undefined;
+  const forced = isForced(s, retired);
+  s.retirements.push({ base, runner, forced });
+  if (halfHasThreeOuts(s) && forced) s.pendingRuns = undefined;
   s.events.push({ t: 'out', base, runner });
 }
 
@@ -1605,6 +1618,7 @@ export function finishPlay(s: PlayState): PlayOutcome {
   const batter = s.runners[s.runners.length - 1];
   return {
     outs: s.outs,
+    retirements: s.retirements,
     runs: s.runs,
     bases,
     baseIds,

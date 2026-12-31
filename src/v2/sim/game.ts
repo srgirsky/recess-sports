@@ -33,7 +33,7 @@ import { ATBAT, GAME, PLAY, RUN } from './params';
 import {
   choosePitch,
   cpuSwingAtSec,
-  isStrike,
+  zoneMiss,
   resolvePitch,
   throwPitch,
   type PitchPlan,
@@ -70,6 +70,7 @@ import {
   throwsHeater,
   throwsWobbler,
   wasMoonshot,
+  zoneScale,
   type StoryBeat,
 } from './quirks';
 import { drainPitch, effectivePitching, newStamina } from './stamina';
@@ -83,6 +84,7 @@ import {
   type PlayInputs,
   type PlayOutcome,
   type PlayState,
+  type Retirement,
 } from './play';
 import type { LaunchSpec } from './launch';
 import { planDefence, type DefencePlan } from './lineup';
@@ -107,7 +109,7 @@ export interface TeamSpec {
 /**
  * What a batted ball turned into, from the batter's point of view.
  *
- * `'out'` covers every way the defence retired him; the extra-base cases are
+ * `'out'` covers batter outs and force plays on teammates. Extra-base cases are
  * DERIVED from where he ended up rather than decided anywhere, which is the
  * same discipline `PlayOutcome` follows for everything else.
  */
@@ -133,6 +135,7 @@ export type SimEvent =
       kind: PitchResult['kind'];
       /** Where it ACTUALLY crossed, per the umpire — not where it was aimed. */
       inZone: boolean;
+      miss?: ReturnType<typeof zoneMiss>;
       swung: boolean;
       /** Signed swing timing. Null when the batter took the pitch. */
       timingErrorSec: number | null;
@@ -143,6 +146,8 @@ export type SimEvent =
       t: 'contact';
       launch: LaunchSpec;
       hit: HitType;
+      /** Fair contact can retire a teammate even when the batter reaches. */
+      play?: { outs: Retirement[]; batterId: string; runs: number; sideOut: boolean };
       flyCaught: boolean;
       foul: boolean;
       /** The same signed timing error that produced this contact. */
@@ -152,15 +157,16 @@ export type SimEvent =
       /**
        * The plate appearance is DONE. Mirrors the `stats` pushes at the same
        * two sites — an observer restatement, never a second source of truth:
-       * `result: 'hit'` iff a `{t:'hit'}` stat was pushed, `'k'|'out'` iff an
-       * `{t:'atBat'}` was pushed with the batter out, `'walk'` iff neither
+       * `result: 'hit'` iff a `{t:'hit'}` stat was pushed, `'choice'` for a fielder's
+       * choice (reached on a teammate's force), `'k'|'out'` iff an
+       * `{t:'atBat'}` ended with the batter retired, `'walk'` for a free pass
        * (a walk is not an official at-bat). The HUD's today-lines read this;
        * `GameResult` does not carry events, so the golden fingerprints hold.
        */
       t: 'pa';
       batterId: string;
       pitcherId: string;
-      result: 'k' | 'walk' | 'hit' | 'out';
+      result: 'k' | 'walk' | 'hit' | 'choice' | 'out';
     }
   | {
       /**
@@ -935,10 +941,12 @@ function* playAtBatLive(
     const before = { balls: half.state.count.balls, strikes: half.state.count.strikes };
     const swung =
       result.kind === 'swingingStrike' || result.kind === 'foulTip' || result.kind === 'inPlay';
+    const miss = zoneMiss(result.crossing, undefined, spec.story ? zoneScale(spec.batter) : 1);
     onEvent?.({
       t: 'pitch',
       kind: result.kind,
-      inZone: isStrike(result.crossing),
+      inZone: miss === null,
+      miss,
       swung,
       timingErrorSec: 'timingErrorSec' in result ? result.timingErrorSec : null,
       balls: before.balls,
@@ -1078,10 +1086,15 @@ function* playAtBatLive(
     }
 
     tally.ballsInPlay += 1;
+    const hit = hitTypeOf(outcome, scored, args.batter.id);
     onEvent?.({
       t: 'contact',
       launch: result.launch,
-      hit: hitTypeOf(outcome, scored, args.batter.id),
+      hit,
+      play: {
+        outs: outcome.retirements, batterId: args.batter.id,
+        runs: outcome.runs, sideOut: half.state.outs + outcome.outs >= 3,
+      },
       flyCaught: outcome.flyCaught,
       foul: false,
       timingErrorSec: result.timingErrorSec,
@@ -1096,18 +1109,20 @@ function* playAtBatLive(
     tally.runs += folded.runsScored;
     tally.plateAppearances += 1;
     stats.push({ t: 'atBat', kid: args.batter.id });
-    if (!outcome.batterOut) {
+    if (hit !== 'out') {
       tally.hits += 1;
       const homer = scored.includes(args.batter.id);
       stats.push({ t: 'hit', kid: args.batter.id, homer });
       if (homer) tally.homeRuns += 1;
-      if (juice) charge(juice.batting, homer ? 'homer' : 'hit');
     }
+    // Like Classic, the meter rewards reaching safely on contact. A
+    // fielder's choice keeps that gain even though it earns no hit stat.
+    if (juice && !outcome.batterOut) charge(juice.batting, hit === 'HR' ? 'homer' : 'hit');
     onEvent?.({
       t: 'pa',
       batterId: args.batter.id,
       pitcherId: args.pitcher.id,
-      result: outcome.batterOut ? 'out' : 'hit',
+      result: outcome.batterOut ? 'out' : hit === 'out' ? 'choice' : 'hit',
     });
     // ★ RUN ATTRIBUTION COMES OFF THE PLAY, NOT THE FOLD. `applyLivePlay`
     // returns a count of runs and drops `baseIds` entirely, so a run folded
@@ -1165,7 +1180,9 @@ function applyWalk(
  */
 function hitTypeOf(outcome: PlayOutcome, scored: string[], batterId: string): HitType {
   if (scored.includes(batterId)) return 'HR';
-  if (outcome.batterOut) return 'out';
+  // A fielder's choice is an at-bat without a hit even if the batter
+  // reaches first. A teammate tagged stretching an extra base is different.
+  if (outcome.batterOut || outcome.retirements.some(out => out.forced)) return 'out';
   const at = outcome.baseIds.indexOf(batterId);
   return at === 0 ? '1B' : at === 1 ? '2B' : at === 2 ? '3B' : 'out';
 }

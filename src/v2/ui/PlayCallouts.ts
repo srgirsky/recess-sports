@@ -50,6 +50,10 @@ export class PlayCallouts {
     this.startedAt = this.lastNow;
   }
 
+  get visible(): boolean {
+    return this.startedAt !== null;
+  }
+
   /** Advance to the game clock's `now`, ms. */
   tick(now: number): void {
     this.lastNow = now;

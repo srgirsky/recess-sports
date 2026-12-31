@@ -6,6 +6,7 @@ import {
   BALL_PRESENCE_MAX_SCALE,
   BALL_PRESENCE_REF_FT,
   BALL_DRAW_RADIUS_FT,
+  bagTargetFeet,
   LIVE_BALL_MIN_DIAMETER_PX,
   ballPresenceCue,
 } from './readabilityCues';
@@ -60,6 +61,14 @@ describe('activeFielderCue', () => {
   });
 });
 
+it('expands distant base targets while keeping grass between adjacent bags', () => {
+  const view = { verticalFovDeg: 46, viewportHeightPx: 480 };
+  expect(bagTargetFeet(110, 5, view)).toBe(14); // transition from the pitch camera
+  expect(bagTargetFeet(90, 72, view)).toBe(14);
+  expect(bagTargetFeet(260, 146, view)).toBeGreaterThan(18);
+  expect(bagTargetFeet(330, 90, { ...view, viewportHeightPx: 320 })).toBeLessThan(25);
+});
+
 describe('ballPresenceCue', () => {
   const eye = { x: 0, y: 5, z: -18 };
 
@@ -78,6 +87,20 @@ describe('ballPresenceCue', () => {
             verticalFovDeg: fov, viewportHeightPx: height,
           }).scale).toBe(1);
         }
+      }
+    }
+  });
+
+  it('keeps a pitch visible against the helmet even on short screens', () => {
+    for (const viewportHeightPx of [320, 480, 720]) {
+      for (const distance of [17, 35, 62]) {
+        const ball = { ...eye, z: eye.z + distance };
+        const view = { verticalFovDeg: 34, viewportHeightPx };
+        const { scale } = ballPresenceCue(ball, eye, 'pitch', true, view);
+        const pixels = BALL_DRAW_RADIUS_FT * scale * viewportHeightPx /
+          (distance * Math.tan(17 * Math.PI / 180));
+        expect(pixels).toBeGreaterThanOrEqual(13.99);
+        expect(ballPresenceCue(ball, eye, 'pitch', false, view).scale).toBe(1);
       }
     }
   });

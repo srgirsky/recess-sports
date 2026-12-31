@@ -648,6 +648,15 @@ export const LIVE = {
     HR_Q: 1.18,
     /** Keep landings this fraction inside the foul lines (0 = on the line). */
     SPRAY_MARGIN: 0.1,
+    /** A level, aimed swing can drive either alley. These are tuning choices,
+     *  in fractions of the fence, not changes to fielder speed or fly time. */
+    DRIVE: {
+      GAP: 0.18,
+      AIM: 0.12,
+      /** Cumulative cutoffs for a grounder, liner, then fly on a level swing. */
+      perfect: { grounder: 0.08, liner: 0.72 },
+      good: { grounder: 0.29, liner: 0.8 },
+    },
     /** Grounder settle distance from home (px): BASE + q * SCALE. */
     GROUNDER_DIST: { BASE: 120, SCALE: 240 },
     /** Liner / fly landing distance from home (px): BASE + q * SCALE. */

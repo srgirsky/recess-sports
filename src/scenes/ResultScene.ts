@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import Phaser from 'phaser';
+import { poseKey } from '../art/textureFactory';
 import type { GameInitData } from './LineupScene';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from '../config';
 import { getCharacter } from '../data/characters';
@@ -145,7 +146,7 @@ export class ResultScene extends Phaser.Scene {
       maxW: 280,
       minFontSize: 16,
     });
-    const mvpImg = this.add.image(cardX, 238, mvp.id).setOrigin(0.5, 0);
+    const mvpImg = this.add.image(cardX, 238, poseKey(mvp.id, 'stand')).setOrigin(0.5, 0);
     mvpImg.setScale(176 / mvpImg.height);
     // Celebratory hop on a loop.
     squashHop(this, mvpImg, { height: 22 });

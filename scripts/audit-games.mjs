@@ -103,8 +103,14 @@ async function classic(page, url, shot, trace) {
     if (state.scene === 'Result') {
       await pump(1000);
       await shot('result');
-      const scores = await page.evaluate(() => {
-        const data = __game.scene.getScene('Result').sys.settings.data;
+      const scores = await page.evaluate(async () => {
+        const result = __game.scene.getScene('Result');
+        const data = result.sys.settings.data;
+        const { poseKey } = await import('/src/art/textureFactory.ts');
+        const jerseys = data.playerTeam.map(id => poseKey(id, 'stand'));
+        if (!result.children.list.some(o => o.type === 'Image' && jerseys.includes(o.texture.key))) {
+          throw Error('Classic MVP portrait must use the playing team’s jersey');
+        }
         return [data.playerScore, data.aiScore];
       });
       assert.deepEqual(scores, state.score, 'Classic result changed the score');
@@ -253,7 +259,16 @@ async function three(page, url, shot, trace) {
         null, { polling: 100 });
       assert.deepEqual(await page.evaluate(() => [game.frame.half, game.frame.awayScore, game.frame.homeScore]),
         ['top', 0, 0], '3D Play Again must restart from a clean first inning');
-      return { bats, pitches, plays, inning, dragged, queued, reviewed, score: rows.map(row => row.at(-1)), rematch: true };
+      const voting = () => page.evaluate(() => ['recess_pickcounts', 'recess_games_played'].map(k => localStorage.getItem(k)));
+      const votes = await voting();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await click('.screen--title .btn--tball');
+      await ready('.screen--team [data-skill="tball"][aria-pressed="true"]');
+      await click('.screen--team .btn--hero');
+      await page.waitForFunction(() => !document.querySelector('.screen') && __spike.game.frame, null, { polling: 100 });
+      assert.equal(await page.evaluate(() => __spike.game.skill), 'tball');
+      assert.deepEqual(await voting(), votes, 'Automatic T-Ball teams must not change draft statistics');
+      return { bats, pitches, plays, inning, dragged, queued, reviewed, tball: true, score: rows.map(row => row.at(-1)), rematch: true };
     }
     trace.push(state);
     inning = state.inning;
@@ -313,7 +328,12 @@ async function three(page, url, shot, trace) {
         seek(f => f.phase !== 'live' || f.play.elapsedSec >= 1.2);
         if (game.frame.phase === 'live') game.devPaint(1);
       });
-      if (!plays++) await shot('live');
+      if (!plays++) {
+        await shot('live');
+        assert.ok(await page.evaluate(() => game.teamMarkers.visible &&
+          game.teamMarkers.children.every(batch => batch.count >= 9 && batch.count <= 13)),
+          'Live players need team colors without putting discs under the spectators');
+      }
       if (state.mode === 'run' && !queued) {
         const taps = await page.evaluate(async () => {
           const play = game.frame.play;

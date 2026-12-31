@@ -500,7 +500,7 @@ describe('★ the pin — today, in bands a retune has to come and move', () => 
     near(r.launchAngleMedianDeg, 7.5, 5, 'launch angle median, deg');
   });
 
-  it('★ pins the BABIP this PR deliberately does not fix', () => {
+  it('★ pins batter survival and the corrected hit rate separately', () => {
     // .713 against real baseball's ~.300. The causes are already on the record
     // — `sim.throwSpeed` is unmeasured, the reach is 3ft, tag-ups are deferred —
     // and PR 9 is the retune. Pinning it is what makes that PR's "before"
@@ -513,7 +513,12 @@ describe('★ the pin — today, in bands a retune has to come and move', () => 
     // noise. What is left is a time budget, and the two bands that would move it
     // — the arm and the reach — are `awaiting-measurement` and were ruled out of
     // scope. See `sim.retuneTargets.whyBABIPDIDNOTREACHITSTARGET`.
-    near(r.babip, 0.624, 0.08, 'BABIP');
-    expect(r.babip, 'still far above real baseball — PR 9 owns this').toBeGreaterThan(0.5);
+    // The old measure included fielder's choices. Preserve its exact band
+    // to detect changes in the defense, then pin the narrower scoring rule.
+    const survival = r.babip + slice.fieldersChoices / (slice.battedFair - slice.byHit.HR);
+    near(survival, 0.624, 0.08, 'batter survival on balls in play');
+    expect(survival).toBeGreaterThan(0.5);
+    expect(slice.fieldersChoices).toBeGreaterThan(0);
+    near(r.babip, 0.475, 0.04, 'BABIP excluding fielder’s choices');
   });
 });

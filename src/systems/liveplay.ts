@@ -206,6 +206,9 @@ export interface LivePlayState {
   outs: number;
   runs: number;
   pendingRuns?: string[];
+  /** A teammate was forced out. Remember it before marking the runner out
+   *  removes the force, even if the batter already touched first. */
+  forcedRunnerOut?: boolean;
   flyCaught: boolean;
   elapsed: number;
   /** elapsed value when the ball was last secured (for throw-delay timers). */
@@ -1367,7 +1370,10 @@ function isForced(s: LivePlayState, r: RunnerState): boolean {
 }
 
 function retireRunner(s: LivePlayState, r: RunnerState): void {
-  if (s.outsBefore + s.outs === 2 && isForced(s, r)) s.pendingRuns = undefined;
+  if (isForced(s, r)) {
+    if (!r.isBatter) s.forcedRunnerOut = true;
+    if (s.outsBefore + s.outs === 2) s.pendingRuns = undefined;
+  }
   r.done = 'out';
   s.outs += 1;
 }
@@ -1865,7 +1871,7 @@ function anyRetreatingTarget(s: LivePlayState): boolean {
 // --- Wrap-up ---------------------------------------------------------------
 
 /** Summarize a finished play so the rules layer can fold it into the inning. */
-export function finishLivePlay(s: LivePlayState): LiveOutcome {
+export function finishLivePlay(s: LivePlayState): LiveOutcome & { hitBases: Base } {
   const bases: [boolean, boolean, boolean] = [false, false, false];
   const baseIds: [string | null, string | null, string | null] = [null, null, null];
   for (const r of s.runners) {
@@ -1887,6 +1893,9 @@ export function finishLivePlay(s: LivePlayState): LiveOutcome {
     bases,
     baseIds,
     batterOut: batter.done === 'out',
+    // Classic keeps playground hits on errors. A fielder's choice is a
+    // reach without a hit. Never infer a homer from a missing base ID.
+    hitBases: batter.done === 'out' || s.forcedRunnerOut ? 0 : batter.from,
     flyCaught: s.flyCaught,
     description: describePlay(s),
   };
@@ -1896,7 +1905,7 @@ function describePlay(s: LivePlayState): string {
   let line: string;
   if (s.outs >= 2) line = 'DOUBLE PLAY!';
   else if (s.flyCaught) line = 'CAUGHT IT!';
-  else if (s.outs === 1) line = 'OUT!';
+  else if (s.outs === 1) line = s.forcedRunnerOut ? 'RUNNER OUT!' : 'OUT!';
   else line = 'SAFE!';
   if (s.runs > 0) line += `\n+${s.runs} RUN${s.runs > 1 ? 'S' : ''}!`;
   return line;

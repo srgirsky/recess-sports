@@ -57,7 +57,8 @@ export const BALL_PRESENCE_REF_FT = 14;
 export const BALL_PRESENCE_MAX_SCALE = 3.2;
 export const BALL_DRAW_RADIUS_FT = 0.12;
 /** A presentation choice, not a measured Backyard value or a collision radius. */
-export const LIVE_BALL_MIN_DIAMETER_PX = 6;
+export const LIVE_BALL_MIN_DIAMETER_PX = 8;
+const PITCH_MIN_DIAMETER_PX = 14;
 export interface BallProjection {
   verticalFovDeg: number;
   viewportHeightPx: number;
@@ -75,14 +76,24 @@ export function ballPresenceCue(
     (point.x - cameraAt.x) ** 2 + (point.y - cameraAt.y) ** 2 + (point.z - cameraAt.z) ** 2
   );
   const scale = Math.min(BALL_PRESENCE_MAX_SCALE, Math.max(1, d / BALL_PRESENCE_REF_FT));
-  if (phase !== 'live' || !projection || projection.viewportHeightPx <= 0) return { scale };
+  if (!projection || projection.viewportHeightPx <= 0) return { scale };
   // The old world-space cap made a deep-camera ball a one-pixel speck. A
   // minimum apparent diameter survives camera cuts and phone viewports.
   // Euclidean distance is conservative off-axis (camera depth is shorter).
-  const minScale = LIVE_BALL_MIN_DIAMETER_PX * d
+  const diameter = phase === 'pitch' ? PITCH_MIN_DIAMETER_PX : LIVE_BALL_MIN_DIAMETER_PX;
+  const minScale = diameter * d
     * Math.tan(projection.verticalFovDeg * Math.PI / 360)
     / (projection.viewportHeightPx * BALL_DRAW_RADIUS_FT);
   return { scale: Math.max(scale, minScale) };
+}
+
+// At field distance a 14 ft circle foreshortens into a thin oval. Widen both
+// the painted ring and the accepted tap together. Stay well shy of half a
+// basepath so that the gaps still mean steer, dive or send a runner.
+export function bagTargetFeet(distanceFt: number, cameraHeightFt: number, view: BallProjection): number {
+  if (view.viewportHeightPx <= 0 || cameraHeightFt < 20) return 14;
+  const footprint = distanceFt * Math.tan(view.verticalFovDeg * Math.PI / 360) / view.viewportHeightPx;
+  return Math.max(14, Math.min(23, 48 * footprint * distanceFt / cameraHeightFt));
 }
 
 export interface ActiveFielderState {

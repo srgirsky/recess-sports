@@ -43,15 +43,27 @@ can still play, but saves and preferences may disappear on reload.
 
 - Tap to swing or pitch. With a keyboard, use **Space** at the plate and
   **Esc** to pause or resume. A focused 3D button takes Space for itself.
+- On the 3D title screen, **Play** opens the draft. **T-Ball** goes straight
+  to Game Setup with two automatic teams. You can still choose the difficulty,
+  lineup, park and team colors. Automatic teams skip the draft vote tally.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
   rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
-  starts a coached inning.
+  starts a coached inning. Team colors under the players match the score and
+  matchup cards. When the camera pulls back, the base rings and the area
+  you can tap grow together. Pick Off appears to the left of the pitches.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
   On the lineup screen, select two names to swap batting order or two
   fielders to swap positions. **Play Ball** sits beside **Auto**.
+- In Classic, tap **?** to pause and see one tip for the current play. Tap
+  **More tips** to hear another topic. On the mound, **More** reveals Walk,
+  field positioning in solo games, and special pitches. **Tired · Switch?**
+  opens the list of replacement pitchers.
+- Classic fielders chase the ball on their own. Drag to help the highlighted
+  kid and watch for **You’re steering**. Once the fielder has the ball, hold
+  a base and release in the green. A team-colored oval marks each runner.
 
 ### 3D review flags
 
@@ -624,8 +636,9 @@ include Phaser's display origin for both text and containers. Deliberate excepti
 `scripts/layout-audit.json` with a written reason. It also runs in CI
 (`.github/workflows/ci.yml`) on every pull request.
 
-The controls audit clicks centers and outer edges on ten Classic buttons
-and checks for accidental swings or throws. It also plays to the 3D mound,
+The controls audit taps all 30 shirts during the Classic draft, checks the
+spoken tip selection and folded pitch menu, then clicks centers and outer
+edges on ten Classic buttons and checks for accidental swings or throws. It also plays to the 3D mound,
 tests pitch names, icons and all four edges, pauses, delivers the selected
 pitch and lets the idle clock expire. It uses a fixed clock and proxy models
 for repeatability. Check timing and legibility on a real phone as well.

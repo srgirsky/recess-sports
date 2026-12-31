@@ -43,3 +43,27 @@
   font-weight: 700;
   background: #ffce3a;
 }
+
+.setup-guide summary {
+  padding: 12px;
+  border-radius: 14px;
+  cursor: pointer;
+  font-weight: 700;
+  background: #163b34;
+}
+.setup-guide-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.setup-guide-choices button {
+  min-height: 48px;
+  padding: 8px;
+  background: #fff4de;
+  color: #174f82;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-weight: 700;
+}

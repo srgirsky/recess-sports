@@ -1161,7 +1161,10 @@ describe('playtest replays on the diamond', () => {
     expect(pendingAfterFirst).toBe(true);
     expect(events).toContainEqual({ t: 'out', runner: 'tank', base: 2 });
     expect(kinds(events)).not.toContain('score');
-    expect(finishPlay(s)).toMatchObject({ runs: 0, outs: 1, batterOut: false });
+    expect(finishPlay(s)).toMatchObject({
+      runs: 0, outs: 1, batterOut: false,
+      retirements: [{ runner: 'tank', base: 2, forced: true }],
+    });
   });
 
   it.each([-15, -10, 0, 10, 15])('remembers a single early base tap through the transfer at spray %i', sprayDeg => {

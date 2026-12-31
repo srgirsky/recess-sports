@@ -39,6 +39,8 @@ export function makeCardStack(
     selectedId?: string;
     /** Initial cards stay in sight. More reveals the advanced group. */
     moreFrom?: number;
+    /** Also fold secondary controls outside the card stack, such as Walk. */
+    onExpand?: (expanded: boolean) => void;
     onLocked?: (id: string) => void;
     onSelect: (id: string) => void;
     pin: <T extends Phaser.GameObjects.GameObject>(o: T) => T;
@@ -127,13 +129,14 @@ export function makeCardStack(
   }
 
   const moreFrom = opts.moreFrom;
-  if (moreFrom !== undefined && moreFrom < cards.length) {
+  if (moreFrom !== undefined && (moreFrom < cards.length || opts.onExpand)) {
     let expanded = false;
     const more = pill(scene, X, TOP_Y - GAP, 'MORE ▾', {
       minW: 112, maxW: 112, fontSize: 18, fill: COLORS.cream,
     });
     root.add(more.container);
     const arrange = () => {
+      opts.onExpand?.(expanded);
       let index = 0;
       for (const [i, card] of cards.entries()) {
         const visible = expanded || i < moreFrom || opts.cards[i].id === selected;

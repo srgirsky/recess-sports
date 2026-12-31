@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------------------
 
 import type { Character } from '../data/types';
-import { TIMING, LIVE, CURSOR, JUICE, SWING_TYPES } from '../config';
+import { TIMING, LIVE, CURSOR, JUICE, SWING_TYPES, PLATE_ZONE, MODES } from '../config';
 import { HOME, DEFAULT_GEOMETRY, fencePointAt, type FieldGeometry, type Vec } from './geometry';
 import type { PitchPlan, PlateLoc } from './pitchkind';
 import { alwaysBunts, foulChance, foulLine, isMoonshot, sameSpot } from './quirks';
@@ -261,6 +261,21 @@ export function resolveContactAimed(spec: {
   // meeting the ball on its inner/outer half nudges the same way.
   const aimNudge = (cursor.x - plan.actual.x) / CURSOR.CONTACT_R;
   let sprayT = 0.5 + (spec.errorMs / 300) * 0.55 + aimNudge * 0.18;
+  // A square swing used to erase pitch location entirely. Even corner
+  // strikes went straight to CF. Let the outer two columns drive the alleys
+  // and blend through center on middle pitches. Off-time swings gradually
+  // trade placement for pull / opposite field. No extra random draw.
+  const drive = (swingType === 'normal' || swingType === 'safe') && band !== 'weak';
+  if (drive) {
+    const { GAP, AIM } = LIVE.LAUNCH.DRIVE;
+    // Normalize by a half-square. Smooth saturation keeps two pitches in
+    // the same column from producing exactly the same line drive.
+    const x = plan.actual.x / (PLATE_ZONE.W / 6);
+    const side = x / Math.hypot(1, x);
+    const timing = spec.errorMs / (MODES.main.swingTiming ?? TIMING).GOOD;
+    const pull = Math.min(1, timing * timing);
+    sprayT = 0.5 + GAP * (side * (1 - pull) + Math.sign(timing) * pull) + AIM * aimNudge;
+  }
   // Launch shape: cursor under the ball lifts it, over the top chops it down.
   let typeBias = Math.max(-1, Math.min(1, (cursor.y - plan.actual.y) / CURSOR.CONTACT_R));
   if (swingType === 'big') typeBias += SWING_TYPES.BIG.TYPE_BIAS;
@@ -292,6 +307,7 @@ export function resolveContactAimed(spec: {
     band: band as Exclude<SwingBand, 'miss'>,
     q,
     typeBias,
+    drive,
     distFixed: spot?.dist,
     forceType: calledShot
       ? 'fly'
@@ -326,6 +342,8 @@ export interface LaunchSpec {
    */
   sprayT: () => number;
   rng: () => number;
+  /** Aimed, level swing profile. The cursor still controls loft. */
+  drive?: boolean;
   /** Skip the contact-type roll entirely (the called shot IS a fly). */
   forceType?: ContactType;
   /** Hard cap on travel distance, px from home (the bunt's dead ball). */
@@ -345,7 +363,7 @@ export function buildLaunch(spec: LaunchSpec): Launch {
   const L = LIVE.LAUNCH;
   const geo = spec.geo ?? DEFAULT_GEOMETRY;
   const { q } = spec;
-  const type = spec.forceType ?? contactType(spec.band, spec.rng, spec.typeBias);
+  const type = spec.forceType ?? contactType(spec.band, spec.rng, spec.typeBias, spec.drive);
 
   const t = Math.min(1 - L.SPRAY_MARGIN, Math.max(L.SPRAY_MARGIN, spec.sprayT()));
   // The fence distance varies by direction (a short porch = cheap homers there).
@@ -398,9 +416,13 @@ export function buildLaunch(spec: LaunchSpec): Launch {
  * Better timing lifts the ball: weak = choppers, perfect = liners and flies.
  * `bias` shifts the roll: + (swung under it) adds air, − (over it) chops down.
  */
-function contactType(band: Exclude<SwingBand, 'miss'>, rng: () => number, bias = 0): ContactType {
+function contactType(band: Exclude<SwingBand, 'miss'>, rng: () => number, bias = 0, drive = false): ContactType {
   const r = Math.min(1, Math.max(0, rng() + bias * 0.3));
   if (band === 'weak') return r < 0.7 ? 'grounder' : r < 0.9 ? 'fly' : 'liner';
+  if (drive) {
+    const limits = LIVE.LAUNCH.DRIVE[band];
+    return r < limits.grounder ? 'grounder' : r < limits.liner ? 'liner' : 'fly';
+  }
   if (band === 'good') return r < 0.45 ? 'grounder' : r < 0.75 ? 'liner' : 'fly';
   return r < 0.2 ? 'grounder' : r < 0.6 ? 'liner' : 'fly'; // perfect
 }

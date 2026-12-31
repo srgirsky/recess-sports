@@ -79,8 +79,8 @@ import { rampLevel, rampedArm, rampedCpuBatter } from '../systems/difficulty';
 import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
-import { classicTips } from './ui/classicTips';
-import { bagName, batPrompt, throwPrompt } from './ui/classicCues';
+import { classicTips, chasePrompt } from './ui/classicTips';
+import { bagName, batPrompt, missedPitch, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -542,6 +542,7 @@ export class GameScene extends Phaser.Scene {
     this.ceremonyJobs.push(
       this.time.delayedCall(HOLD_MS, () => {
         this.rig.catcherThrow();
+        this.clearPitchReview();
         this.ceremonyBall = this.restingBall;
         this.restingBall = undefined; // the ceremony owns it now
         const to = this.rig.releasePoint;
@@ -634,6 +635,7 @@ export class GameScene extends Phaser.Scene {
   private ball?: Phaser.GameObjects.Arc;
   /** The taken pitch resting at its crossing spot (cleared by the next windup). */
   private restingBall?: Phaser.GameObjects.Container;
+  private pitchReview?: Phaser.GameObjects.Graphics;
   /** Where the last CPU-half pitch crossed — the resting ball's spot on a take. */
   private lastPlateBall?: { x: number; y: number };
   /** Per-kind flight dressing for the current pitch (scenes/ui/PitchFx.ts). */
@@ -965,6 +967,7 @@ export class GameScene extends Phaser.Scene {
     this.selectedPitch = undefined;
     this.pitchSelect = undefined;
     this.zoneGfx = undefined;
+    this.pitchReview = undefined;
     this.armedSteal = undefined;
     this.cpuStealFrom = undefined;
     this.stealChips = [];
@@ -1131,7 +1134,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.events.off(Phaser.Scenes.Events.RESUME, onResume));
 
     const mq0 = project(MOUND);
-    this.pitcherSprite = this.add.image(mq0.x, mq0.y, this.aiPitcher.id).setOrigin(0.5, 1);
+    this.pitcherSprite = this.add.image(mq0.x, mq0.y, poseKey(this.aiPitcher.id, 'stand')).setOrigin(0.5, 1);
     this.pitcherSprite.setScale((KID_SIZE.PITCHER_H * depthScale(MOUND)) / this.pitcherSprite.height);
     idleBob(this, this.pitcherSprite, { amp: 4, dur: 1100 }); // gentle breathing (y); wind-up uses angle
     this.setMoundPitcher(this.aiPitcher);
@@ -2214,7 +2217,13 @@ export class GameScene extends Phaser.Scene {
     this.restingBall = c;
   }
 
+  private clearPitchReview(): void {
+    this.pitchReview?.destroy();
+    this.pitchReview = undefined;
+  }
+
   private clearRestingBall(): void {
+    this.clearPitchReview();
     this.restingBall?.destroy();
     this.restingBall = undefined;
   }
@@ -2625,10 +2634,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.features.fatigue || !this.fieldingSeat().plan || !isTired(this.fieldingSeat().fatigue)) return;
     // Jay will not come out. There is no button to press.
     if (refusesRelief(this.fieldingSeat().pitcher!)) return;
-    const { container } = pill(this, HUD.SPEND_COL.X, HUD.SPEND_COL.ROW1_Y, '🥵 NEW PITCHER', {
+    const { container } = pill(this, HUD.SPEND_COL.X, HUD.SPEND_COL.ROW1_Y, '🥵 TIRED · SWITCH?', {
       fill: COLORS.red,
       fontSize: 17,
       minW: 170,
+      maxW: 206,
     });
     container.setDepth(94);
     this.pinUI(container);
@@ -2668,13 +2678,18 @@ export class GameScene extends Phaser.Scene {
       .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, COLORS.ink, 0.55)
       .setInteractive(); // swallow taps behind the picker
     root.add(dim);
+    const title = pill(this, GAME_WIDTH / 2, 132, 'TIRED ARM · PICK A FRESH PITCHER', {
+      fill: COLORS.cream, fontSize: 22, maxW: 520,
+    });
+    root.add(title.container);
+    audio.say('Your pitcher is tired. Pick a fresh arm!', commentatorProfile('A'), 'flush');
     const candidates = this.fieldingSeat().team.filter((id) => id !== this.fieldingSeat().pitcher!.id);
     candidates.forEach((id, i) => {
       const x = GAME_WIDTH / 2 + (i % 4) * 130 - 195;
       const y = GAME_HEIGHT / 2 + Math.floor(i / 4) * 150 - 70;
       const chip = this.add.container(x, y);
       const bg = this.add.circle(0, 0, 44, COLORS.cream).setStrokeStyle(4, COLORS.ink, 0.9);
-      const img = this.add.image(0, 4, id).setOrigin(0.5, 0.55);
+      const img = this.add.image(0, 4, poseKey(id, 'stand')).setOrigin(0.5, 0.55);
       img.setScale(74 / img.height);
       const arm = getCharacter(id).stats.pitching;
       const tag = this.add
@@ -3517,6 +3532,13 @@ export class GameScene extends Phaser.Scene {
     const hq = project(HOME);
     const c = this.add.container(hq.x, hq.y - 6).setDepth(40);
     const shadow = groundShadow(this, 0, 4, 42);
+    // A solid team oval distinguishes runners from defenders even during
+    // slides, when the shirt is barely visible. Keep the image at index 1.
+    const team = this.battingSeat().identity;
+    if (team) {
+      const color = Phaser.Display.Color.HexStringToColor(UNIFORM_COLORS[team.color].jersey);
+      shadow.setFillStyle(color.color, 0.95).setStrokeStyle(2, COLORS.white);
+    }
     const img = this.add.image(0, 0, poseKey(char.id, 'stand')).setOrigin(0.5, 0.92);
     img.setScale((RUNNER_H * depthScale(HOME)) / img.height);
     c.add([shadow, img]);
@@ -3698,8 +3720,18 @@ export class GameScene extends Phaser.Scene {
     return cannon <= 1 && (this.activeLiveParams ?? this.liveParams).playerErrorMult > 0;
   }
 
+  /** The same fresh-input condition gates both steering and its feedback. */
+  private steeringNow(): boolean {
+    return (!this.remoteActs() && this.input.activePointer.isDown) ||
+      this.time.now - this.lastPointerAt < LIVE.ASSIST.POINTER_STALE_MS;
+  }
+
   /** Give one cue for the action the local player can take right now. */
   private updateCoach(): void {
+    // These choices affect the next pitch or contact. Once play starts
+    // they must not steal a drag or open the bullpen during a live throw.
+    this.reliefBtn?.setVisible(!!this.pitchSelect);
+    this.spendChips?.setVisible(!this.livePlay && !this.reliefOverlay);
     let text = '';
     let y = 146;
     this.demoHand.setVisible(false);
@@ -3741,7 +3773,8 @@ export class GameScene extends Phaser.Scene {
             text = `HOLD A BASE · RELEASE TO THROW → ${bagName(target)}`;
           }
         } else if (play.ball.phase === 'flight' || play.ball.phase === 'rolling') {
-          text = 'DRAG TO THE BALL';
+          const fielder = getCharacter(play.fielders[play.active].charId);
+          text = chasePrompt(fielder.name, this.steeringNow(), this.liveParams.assist);
         }
       }
     }
@@ -3782,9 +3815,7 @@ export class GameScene extends Phaser.Scene {
       // which is what lets the kid-mode auto-fielder take over. When the
       // REMOTE seat fields (net host), only the injected stream freshens it —
       // the host's own held button must not count as steering.
-      inputs.pointerActive =
-        (!this.remoteActs() && this.input.activePointer.isDown) ||
-        this.time.now - this.lastPointerAt < LIVE.ASSIST.POINTER_STALE_MS;
+      inputs.pointerActive = this.steeringNow();
       if (this.pendingThrow) {
         inputs.throwTo = this.pendingThrow;
         this.pendingThrow = undefined;
@@ -3984,8 +4015,8 @@ export class GameScene extends Phaser.Scene {
     if (this.practice) this.halfState = { ...this.halfState, outs: 0 }; // BP: outs never stick
     const isOffense = s.mode === 'offense';
     const batSeat = this.battingSeat();
-    // Season stat feed: contact always completes the batter's AB; reaching on
-    // it is a hit (playground scoring — errors count, and that's fine).
+    // Use the same hit credit for the box and the season. A teammate's
+    // force-out leaves the batter on base without a hit.
     // The batter char came from whichever flow family ran this half.
     const playBatter = isOffense ? this.batter : this.cpuBatter;
     {
@@ -3993,21 +4024,20 @@ export class GameScene extends Phaser.Scene {
       // length is where the batter ended up (scored = an inside-the-park HR);
       // a double play drives in nobody.
       const pitcher = this.fieldingSeat().pitcher?.id;
-      const reached = outcome.baseIds.indexOf(playBatter.id) + 1;
-      const pa: PaResult = outcome.batterOut
-        ? { kind: 'out' }
-        : { kind: 'hit', bases: (reached > 0 ? reached : 4) as 1 | 2 | 3 | 4 };
+      const pa: PaResult = outcome.hitBases
+        ? { kind: 'hit', bases: outcome.hitBases }
+        : { kind: 'out' };
       const rbi = outcome.outs >= 2 ? 0 : applied.runsScored;
       if (pitcher) this.tallyBox({ t: 'pitch', pitcher });
       this.tallyBox({ t: 'pa', kid: playBatter.id, pitcher, result: pa, rbi });
     }
     if (this.seasonGame && batSeat.recordsStats) {
       batSeat.stats.push({ t: 'atBat', kid: playBatter.id });
-      if (!outcome.batterOut) batSeat.stats.push({ t: 'hit', kid: playBatter.id });
+      if (outcome.hitBases) batSeat.stats.push({ t: 'hit', kid: playBatter.id });
     }
     if (applied.runsScored > 0) batSeat.score += applied.runsScored;
 
-    // Juice: the batting side charges off hits/runs, the fielding side off outs.
+    // Juice still rewards a safe reach even on a fielder’s choice.
     if (!outcome.batterOut && !outcome.flyCaught) this.gainJuiceSeat(batSeat, 'hit');
     for (let i = 0; i < applied.runsScored; i++) this.gainJuiceSeat(batSeat, 'runScored');
     if (outcome.outs >= 2) this.gainJuiceSeat(this.fieldingSeat(), 'doublePlay');
@@ -4208,6 +4238,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Main mode picks a pitch + aim first; kid mode goes straight to the meter. */
   private beginPitchTurn(keepIntent = false): void {
+    this.clearRestingBall();
     this.setView('close'); // the pitching view mirrors the batting one
     // Two strikes on the CPU kid: they turn around and sweat while you pick.
     if (this.halfState.count.strikes === 2) this.rig.reactBatter('nervous', ANIM.REACT_HOLD_MS);
@@ -4334,6 +4365,7 @@ export class GameScene extends Phaser.Scene {
     this.phase = 'aiming';
     this.threw = false;
     this.meterStart = this.time.now;
+    if (this.selectedPitch) this.showPitchAim(this.selectedPitch.target);
     // The throw meter rings the rig's distant pitcher (your kid on the hill).
     const rp = this.rig.releasePoint;
     this.ringTarget = this.add
@@ -4505,10 +4537,20 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(ANIM.WINDUP_MS, () => this.launchCpuPitchMain(plan, cpuPlan));
   }
 
+  /** A gold ring marks the requested spot. A taken pitch leaves the actual
+   *  ball beside it until the catcher returns the ball or the view changes. */
+  private showPitchAim(target: PlateLoc): void {
+    const p = plateToScreen(target);
+    this.zoneGfx?.destroy();
+    this.zoneGfx = zoneOutline(this, 1, zoneScaleFor(this.cpuBatter))
+      .lineStyle(6, COLORS.ink).strokeCircle(p.x, p.y, PLATE_VIEW.REST_BALL.AURA_R)
+      .lineStyle(3, COLORS.gold).strokeCircle(p.x, p.y, PLATE_VIEW.REST_BALL.AURA_R);
+  }
+
   /** The aimed pitch flies its curved path over the drawn zone, then settles. */
   private launchCpuPitchMain(plan: PitchPlan, cpuPlan: CpuPitchPlan): void {
     audio.pitchWoosh();
-    this.zoneGfx = zoneOutline(this, undefined, zoneScaleFor(this.cpuBatter));
+    this.showPitchAim(plan.target);
     // The CPU batter flinches off inside pitches too (`swung` is a batting-
     // half flag — stale here, so this site supplies its own always-true guard;
     // a CPU swing right after simply cancels the dodge via swingBatter).
@@ -4557,9 +4599,16 @@ export class GameScene extends Phaser.Scene {
         fx.destroy();
         if (this.pitchFx === fx) this.pitchFx = undefined;
         ball.destroy();
-        this.zoneGfx?.destroy();
-        this.zoneGfx = undefined;
-        this.settleCpuPitch(cpuPlan);
+        // Only a local take gets a review. Live balls and remote batting
+        // must cut directly to their own view.
+        if (cpuPlan.cpuSwings || this.seatIsRemote(this.battingSeat())) {
+          this.zoneGfx?.destroy();
+          this.zoneGfx = undefined;
+        } else {
+          this.pitchReview = this.zoneGfx;
+          this.zoneGfx = undefined;
+        }
+        this.settleCpuPitch(cpuPlan, plan.actual);
       },
     });
   }
@@ -4593,7 +4642,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private settleCpuPitch(plan: CpuPitchPlan): void {
+  private settleCpuPitch(plan: CpuPitchPlan, crossing?: PlateLoc): void {
     const queued = this.stealQueued;
     this.clearStealCue();
     // Net: the REMOTE human batter decides, not the CPU-plan placeholder.
@@ -4609,7 +4658,8 @@ export class GameScene extends Phaser.Scene {
           return;
         }
         this.scoreboard.umpCall('BALL!', BALL_GREEN);
-        this.resolveCpuStealThen({ kind: 'ball', bases: 0, description: 'Ball!' }, queued);
+        const description = crossing ? missedPitch(crossing, zoneScaleFor(this.cpuBatter)) : 'Ball!';
+        this.resolveCpuStealThen({ kind: 'ball', bases: 0, description }, queued);
       } else {
         this.scoreboard.umpCall('STRIKE!', COLORS.gold);
         audio.whiff();
@@ -5171,9 +5221,7 @@ export class GameScene extends Phaser.Scene {
       let send = false;
       if (this.time.now - this.lastGuestSendAt >= 1000 / NET.FRAME_HZ) {
         msg.pointer = this.lastPointer;
-        msg.pointerActive =
-          this.input.activePointer.isDown ||
-          this.time.now - this.lastPointerAt < LIVE.ASSIST.POINTER_STALE_MS;
+        msg.pointerActive = this.steeringNow();
         send = true;
         this.lastGuestSendAt = this.time.now;
       }
@@ -5374,7 +5422,9 @@ export class GameScene extends Phaser.Scene {
         : `${prevBatter.name} walks!`
       : struckOut
         ? `STRIKEOUT!\nYou got ${prevBatter.name}!`
-        : `${prevBatter.name}: ${result.description}`;
+        : result.kind === 'ball'
+          ? result.description
+          : `${prevBatter.name}: ${result.description}`;
     if (applied.runsScored > 0)
       msg += `\n+${applied.runsScored} FOR CPU`;
     const big = walked || struckOut || applied.runsScored > 0;
@@ -5427,7 +5477,7 @@ export class GameScene extends Phaser.Scene {
 
   private showPitchFeedback(band: PitchBand): void {
     const map: Record<PitchBand, { label: string; color: number }> = {
-      perfect: { label: 'PERFECT!', color: COLORS.gold },
+      perfect: { label: 'GREAT TIMING!', color: COLORS.gold },
       good: { label: 'GOOD!', color: 0x3fae6b },
       weak: { label: 'ok', color: 0xff8c42 },
       wild: { label: 'WILD!', color: COLORS.red },

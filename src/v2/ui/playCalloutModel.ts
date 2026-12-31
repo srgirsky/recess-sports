@@ -92,7 +92,7 @@ export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1): Play
   if (e.t === 'pitch') {
     switch (e.kind) {
       case 'ball':
-        return { kind: 'ball', label: e.balls === 3 ? 'WALK!' : 'BALL', detail: null };
+        return { kind: 'ball', label: e.balls === 3 ? 'WALK!' : 'BALL', detail: e.miss?.toUpperCase() ?? null };
       case 'calledStrike':
         return {
           kind: 'strike',
@@ -132,6 +132,21 @@ export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1): Play
       : { kind: 'safe', label: 'SAFE', detail: e.leaning ? 'GOT BACK' : 'ON THE BAG' };
   }
   if (e.foul) return { kind: 'foul', label: 'FOUL', detail: timingDetail(e.timingErrorSec, travelSec, windowMult) };
+  // The hit describes just the batter. Give the outs precedence, including
+  // force plays and tags after a clean hit. A fly catch has no bag to name.
+  if (e.play?.outs.length) {
+    const { outs, batterId, runs, sideOut } = e.play;
+    const bags = ['', '1ST', '2ND', '3RD', 'HOME'];
+    const where = outs.map(out => e.flyCaught && out.runner === batterId ? 'CATCH' : bags[out.base]);
+    const outAt = where.length === 1 ? (e.flyCaught ? 'NICE CATCH' : 'AT ' + where[0]) : where.join(' + ');
+    const extra = runs ? '+' + runs + (runs === 1 ? ' RUN' : ' RUNS')
+      : sideOut ? (outs.length === 1 ? '3 OUTS' : '') : outs.every(out => out.runner !== batterId) ? 'BATTER SAFE' : '';
+    return {
+      kind: 'out',
+      label: outs.length > 1 ? outs.length + ' OUTS!' : 'OUT!',
+      detail: extra ? outAt + ' · ' + extra : outAt,
+    };
+  }
   if (e.hit === 'HR') return { kind: 'homer', label: 'HOME RUN!', detail: 'TOUCH ’EM ALL' };
   if (e.hit === 'out') return { kind: 'out', label: 'OUT', detail: e.flyCaught ? 'NICE CATCH' : null };
   const detail = e.hit === '1B' ? 'SINGLE' : e.hit === '2B' ? 'DOUBLE' : 'TRIPLE';

@@ -4,6 +4,12 @@ import { QUIRK_LABEL } from '../../data/quirkLabels';
 
 type Tip = [string, string];
 
+export function chasePrompt(name: string, steering: boolean, assist: 'auto' | 'magnet'): string {
+  const first = name.split(' ')[0].toUpperCase();
+  if (steering) return `YOU’RE STEERING ${first}`;
+  return assist === 'auto' ? `${first} RUNS · DRAG TO HELP` : `DRAG TO HELP ${first} RUN FASTER`;
+}
+
 const TRAIT: Record<Quirk, string> = {
   never_swings: 'Wait for four balls to walk to first. No swings!',
   green_light: 'This runner sometimes steals a base on their own.',
@@ -51,7 +57,7 @@ export function classicTips(
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
     ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
     : 'Tap when the white ring meets the gold one.'];
-  const field: Tip = ['🧤 Throw', 'Drag to the ball. Once you have it, hold a base and let go in the green.'];
+  const field: Tip = ['🧤 Field and throw', 'Drag to help your fielder. With the ball, hold a base and let go in the green.'];
   const run: Tip = ['👟 Run', features.manualBaserunning
     ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
     : 'Tap to run to the next base.'];
@@ -76,12 +82,12 @@ export function classicTips(
     if (features.pitchSelection) tips.push(
       ['💨 Fast or 🐢 Slow', 'Try a fast pitch, then a slow one to fool the batter.'],
       ['🌙 Curve or 🌀 Screw', 'These pitches bend in opposite directions.'],
-      ['🚶 Walk', 'Give the batter first base without pitching.'],
-      ['🧤 Normal', 'Tap to move the fielders closer or farther away.'],
+      ['🚶 Walk', 'Tap More, then Walk to give the batter first base.'],
+      ['🧤 Normal', 'Tap More, then Normal to move the fielders in or back.'],
       ['👀 Pick off', 'Throw to a runner’s base before the pitch to catch a steal.']
     );
     if (features.dive) tips.push(['🧤 Dive', 'Tap quickly while chasing the ball to dive for it.']);
-    if (features.fatigue) tips.push(['🥵 New pitcher', 'Bring in a fresh arm when your pitcher gets tired.']);
+    if (features.fatigue) tips.push(['🥵 Tired arm', 'Tired pitchers throw slower. Tap Switch to pick a fresh arm.']);
     if (features.juice) tips.push(
       ['🧤 Glove', 'Get extra help catching the next ball.'],
       ['🔥 Fireball', 'Throw a super fast pitch.'],

@@ -33,6 +33,30 @@ describe('play callouts', () => {
       .toEqual({ kind: 'homer', label: 'HOME RUN!', detail: 'TOUCH ’EM ALL' });
   });
 
+  it('names a runner out even when the batter got a clean hit, including a run ahead of the tag', () => {
+    const play = { batterId: 'a', outs: [{ runner: 'b', base: 3, forced: false }], runs: 0, sideOut: false };
+    const e = { t: 'contact', hit: '1B', play };
+    expect(playCalloutFor(event(e))).toEqual({ kind: 'out', label: 'OUT!', detail: 'AT 3RD · BATTER SAFE' });
+    expect(playCalloutFor(event({ ...e, play: { ...play, runs: 1, sideOut: true } })))
+      .toEqual({ kind: 'out', label: 'OUT!', detail: 'AT 3RD · +1 RUN' });
+  });
+
+  it('explains the inning-ending double play instead of celebrating the batter', () => {
+    const play = {
+      batterId: 'a', runs: 0, sideOut: true,
+      outs: [{ runner: 'c', base: 3, forced: true }, { runner: 'b', base: 2, forced: true }],
+    };
+    expect(playCalloutFor(event({ t: 'contact', hit: 'out', play })))
+      .toEqual({ kind: 'out', label: '2 OUTS!', detail: '3RD + 2ND' });
+  });
+
+  it.each(['wide', 'low', 'high'])('shows the missed edge on a ball or walk (%s)', miss => {
+    for (const balls of [0, 3]) {
+      expect(playCalloutFor(event({ t: 'pitch', kind: 'ball', balls, miss })))
+        .toEqual({ kind: 'ball', label: balls === 3 ? 'WALK!' : 'BALL', detail: miss.toUpperCase() });
+    }
+  });
+
   it('waits for contact to resolve a ball in play', () => {
     expect(playCalloutFor(event({
       t: 'pitch', kind: 'inPlay', inZone: true, swung: true,

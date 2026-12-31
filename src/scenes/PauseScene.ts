@@ -33,7 +33,7 @@ export class PauseScene extends Phaser.Scene {
     if (data?.tips) {
       // The Phaser clock stays frozen for as long as a player needs to
       // listen. Close in place, then resume via the normal pause lifecycle.
-      const guide = setupHelp(data.tips, line => audio.say(line, commentatorProfile('A'), 'flush'), 'How to play');
+      const guide = setupHelp(data.tips, line => audio.say(line, commentatorProfile('A'), 'flush'), 'How to play', true);
       document.body.append(guide);
       const done = () => this.resumeGame();
       guide.addEventListener('close', done);

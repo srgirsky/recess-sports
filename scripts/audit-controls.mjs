@@ -13,9 +13,75 @@ try {
   browser = await chromium.launch({ args: ['--disable-webgl'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 640 }, hasTouch: true });
   const errors = [];
+  await page.addInitScript(() => localStorage.setItem('recess_muted', '1'));
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0] + 'classic/');
   await page.waitForFunction(() => window.__game?.scene.isActive('Schoolyard'), null, { timeout: 60000 });
+  // A shirt in the back row used to open a front-row card. Hit each
+  // shirt with a real pointer while all thirty children are still present.
+  await page.evaluate(() => {
+    window.yard = __game.scene.getScene('Schoolyard');
+    yard.scene.restart({ straightToDraft: true });
+  });
+  await page.waitForFunction(() => yard.phase === 'cutscene' || yard.phase === 'idle');
+  const shirts = await page.evaluate(() => {
+    yard.finishCutscene();
+    return [...yard.kids.values()].map(k => [k.char.id, k.home.x, k.home.y - k.home.h * 0.36]);
+  });
+  assert.equal(shirts.length, 30);
+  for (const [i, [id, x, y]] of shirts.entries()) {
+    const press = i % 2 ? (x, y) => page.touchscreen.tap(x, y) : (x, y) => page.mouse.click(x, y);
+    await press(x, y);
+    assert.equal(await page.evaluate(() => yard.inspectedId), id, `draft shirt at ${x},${y}`);
+    await press(480, 155); // tap away from card
+    assert.equal(await page.evaluate(() => yard.phase), 'idle');
+  }
+
+  // Start with the current action, then select a different single spoken tip.
+  await page.evaluate(async () => {
+    const { setupHelp } = await import('/src/ui/setupHelp.ts');
+    const { classicTips } = await import('/src/scenes/ui/classicTips.ts');
+    const { getFeatures } = await import('/src/systems/mode.ts');
+    const guide = setupHelp(classicTips('pitch', getFeatures('main'), []),
+      line => { window.spoken = line; }, 'How to play', true);
+    document.body.append(guide);
+    guide.showModal();
+  });
+  const tip = page.locator('.setup-guide-tip:visible');
+  assert.match(await tip.innerText(), /Pitch.*square/s);
+  await page.locator('.setup-guide summary').tap();
+  await page.getByRole('button', { name: /Tired arm/ }).tap();
+  assert.match(await tip.innerText(), /Switch/);
+  assert.match(await page.evaluate(() => window.spoken), /Switch/);
+  await page.locator('.setup-guide-close').tap();
+
+  // Reset the yard before the stationary fixture. This also drops all
+  // per-kid timers without relying on the order of the last preview.
+  await page.reload();
+  await page.waitForFunction(() => window.__game?.scene.isActive('Schoolyard'), null, { timeout: 60000 });
+  const moreAt = await page.evaluate(async () => {
+    const { showPitchSelect } = await import('/src/scenes/ui/PitchSelectUI.ts');
+    const { CARDS } = (await import('/src/config.ts')).HUD;
+    const s = __game.scene.getScene('Schoolyard');
+    s.children.removeAll(true);
+    s.time.removeAllEvents();
+    s.tweens.killAll();
+    s.input.removeAllListeners();
+    window.picks = [];
+    window.menu = showPitchSelect(s, {
+      pin: o => o, specials: [], onDone: () => picks.push('pitch'), onWalk: () => picks.push('walk'),
+      alignment: { current: 'normal', onChange: a => picks.push(a) },
+    });
+    return [CARDS.X, CARDS.TOP_Y - CARDS.GAP];
+  });
+  await page.mouse.click(94, 148);
+  assert.deepEqual(await page.evaluate(() => picks), [], 'Walk must not receive taps while folded');
+  await page.touchscreen.tap(...moreAt);
+  await page.touchscreen.tap(94, 196);
+  await page.mouse.click(94, 148);
+  assert.deepEqual(await page.evaluate(() => picks), ['in', 'walk']);
+  await page.evaluate(() => menu.destroy());
+  console.log('Classic draft, help and pitch menu checks passed.');
   await page.evaluate(async () => {
     const { makeCardStack } = await import('/src/scenes/ui/EdgeCards.ts');
     const { ROSTER } = await import('/src/data/characters.ts');

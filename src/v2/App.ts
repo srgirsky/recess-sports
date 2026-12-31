@@ -56,6 +56,7 @@ import { MuteButton } from './ui/MuteButton';
 import type { SessionLog } from './ui/sessionLog';
 import { isLogEnabled } from './ui/sessionLogEnabled';
 import { ROSTER, getCharacter } from '../data/characters';
+import { completeDraft, startDraft } from './ui/draftSession';
 import { makeRng } from './sim/rng';
 import { getGamesPlayed, readPickRates, recordGamePlayed } from '../systems/picklog';
 import { getAlbum, recordAlbumGame, recordTrophy } from '../systems/album';
@@ -118,7 +119,7 @@ export class App {
   private customPlayer: Character | null = this.customProfile
     ? customPlayerCharacter(this.customProfile)
     : null;
-  private activeMode: 'pickup' | 'season' | ExtraModeId = 'pickup';
+  private activeMode: 'pickup' | 'auto' | 'season' | ExtraModeId = 'pickup';
   /** The online match in progress — lobby to GOOD GAME — or null. */
   private match: OnlineMatch | null = null;
   private lobby: LobbyScreen | null = null;
@@ -231,6 +232,9 @@ export class App {
     this.seasonDraft = false;
     this.seasonGame = null;
     this.season = null;
+    if (this.activeMode === 'auto') {
+      this.skill = parseSkill(new URLSearchParams(location.search).get('skill') ?? loadSkill());
+    }
     this.activeMode = 'pickup';
     this.game.setControlMode('both');
     this.router.show(
@@ -259,6 +263,19 @@ export class App {
         () => {
           this.sound.start();
           this.showModes();
+        },
+        undefined,
+        () => {
+          // T-Ball goes straight to setup. Auto picks never count as votes.
+          this.sound.start();
+          const rng = makeRng(`draft-${this.seedBase()}-${this.gameNo}`);
+          const captain = this.customPlayer?.id;
+          const fresh = startDraft(ROSTER.map(c => c.id), captain ? { player: captain, rng } : undefined);
+          const teams = completeDraft(fresh, rng);
+          this.rosters = { away: this.defaultOrder(teams.playerTeam), home: teams.aiTeam };
+          this.activeMode = 'auto';
+          this.skill = 'tball';
+          this.showTeam();
         }
       )
     );
@@ -602,7 +619,7 @@ export class App {
     // An online game was drafted by a person too — it earns stickers like any
     // other drafted game, for the nine on THIS device's side.
     const isProgressGame =
-      this.activeMode === 'pickup' || this.activeMode === 'season' || this.activeMode === 'online';
+      this.activeMode === 'pickup' || this.activeMode === 'season' || this.activeMode === 'auto' || this.activeMode === 'online';
     if (isProgressGame) {
       const authored = new Set(ROSTER.map((c) => c.id));
       recordAlbumGame(playerIds.filter((id) => authored.has(id)), model.verdict === 'win');

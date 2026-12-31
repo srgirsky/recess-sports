@@ -84,6 +84,15 @@ export function lobHeightPx(travelMs: number): number {
   return Math.min(MAX_PX, Math.max(0, (travelMs - FROM_MS) * PER_MS));
 }
 
+/** A square on the pitch picker maps to a third of THIS batter’s zone.
+ *  Keep the nine touch controls full-size, even for a tiny strike zone. */
+export function pitchGridTarget(col: number, row: number, zoneScale = 1): PlateLoc {
+  return {
+    x: (col - 1) * (PLATE_ZONE.W / 3) * zoneScale,
+    y: (row - 1) * (PLATE_ZONE.H / 3) * zoneScale,
+  };
+}
+
 export function isInZone(p: PlateLoc): boolean {
   return Math.abs(p.x) <= PLATE_ZONE.W / 2 && Math.abs(p.y) <= PLATE_ZONE.H / 2;
 }

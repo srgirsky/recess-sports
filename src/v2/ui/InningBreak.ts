@@ -73,8 +73,9 @@ export class InningBreak {
   }
 
   /** Feed every painted frame; the board decides when it is a break. */
-  update(frame: LiveFrame): void {
-    const breaking = frame.phase === 'between' && (frame.outs >= 3 || this.forceEvery)
+  update(frame: LiveFrame, verdictVisible = false): void {
+    // Let the third-out call finish before opening the lineup over the field.
+    const breaking = frame.phase === 'between' && (this.forceEvery || (frame.outs >= 3 && !verdictVisible))
       && !finalHalf(frame, this.regulation);
     if (!breaking) {
       this.root.classList.remove('is-open');

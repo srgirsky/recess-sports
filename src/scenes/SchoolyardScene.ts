@@ -98,7 +98,10 @@ const DOOR = { x: 480, y: 208 };
 const STAIRS = { topY: 212, stepH: 12, count: 4 }; // concrete steps below the doors
 const WALL_GAP = { left: 428, right: 532 }; // opening in the wall under the doors
 const CURB_Y = 308; // back-row feet (on the concrete curb)
-const FRONT_Y = 356; // front-row feet (on the blacktop)
+// Leave the back row's shirts clear of the front row's hair, both on
+// screen and in Phaser's depth-first hit test.
+const FRONT_Y = 380;
+const WALL_SPACING = (GAME_WIDTH - 150) / 14;
 const TEAM_Y = [438, 482]; // cluster rows (back, front)
 
 // Title-row centres, top→bottom, inside the blacktop band (314 → 633).
@@ -943,8 +946,7 @@ export class SchoolyardScene extends Phaser.Scene {
     ROSTER.forEach((char, i) => {
       const row: 0 | 1 = i < 15 ? 0 : 1;
       const col = i % 15;
-      const spacing = (GAME_WIDTH - 150) / 14;
-      const x = 75 + col * spacing + (row === 1 ? spacing / 2 : 0);
+      const x = 75 + (col + row / 2) * WALL_SPACING;
       const home = {
         x: Math.min(GAME_WIDTH - 40, x),
         y: row === 0 ? CURB_Y : FRONT_Y,
@@ -1071,9 +1073,11 @@ export class SchoolyardScene extends Phaser.Scene {
   // --- Tapping & inspecting ---------------------------------------------------
 
   private makeTappable(kid: YardKid): void {
-    const w = Math.max(50, kid.img.displayWidth + 8);
-    // Back row: head + torso only, so the front row can't shadow them.
-    const height = kid.home.row === 0 ? kid.home.h * 0.62 : kid.home.h;
+    // The textures include transparent side margins. Split at the midpoint
+    // between neighbours and give every visible back-row shirt its own lane.
+    const w = WALL_SPACING;
+    const top = kid.home.y - kid.home.h;
+    const height = kid.home.row === 0 ? FRONT_Y - KID_SIZE.WALL_FRONT_H - top : kid.home.h;
     // settleKid can run twice (arrival + skip); clear every handler first.
     kid.root.off('pointerdown').off('pointerover').off('pointerout');
     kid.root.setInteractive({

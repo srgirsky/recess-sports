@@ -170,12 +170,16 @@ export interface PitchSpec {
  * because something decided in advance that it would be.
  */
 export function isStrike(c: Crossing, batterHeightFt?: number, scale = 1): boolean {
+  return zoneMiss(c, batterHeightFt, scale) === null;
+}
+
+/** The same crossing tells the umpire and the feedback which edge was missed. */
+export function zoneMiss(c: Crossing, batterHeightFt?: number, scale = 1): 'high' | 'low' | 'wide' | null {
   const [lo, hi] = zoneBandFt(batterHeightFt);
-  // The standard zone is compared as it always was; a scaled one (`quirks.ts`
-  // `zoneScale`) shrinks about the zone's own centre, both ways.
-  if (scale === 1) return Math.abs(c.x) <= zoneHalfWidthFt() && c.y >= lo && c.y <= hi;
   const mid = (lo + hi) / 2;
-  return Math.abs(c.x) <= zoneHalfWidthFt() * scale && Math.abs(c.y - mid) <= ((hi - lo) / 2) * scale;
+  const verticalMiss = scale === 1 ? c.y < lo || c.y > hi : Math.abs(c.y - mid) > ((hi - lo) / 2) * scale;
+  if (verticalMiss) return c.y > mid ? 'high' : 'low';
+  return Math.abs(c.x) > zoneHalfWidthFt() * scale ? 'wide' : null;
 }
 
 /** How far outside the zone this crossing sits, ft. Zero for a strike. */

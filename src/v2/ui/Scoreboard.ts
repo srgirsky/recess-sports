@@ -128,6 +128,11 @@ export class Scoreboard {
   private readonly bags: HTMLElement[] = [];
   private last = { inning: '', batter: '', verb: '', bases: '' };
 
+  setColors(away: string, home: string): void {
+    this.away.root.style.setProperty('--team-color', away);
+    this.home.root.style.setProperty('--team-color', home);
+  }
+
   constructor() {
     this.root = el('div', 'sb');
 

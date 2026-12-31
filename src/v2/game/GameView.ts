@@ -33,6 +33,7 @@
 // ---------------------------------------------------------------------------
 
 import {
+  BackSide,
   BoxGeometry,
   CircleGeometry,
   ConeGeometry,
@@ -166,7 +167,8 @@ import { controlHint, controlsAt, humanSideOf, type PlayerControlMode } from './
 import type { Cue, OnlineSeat } from '../net/OnlineSeat';
 import { NET_GRACE_SEC, otherSide, roleOf } from '../net/inputWire';
 import { configureCharacterPortraits } from '../render/characterPortrait';
-import { BALL_DRAW_RADIUS_FT } from '../render/readabilityCues';
+import { TeamMarkers } from '../render/TeamMarkers';
+import { bagTargetFeet, BALL_DRAW_RADIUS_FT } from '../render/readabilityCues';
 
 /**
  * How long the pitch frame is held PAST the crossing, seconds.
@@ -280,7 +282,7 @@ export const GAME_LENGTHS = INNINGS_CHOICES;
 export const DEFAULT_INNINGS = 2;
 
 /** Which bag a tap meant, or null for "somewhere on the field". */
-function nearestBase(at: Vec2): 1 | 2 | 3 | 4 | null {
+function nearestBase(at: Vec2, radius: number): 1 | 2 | 3 | 4 | null {
   const bags: Array<[1 | 2 | 3 | 4, Vec2]> = [
     [1, FIRST],
     [2, SECOND],
@@ -288,7 +290,7 @@ function nearestBase(at: Vec2): 1 | 2 | 3 | 4 | null {
     [4, HOME],
   ];
   let best: 1 | 2 | 3 | 4 | null = null;
-  let bestD = BAG_TAP_FT;
+  let bestD = radius;
   for (const [n, p] of bags) {
     const d = dist(at, p);
     if (d < bestD) {
@@ -343,6 +345,9 @@ export class GameView {
    * with the mirror suspended.
    */
   private readonly scene = new Scene();
+  private readonly teamMarkers = new TeamMarkers();
+  private readonly playingColors = new Map<string, number>();
+  private bagRadius = BAG_TAP_FT;
   private readonly camera: PerspectiveCamera;
   /** The same scene through the draft schoolyard's full-width clipped camera. */
   private readonly draftCamera = new PerspectiveCamera(32, 1, 0.25, 160);
@@ -837,7 +842,7 @@ export class GameView {
     // A press on the grass is still free to turn into a drag.
     if (this.liveControl === 'field' && this.frame.play?.heldBy != null) {
       const at = this.toField(e);
-      if (at && nearestBase(at) !== null) return this.act(e);
+      if (at && nearestBase(at, this.bagRadius) !== null) return this.act(e);
     }
     this.press = { id: e.pointerId, at: performance.now(), phase: this.frame.phase,
       x: e.clientX, y: e.clientY, dragged: false };
@@ -848,7 +853,7 @@ export class GameView {
     // count an input nothing can read.
     if (this.liveControl !== 'field') return;
     const at = this.toField(e);
-    if (at && nearestBase(at) === null) {
+    if (at && nearestBase(at, this.bagRadius) === null) {
       this.inputs.pointer = at;
       this.tapped('pointer');
     }
@@ -867,7 +872,11 @@ export class GameView {
     }
     if (this.onTheMound) {
       const at = this.toPlate(e);
-      if (at && !this.deliveryStarted) this.spot = at;
+      if (at && !this.deliveryStarted) {
+        // The old trail belongs to the previous aim, not the next target.
+        this.crossingSec = 0;
+        this.spot = at;
+      }
       return;
     }
     if (this.liveControl !== 'field') return;
@@ -898,7 +907,7 @@ export class GameView {
     if (this.paused || this.replay || press.dragged || press.phase !== this.frame?.phase) return;
     if (this.liveControl === 'field' && performance.now() - press.at >= TAP_MAX_MS) {
       const at = this.toField(e);
-      if (!at || nearestBase(at) === null) return;
+      if (!at || nearestBase(at, this.bagRadius) === null) return;
     }
     this.act(e);
   };
@@ -946,7 +955,7 @@ export class GameView {
     // Keep the batting-side invariant explicit at the tap dispatch. The mode
     // policy can remove a verb, but it must never move that verb to a new side.
     if (liveControl === 'run' && this.humanBats) return this.tapBaseAsRunner(at);
-    const bag = nearestBase(at);
+    const bag = nearestBase(at, this.bagRadius);
     if (bag !== null) {
       this.inputs.throwTo = { base: bag };
       this.tapped('throwTo');
@@ -968,7 +977,7 @@ export class GameView {
     const play = this.frame?.play;
     if (!play) return;
     const point = (v: Vec2) => ({ x: v.x, y: v.z });
-    const order = runnerOrder(play.runners, point(at), n => point(basePos(n)), BAG_TAP_FT);
+    const order = runnerOrder(play.runners, point(at), n => point(basePos(n)), this.bagRadius);
     if (!order) return;
     this.inputs.queueRunner = 'queueRunner' in order ? order.queueRunner : undefined;
     this.inputs.sendRunner = 'sendRunner' in order ? order.sendRunner : undefined;
@@ -1294,7 +1303,7 @@ export class GameView {
       new SphereGeometry(BALL_DRAW_RADIUS_FT, 12, 8),
       new MeshStandardMaterial({ color: 0xf8f6ef })
     );
-    this.scene.add(ball);
+    this.scene.add(ball, this.teamMarkers);
     this.refs.ball = ball;
 
     // The pitch can cross behind the batter's helmet for a quarter second.
@@ -1308,7 +1317,14 @@ export class GameView {
     rim.renderOrder = 43;
     mark.renderOrder = 44;
     const marker = new Group();
-    marker.add(rim, mark);
+    // The back faces leave the lit center intact. A contrasting rim keeps
+    // the pitch legible as it crosses from the grass onto hair or a glove.
+    const edge = new Mesh(ball.geometry, new MeshBasicMaterial({
+      color: 0x14202e, side: BackSide, transparent: true, depthWrite: false, toneMapped: false,
+    }));
+    edge.scale.setScalar(1.24);
+    edge.renderOrder = 42;
+    marker.add(edge, rim, mark);
     marker.visible = false;
     ball.add(marker);
     this.refs.pitchMarker = marker;
@@ -1709,7 +1725,7 @@ export class GameView {
     // Base targets: while the person fields a live ball (any bag is a throw)
     // or runs (a bag is a send). A soft pulse off the sim's own play clock.
     const control = this.liveControl;
-    const pulse = 0.35 + 0.25 * Math.abs(Math.sin((this.frame?.play?.elapsedSec ?? 0) * 4));
+    const pulse = 0.30 + 0.25 * Math.abs(Math.sin((this.frame?.play?.elapsedSec ?? 0) * 4));
     // On the easy levels the bag the throw is ABOUT to go to glows green — the
     // sim's own read (`plannedThrow`), which fires on its own after the
     // release beat unless the child taps another bag. A hint, never a throw.
@@ -1722,7 +1738,7 @@ export class GameView {
       const mat = ring.material as MeshBasicMaterial;
       const selected = control === 'run' ? play?.runners.some(r => r.queued && !r.done && r.to === i)
         : planned === i + 1;
-      mat.opacity = selected ? 0.85 : pulse;
+      mat.opacity = selected ? 0.95 : pulse + (this.bagRadius > BAG_TAP_FT ? 0.28 : 0.12);
       mat.color.setHex(selected ? 0x5dff7a : 0xffd23f);
     });
     if (this.timingRingMesh) {
@@ -1800,6 +1816,10 @@ export class GameView {
     // index happened to match the team; once a player picks their own nine that
     // coincidence is gone and each team wears a mixture of both colours.
     this.uniformIdx = { ...uniforms };
+    this.board.setColors(UNIFORM_COLORS[uniforms.away].jersey, UNIFORM_COLORS[uniforms.home].jersey);
+    this.playingColors.clear();
+    for (const id of away.ids) this.playingColors.set(id, uniforms.away);
+    for (const id of home.ids) this.playingColors.set(id, uniforms.home);
     await this.dressTeams(away.ids, home.ids, uniforms);
     const missing = GameView.missingFromScene(
       [...away.ids, ...home.ids],
@@ -2169,7 +2189,9 @@ export class GameView {
       host,
       mode,
       ageSec: sameBeat ? previous.ageSec : 0,
-      walkIn: sameBeat ? previous.walkIn : !sameKid,
+      // Inspecting a second card should show its face immediately. Save
+      // the entrance for opening the yard, before a child starts browsing.
+      walkIn: sameBeat ? previous.walkIn : !previous,
       cast,
       final: playerTeam.length >= 9 && aiTeam.length >= 9,
     };
@@ -2364,6 +2386,7 @@ export class GameView {
     if (this.deliveryStarted || !this.frame) return;
     this.deliveryStarted = true;
     this.deliveryElapsed = 0;
+    this.crossingSec = 0;
     this.refs.directors.get(this.frame.pitcherId)?.play('pitch_windup', { restart: true });
     this.net?.sendCue({ c: 'delivery' });
   }
@@ -2807,6 +2830,7 @@ export class GameView {
     // skips it, and the game resumes on the same sim instant it left.
     if (this.replay) {
       this.acc = 0;
+      this.teamMarkers.visible = false;
       this.stepReplay(dt);
       this.renderer.render(this.scene, this.camera, frameMs);
       requestAnimationFrame(this.tick);
@@ -2823,6 +2847,7 @@ export class GameView {
     if (this.pendingReplay && !this.hold) {
       this.pendingReplay = false;
       if (this.startReplay()) {
+        this.teamMarkers.visible = false;
         this.stepReplay(0);
         this.renderer.render(this.scene, this.camera, frameMs);
         requestAnimationFrame(this.tick);
@@ -2869,6 +2894,17 @@ export class GameView {
       this.animateCpuSwing();
       this.paintPlateCues();
       this.driveCamera(painted, dt, holdElapsedSec);
+      this.teamMarkers.visible = painted.phase === 'live' && !this.screenCue;
+      if (this.teamMarkers.visible) this.teamMarkers.paint(this.refs.kids, this.playingColors, jerseyHex);
+      // Use the far bag as the common projection so all four rings have
+      // the same field-space radius as throw and runner input this frame.
+      if (this.liveControl) {
+        const eye = this.camera.position;
+        this.bagRadius = bagTargetFeet(Math.hypot(eye.x, eye.y, eye.z - SECOND.z), eye.y, {
+          verticalFovDeg: this.camera.fov, viewportHeightPx: this.canvas.clientHeight,
+        });
+        for (const ring of this.baseTargets) ring.scale.setScalar(this.bagRadius / BAG_TAP_FT);
+      }
       // The tape records what was just DRAWN — after the frame, the directors
       // and the camera input — one snapshot per distinct sim tick.
       if (painted.phase === 'live' && painted.play) {
@@ -3257,6 +3293,11 @@ export class GameView {
     hud.appendChild(this.controlHintEl);
     this.pickerEl = document.createElement('div');
     this.pickerEl.className = 'pitch-picker';
+    // Keep the pitch grid independent of the throw-over action, even on
+    // arms with a one- or three-pitch menu and on short landscape screens.
+    const choices = document.createElement('div');
+    choices.className = 'pitch-picker__choices';
+    this.pickerEl.appendChild(choices);
     const pitchCard = (kind: PitchKind, key: number): HTMLButtonElement => {
       const card = document.createElement('button');
       card.type = 'button';
@@ -3276,7 +3317,7 @@ export class GameView {
         this.pitchKind = kind;
       });
       this.baseCards.set(kind, card);
-      this.pickerEl?.appendChild(card);
+      choices.appendChild(card);
     });
     // The special cards (`features.specialPitches`): the same card, built
     // once and kept hidden until the flag is read off the URL at `newGame`;
@@ -3289,7 +3330,7 @@ export class GameView {
       card.hidden = true;
       bind(card, () => this.pickSpecial(kind));
       this.specialCards.set(kind, card);
-      this.pickerEl.appendChild(card);
+      choices.appendChild(card);
     }
     // PICK OFF is a card ON THE PICKER, as v1's pad is on its pitch menu: the
     // picker and the edge chips share the right column, so a chip there would
@@ -3303,7 +3344,8 @@ export class GameView {
       '<span class="pitch-card__icon">👀</span>' +
       '<span class="pitch-card__name">PICK OFF</span>' +
       '<kbd class="pitch-card__key">P</kbd>';
-    this.pickoffEl.setAttribute('aria-label', 'Throw over to the runner');
+    this.pickoffEl.title = 'Throw to the base before the runner gets back';
+    this.pickoffEl.setAttribute('aria-label', 'Pick off · ' + this.pickoffEl.title);
     this.pickoffEl.hidden = true;
     bind(this.pickoffEl, () => this.throwOver());
     this.pickerEl.appendChild(this.pickoffEl);
@@ -3390,8 +3432,11 @@ export class GameView {
       );
       if (this.pickoffRun) {
         hint = '';
+      } else if (frame.phase === 'between' && controls.pitch && this.crossingTrail.visible) {
+        hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
       } else if (this.onTheMound && !this.deliveryStarted) {
         const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
+        if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
           const action = this.lockedPitch === 'crazy' ? 'SIDE SPIN' : this.lockedPitch === 'fireball' ? 'EXTRA FAST' : 'FLOATS';
@@ -3430,7 +3475,7 @@ export class GameView {
         this.controlMode === 'versus' ? null : controls.bat ? 'bat' : controls.pitch ? 'pitch' : null
       )
     );
-    this.inningBreak.update(frame);
+    this.inningBreak.update(frame, this.callouts.visible);
     this.matchup.update(
       frame.batterId,
       frame.pitcherId,
@@ -3507,13 +3552,7 @@ export class GameView {
     this.pickerEl.classList.toggle('has-specials', specials);
     // PICK OFF: the sim says whether there is anybody to throw at and a throw
     // left; the card is off the picker while a throw over is being played.
-    // A fifth card would overrun a short landscape's row, so the picker
-    // folds into columns of four whenever the card is on it.
-    if (this.pickoffEl) {
-      const pick = this.onTheMound && !this.pickoffRun && frame.pickoffsLeft > 0;
-      this.pickoffEl.hidden = !pick;
-      this.pickerEl.classList.toggle('has-pickoff', pick);
-    }
+    if (this.pickoffEl) this.pickoffEl.hidden = !this.onTheMound || !!this.pickoffRun || frame.pickoffsLeft <= 0;
     for (const [kind, card] of this.specialCards) {
       card.hidden = !specials;
       const broke = !affordable.includes(kind);
@@ -3539,10 +3578,8 @@ export class GameView {
     }
     if (!isSpecialPitch(this.pitchKind) && !menu.includes(this.pitchKind)) this.pitchKind = menu[0];
     if (!this.onTheMound) return;
-    for (const chip of this.pickerEl.children) {
-      const el = chip as HTMLElement;
-      el.classList.toggle('is-picked', el.dataset.kind === this.pitchKind);
-    }
+    for (const [kind, card] of this.baseCards) card.classList.toggle('is-picked', kind === this.pitchKind);
+    for (const [kind, card] of this.specialCards) card.classList.toggle('is-picked', kind === this.pitchKind);
   }
 
   /**

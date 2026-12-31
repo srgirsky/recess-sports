@@ -3,9 +3,9 @@ import { ERRORS, LIVE } from '../../config';
 import { ROSTER, getCharacter } from '../../data/characters';
 import { openingOrder } from '../../systems/lineup';
 import { getFeatures } from '../../systems/mode';
-import { neverSwings } from '../../systems/quirks';
-import { batPrompt, pathPrompt, pitchPrompt, throwPrompt } from './classicCues';
-import { classicTips, traitTip } from './classicTips';
+import { neverSwings, zoneScaleFor } from '../../systems/quirks';
+import { batPrompt, missedPitch, pathPrompt, pitchPrompt, throwPrompt } from './classicCues';
+import { chasePrompt, classicTips, traitTip } from './classicTips';
 
 const main = getFeatures('main');
 const kid = getFeatures('kid');
@@ -47,10 +47,32 @@ describe('Classic action prompts', () => {
     expect(classicTips('run', main, [])[0][1]).toMatch(/first to cancel/);
   });
 
+  it('distinguishes automatic fielding from active steering and explains folded tactics', () => {
+    expect(chasePrompt('Toby Okonkwo', false, 'auto')).toMatch(/TOBY RUNS.*DRAG TO HELP/);
+    expect(chasePrompt('Toby Okonkwo', false, 'magnet')).toContain('HELP TOBY RUN FASTER');
+    for (const assist of ['magnet', 'auto'] as const) {
+      expect(chasePrompt('Toby Okonkwo', true, assist)).toContain('STEERING TOBY');
+    }
+    const tips = classicTips('pitch', main, []).flat().join(' ');
+    expect(tips).toContain('More, then Walk');
+    expect(tips).toContain('More, then Normal');
+    expect(tips).toMatch(/Tired pitchers.*Switch/);
+  });
+
   it('keeps time visible during a lock explanation and never shows zero early', () => {
     expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE.*6s/);
     expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*1s/);
     expect(pitchPrompt(0)).toMatch(/1s/);
+  });
+
+  it('explains the small zone and which edge the actual pitch missed', () => {
+    const scale = zoneScaleFor(winnie);
+    expect(pitchPrompt(9, undefined, scale)).toMatch(/SMALL ZONE.*MIDDLE.*9s/);
+    expect(pitchPrompt(9, 30, scale)).toContain('30 JUICE');
+    expect(missedPitch({x: 33, y: 25}, scale)).toContain('right');
+    expect(missedPitch({x: -35, y: 31}, scale)).toContain('left');
+    expect(missedPitch({x: -5, y: 55}, 1)).toContain('low');
+    expect(missedPitch({x: 50, y: -60}, 1)).toContain('high');
   });
 
   it('names the next leg and the bag that cancels the queued advance', () => {

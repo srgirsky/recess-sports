@@ -34,6 +34,15 @@ including behavior seen only with a clock driver or a simulated device.
 | 23 | 3D | After consecutive fouls, compare a fixed swing height with a corrected one. Check the aim tip resets for the next batter. |
 | 24 | Both | Browse to a far player, make a pick and let the opponent choose. Check whose turn it is and that the remaining draft can be filled. |
 | 25 | Both | Use Rematch or Play Again. Check the lineup, inning and reset score. In Classic compare Settings with Game Setup. |
+| 26 | Classic | Compare strong swings across the plate with the same aim and weaker timing. Simulate through the throw. Track non-homer hits separately from home runs. |
+| 27 | Both | Pitch to Winnie, then another batter. Match their zones, aim and actual crossings. Check the call after a breaking pitch misses an edge. |
+| 28 | Classic | Tap shirts in each schoolyard row. Confirm the card belongs to the tapped kid, close without voting and check the tally. |
+| 29 | Classic | Open Help during a pitch. Check the first tip, read-aloud, extra topics and return. Find the tired pitcher action. Compare a hands-off catch with steering. |
+| 30 | Both | Follow the selected team color through a live play and the scorecard. Check that spectators have no field markers. |
+| 31 | 3D | End a half on a force at second, then try a hit with a teammate tagged stretching. Verify hit credit, outs, sound and the inning card after the call clears. |
+| 32 | 3D | Throw Fast with the bases empty, then with a runner aboard. The same tap still selects Fast. Pick Off is a separate target. Repeat on short landscape. |
+| 33 | 3D | Follow the ball from release past a helmet. Check a deep drive on a phone-sized screen, including a throw near the outside of the expanded ring. |
+| 34 | 3D | Browse several cards in a row, time the CPU turn in real seconds, and verify the candidate faces the camera above Pick Me. Start T-Ball from the title without a draft vote. |
 
 ## Fresh-player pass
 

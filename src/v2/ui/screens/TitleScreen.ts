@@ -33,7 +33,8 @@ export class TitleScreen implements Screen {
     private readonly onClubhouse: () => void,
     private readonly onSeason: () => void,
     private readonly onModes: () => void,
-    private readonly startup?: 'loading' | 'error'
+    private readonly startup?: 'loading' | 'error',
+    private readonly onTball?: () => void
   ) {}
 
   mount(): HTMLElement {
@@ -101,7 +102,14 @@ export class TitleScreen implements Screen {
     // must read, so it stays outside the one-dominant-verb hierarchy.
     const voiceDisclosure = el('p', 'title-voice-note', 'Character voices include AI-generated performances.');
 
-    root.append(lockup, actions, classic, voiceDisclosure);
+    const shortcuts = el('div', 'title-shortcuts');
+    if (this.onTball) {
+      const tball = button('🐣 T-BALL', this.onTball, 'btn--quiet btn--small btn--tball');
+      tball.setAttribute('aria-label', 'T-Ball with automatic teams');
+      shortcuts.append(tball);
+    }
+    shortcuts.append(classic);
+    root.append(lockup, actions, shortcuts, voiceDisclosure);
     return root;
   }
 }

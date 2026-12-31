@@ -9,7 +9,7 @@
 import Phaser from 'phaser';
 import { COLORS, FLOW, GAME_WIDTH, PLATE_ZONE, PLATE_VIEW, PITCHES, type PitchKind } from '../../config';
 import type { PlateLoc } from '../../systems/pitchkind';
-import { availablePitches } from '../../systems/pitchkind';
+import { availablePitches, pitchGridTarget } from '../../systems/pitchkind';
 import { nextAlignment, type Alignment } from '../../systems/alignment';
 import { plateToScreen } from '../../art/plateView';
 import { FONT, OUTLINE, pill } from '../../ui/theme';
@@ -34,8 +34,8 @@ export function zoneOutline(scene: Phaser.Scene, alpha = 0.75, zoneScale = 1): P
   g.strokeRoundedRect(c.x - W / 2, c.y - H / 2, W, H, 10);
   g.lineStyle(1.5, COLORS.white, 0.35);
   for (const f of [-1 / 6, 1 / 6]) {
-    g.lineBetween(c.x + W * f * 2, c.y - H / 2, c.x + W * f * 2, c.y + H / 2);
-    g.lineBetween(c.x - W / 2, c.y + H * f * 2, c.x + W / 2, c.y + H * f * 2);
+    g.lineBetween(c.x + W * f, c.y - H / 2, c.x + W * f, c.y + H / 2);
+    g.lineBetween(c.x - W / 2, c.y + H * f, c.x + W / 2, c.y + H * f);
   }
   return g;
 }
@@ -114,7 +114,7 @@ export function showPitchSelect(
 
   // --- Prompt ---------------------------------------------------------------
   const prompt = scene.add
-    .text(GAME_WIDTH / 2, 148, pitchPrompt(FLOW.PITCH_CLOCK_MS / 1000), {
+    .text(GAME_WIDTH / 2, 148, pitchPrompt(FLOW.PITCH_CLOCK_MS / 1000, undefined, opts.zoneScale), {
       fontFamily: FONT,
       fontSize: '24px',
       color: '#ffffff',
@@ -125,7 +125,7 @@ export function showPitchSelect(
     .setOrigin(0.5)
     .setDepth(90);
   const countdown = (seconds: number) => {
-    const text = pitchPrompt(seconds, lockedCost);
+    const text = pitchPrompt(seconds, lockedCost, opts.zoneScale);
     if (text !== prompt.text) {
       prompt.setText(text);
       prompt.setScale(Math.min(1, 530 / prompt.width));
@@ -133,6 +133,10 @@ export function showPitchSelect(
   };
   opts.pin(prompt);
   objs.push(prompt);
+
+  // Leave the steal warning and the four everyday pitches visible. Keep
+  // tactics and special pitches under the same More control.
+  const tactics: Phaser.GameObjects.Container[] = [];
 
   // --- Intentional walk -----------------------------------------------------
   // Not a card: the stack already runs seven deep to just above the strip,
@@ -154,6 +158,7 @@ export function showPitchSelect(
     );
     opts.pin(walk.container);
     objs.push(walk.container);
+    tactics.push(walk.container);
   }
 
   // --- Positioning pad --------------------------------------------------------
@@ -177,6 +182,7 @@ export function showPitchSelect(
     );
     opts.pin(pad.container);
     objs.push(pad.container);
+    tactics.push(pad.container);
   }
 
   // --- Pickoff ----------------------------------------------------------------
@@ -223,6 +229,7 @@ export function showPitchSelect(
     cards,
     selectedId: selected,
     moreFrom: kinds.length,
+    onExpand: tactics.length ? open => tactics.forEach(c => c.setVisible(open)) : undefined,
     onLocked: id => {
       lockedCost = opts.specials.find(sp => sp.kind === id)?.cost;
       if (lockedCost) audio.say(`You need ${lockedCost} juice. Try a free pitch!`, undefined, 'flush');
@@ -236,7 +243,9 @@ export function showPitchSelect(
   });
 
   // --- Zone grid ------------------------------------------------------------
-  objs.push(zoneOutline(scene, 0.9, opts.zoneScale ?? 1));
+  // Keep the picker full-size. The meter and flight show the chosen
+  // square's center in the batter's actual (sometimes smaller) zone.
+  objs.push(zoneOutline(scene, 0.9));
   const { W, H } = PLATE_ZONE;
   // Targets stay PLATE-coord (what resolvePitchLocation consumes); only the
   // drawn cell size is screen-scaled by the frontal mapping.
@@ -246,8 +255,8 @@ export function showPitchSelect(
   const drawH = cellH * PLATE_VIEW.ZONE.SCALE - 4;
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
-      const target: PlateLoc = { x: (col - 1) * cellW, y: (row - 1) * cellH };
-      const c = plateToScreen(target);
+      const target = pitchGridTarget(col, row, opts.zoneScale);
+      const c = plateToScreen(pitchGridTarget(col, row));
       const cell = scene.add
         .rectangle(c.x, c.y, drawW, drawH, COLORS.gold, 0.12)
         .setDepth(89)

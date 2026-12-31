@@ -14,7 +14,7 @@
 export interface BoxLine {
   /** Official at-bats (walks don't count). */
   ab: number;
-  /** Hits — reaching on contact, playground scoring (errors count). */
+  /** Hits — playground errors count, a fielder's choice does not. */
   h: number;
   doubles: number;
   triples: number;

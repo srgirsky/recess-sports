@@ -708,7 +708,8 @@ describe('★ the story does not break the game it is told in', () => {
             if (e.t !== 'pa') return;
             const k = (perKid[e.batterId] ??= { pa: 0, onBase: 0, hr: 0 });
             k.pa++;
-            if (e.result === 'hit' || e.result === 'walk') k.onBase++;
+            // A fielder's choice still puts the batter on base without a hit.
+            if (e.result === 'hit' || e.result === 'walk' || e.result === 'choice') k.onBase++;
             if (e.result === 'hit' && lastHr) k.hr++;
             lastHr = false;
           },

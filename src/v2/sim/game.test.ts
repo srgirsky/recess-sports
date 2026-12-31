@@ -485,41 +485,65 @@ describe('★ the flow is a generator, and draining it changes nothing', () => {
   // Replayed all 33 games after correcting steal races and third-out
   // scoring. A steal break on a foul or a fair hit used to commit a second
   // play. Removing those attempts also changes later traffic and batting order.
+  // Round two: the only difference over all 63 games was one fewer hit
+  // per fielder's choice. The force retired a teammate before the batter
+  // could be credited with a single. Scores and plate appearances held.
   const GOLDEN: Record<string, string> = {
-    'park:a': '7-0 i6 pa57 h26 k14 r7 s7',
-    'park:b': '4-2 i6 pa51 h23 k11 r6 s7',
-    'park:c': '3-1 i6 pa53 h22 k18 r4 s6',
-    'sandlot:a': '1-4 i6 pa51 h24 k16 r5 s3',
-    'sandlot:b': '8-1 i6 pa55 h25 k13 r9 s2',
-    'sandlot:c': '3-2 i6 pa55 h23 k17 r5 s6',
-    'blacktop:a': '4-3 i6 pa52 h17 k13 r7 s3',
-    'blacktop:b': '3-4 i6 pa45 h15 k10 r7 s5',
-    'blacktop:c': '3-2 i7 pa63 h26 k19 r5 s7',
-    'tin_can:a': '3-3 i7 pa62 h26 k19 r6 s5',
-    'tin_can:b': '3-2 i6 pa48 h16 k10 r5 s5',
-    'tin_can:c': '2-1 i7 pa61 h27 k20 r3 s6',
-    'cement:a': '5-3 i6 pa54 h25 k11 r8 s5',
-    'cement:b': '3-5 i6 pa55 h22 k12 r8 s8',
-    'cement:c': '4-5 i6 pa57 h27 k15 r9 s8',
-    'steele:a': '1-2 i6 pa49 h26 k13 r3 s4',
-    'steele:b': '4-0 i6 pa49 h21 k11 r4 s3',
-    'steele:c': '2-1 i6 pa52 h20 k19 r3 s6',
-    'playground:a': '6-2 i6 pa60 h30 k14 r8 s7',
-    'playground:b': '2-6 i6 pa52 h22 k13 r8 s6',
-    'playground:c': '4-1 i6 pa51 h20 k21 r5 s7',
-    'eckman:a': '3-0 i6 pa55 h25 k14 r3 s6',
-    'eckman:b': '8-1 i6 pa55 h24 k13 r9 s2',
-    'eckman:c': '3-1 i6 pa55 h23 k18 r4 s5',
-    'dirt_yards:a': '3-0 i6 pa55 h25 k14 r3 s6',
-    'dirt_yards:b': '4-3 i6 pa57 h28 k13 r7 s8',
-    'dirt_yards:c': '3-2 i6 pa58 h29 k18 r5 s7',
-    'big_city:a': '7-2 i6 pa60 h31 k14 r9 s9',
-    'big_city:b': '4-5 i6 pa53 h26 k13 r9 s3',
-    'big_city:c': '2-1 i6 pa54 h24 k19 r3 s9',
-    'dome:a': '5-3 i6 pa51 h17 k15 r8 s3',
-    'dome:b': '5-6 i6 pa55 h24 k14 r11 s4',
-    'dome:c': '2-4 i6 pa53 h26 k16 r6 s8',
+    'park:a': '7-0 i6 pa57 h21 k14 r7 s7',
+    'park:b': '4-2 i6 pa51 h19 k11 r6 s7',
+    'park:c': '3-1 i6 pa53 h19 k18 r4 s6',
+    'sandlot:a': '1-4 i6 pa51 h18 k16 r5 s3',
+    'sandlot:b': '8-1 i6 pa55 h19 k13 r9 s2',
+    'sandlot:c': '3-2 i6 pa55 h20 k17 r5 s6',
+    'blacktop:a': '4-3 i6 pa52 h14 k13 r7 s3',
+    'blacktop:b': '3-4 i6 pa45 h14 k10 r7 s5',
+    'blacktop:c': '3-2 i7 pa63 h22 k19 r5 s7',
+    'tin_can:a': '3-3 i7 pa62 h20 k19 r6 s5',
+    'tin_can:b': '3-2 i6 pa48 h15 k10 r5 s5',
+    'tin_can:c': '2-1 i7 pa61 h23 k20 r3 s6',
+    'cement:a': '5-3 i6 pa54 h18 k11 r8 s5',
+    'cement:b': '3-5 i6 pa55 h21 k12 r8 s8',
+    'cement:c': '4-5 i6 pa57 h23 k15 r9 s8',
+    'steele:a': '1-2 i6 pa49 h19 k13 r3 s4',
+    'steele:b': '4-0 i6 pa49 h16 k11 r4 s3',
+    'steele:c': '2-1 i6 pa52 h17 k19 r3 s6',
+    'playground:a': '6-2 i6 pa60 h26 k14 r8 s7',
+    'playground:b': '2-6 i6 pa52 h20 k13 r8 s6',
+    'playground:c': '4-1 i6 pa51 h18 k21 r5 s7',
+    'eckman:a': '3-0 i6 pa55 h20 k14 r3 s6',
+    'eckman:b': '8-1 i6 pa55 h19 k13 r9 s2',
+    'eckman:c': '3-1 i6 pa55 h21 k18 r4 s5',
+    'dirt_yards:a': '3-0 i6 pa55 h20 k14 r3 s6',
+    'dirt_yards:b': '4-3 i6 pa57 h23 k13 r7 s8',
+    'dirt_yards:c': '3-2 i6 pa58 h24 k18 r5 s7',
+    'big_city:a': '7-2 i6 pa60 h27 k14 r9 s9',
+    'big_city:b': '4-5 i6 pa53 h21 k13 r9 s3',
+    'big_city:c': '2-1 i6 pa54 h22 k19 r3 s9',
+    'dome:a': '5-3 i6 pa51 h16 k15 r8 s3',
+    'dome:b': '5-6 i6 pa55 h20 k14 r11 s4',
+    'dome:c': '2-4 i6 pa53 h22 k16 r6 s8',
   };
+
+  it('credits real hits through tags but never awards a hit for a force on a teammate', () => {
+    const calls: SimEvent[] = [];
+    const g = game('a', { geo: VENUE_GEOMETRY.park, onEvent: e => calls.push(e) });
+    let forced = 0;
+    let tagged = 0;
+    for (const [i, e] of calls.entries()) {
+      if (e.t !== 'contact' || e.foul) continue;
+      expect(e.play).toBeDefined();
+      const { outs, batterId } = e.play!;
+      if (!outs.length || outs.some(o => o.runner === batterId)) continue;
+      const choice = outs.some(o => o.forced);
+      if (choice) forced++;
+      else tagged++;
+      expect(e.hit === 'out').toBe(choice);
+      expect(calls[i + 1]).toMatchObject({ t: 'pa', batterId, result: choice ? 'choice' : 'hit' });
+    }
+    expect(forced).toBeGreaterThan(0);
+    expect(tagged).toBeGreaterThan(0);
+    expect(g.tally.hits).toBe(calls.filter(e => e.t === 'pa' && e.result === 'hit').length);
+  }, PLAYS_GAMES);
 
   it('★ still produces what it produced before the generator refactor', () => {
     for (const venue of VENUES) {
@@ -559,7 +583,8 @@ describe('★ the flow is a generator, and draining it changes nothing', () => {
   // 2025622013 -> 1761971867 with the release solve (2026-11-13); see GOLDEN.
   // 1761971867 -> 168496956 when the stories went on for everyone (2026-11-14).
   // 168496956 -> 872394308 for the live-ball and third-out rules above.
-  const CHECKSUM_30 = 872394308;
+  // 872394308 -> 1789261170 removes fielder's choices from the hits column.
+  const CHECKSUM_30 = 1789261170;
   // Keep the original thirty-game ratchet on the venues it was born with.
   // New venues get explicit birth fingerprints above; adding content must not
   // silently rewrite the baseline that catches drift in the existing game.
