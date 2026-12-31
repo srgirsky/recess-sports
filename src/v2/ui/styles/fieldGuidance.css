@@ -1,4 +1,24 @@
-/* Keep the centre lane clear all the way to home. */
+/* Reserve real space for the optional log button and the variable-height
+   scoreboard (Juice adds a row). Keep the centre lane clear to home. */
+#hud.is-live {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'topleft top    log    topright'
+    'left    center center right'
+    'bottom  bottom bottom bottom';
+}
+/* Hidden pitch cards still size the grid unless removed from this phase. */
+#hud.is-live .pitch-picker:not(.is-open),
+#hud.is-live .spend-tray:not(.is-open),
+#hud.is-live .edge-chips:not(:has(button:not([hidden]))) { display: none; }
+#hud.is-live .btn--pause,
+#hud.is-live .btn--log {
+  position: static;
+  align-self: start;
+}
+#hud.is-live .btn--pause { grid-area: topleft; justify-self: start; }
+#hud.is-live .btn--log { grid-area: log; }
+
 #hud.is-live .sb {
   grid-template-columns: minmax(0, 1fr) auto;
   max-inline-size: 36vw;
@@ -14,16 +34,26 @@
   #hud.is-live .sb__counts { display: none; }
 }
 #hud.is-live .control-hint {
-  position: absolute;
-  grid-area: auto;
-  top: var(--s2);
-  left: calc(var(--tap-min) + var(--s4));
+  grid-area: top;
+  align-self: start;
+  justify-self: start;
+  margin-block-start: var(--s3);
   max-width: min(38vw, 22rem);
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
 #hud.is-live.hint-right .control-hint {
-  left: auto;
-  right: calc(var(--tap-min) + var(--s4));
+  justify-self: end;
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  /* The full game also mounts Mute. Keep Log beneath it on narrow phones. */
+  #hud.is-live:has(.btn--mute) .btn--log {
+    grid-area: topright;
+    margin-block-start: calc(var(--tap-min) + 2 * var(--s3));
+  }
+  #hud.is-live .control-hint { max-width: 50vw; }
 }
 .field-overlay {
   position: absolute;
@@ -135,10 +165,10 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
 .field-button:nth-child(3) { grid-area: third; }
 .field-button:nth-child(4) { grid-area: home; }
 .field-button.field-dive {
-  position: absolute;
-  grid-area: auto;
-  left: max(var(--s3), env(safe-area-inset-left));
-  bottom: 6.4rem;
+  grid-area: left;
+  align-self: end;
+  justify-self: start;
+  margin: 0 0 var(--s3) var(--s3);
   min-width: 5rem;
   border-radius: 999px;
   background: var(--gold);
