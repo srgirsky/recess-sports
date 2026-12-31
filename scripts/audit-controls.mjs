@@ -29,10 +29,17 @@ try {
     return [...yard.kids.values()].map(k => [k.char.id, k.home.x, k.home.y - k.home.h * 0.36]);
   });
   assert.equal(shirts.length, 30);
+  // setInteractive queues targets until Phaser's next pre-update. Wait for
+  // the first painted frame after mounting each new surface. A press before
+  // that frame intermittently missed the first (nostrike) shirt.
+  const painted = () => page.evaluate(() => new Promise(resolve =>
+    __game.events.once('postrender', () => resolve())));
+  await painted();
   for (const [i, [id, x, y]] of shirts.entries()) {
     const press = i % 2 ? (x, y) => page.touchscreen.tap(x, y) : (x, y) => page.mouse.click(x, y);
     await press(x, y);
     assert.equal(await page.evaluate(() => yard.inspectedId), id, `draft shirt at ${x},${y}`);
+    await painted();
     await press(480, 155); // tap away from card
     assert.equal(await page.evaluate(() => yard.phase), 'idle');
   }
@@ -74,10 +81,13 @@ try {
     });
     return [CARDS.X, CARDS.TOP_Y - CARDS.GAP];
   });
+  await painted();
   await page.mouse.click(94, 148);
   assert.deepEqual(await page.evaluate(() => picks), [], 'Walk must not receive taps while folded');
   await page.touchscreen.tap(...moreAt);
+  await painted();
   await page.touchscreen.tap(94, 196);
+  await painted();
   await page.mouse.click(94, 148);
   assert.deepEqual(await page.evaluate(() => picks), ['in', 'walk']);
   await page.evaluate(() => menu.destroy());
