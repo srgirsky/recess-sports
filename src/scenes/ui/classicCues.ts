@@ -65,10 +65,19 @@ export function batPrompt(batter: Character, cursor: boolean, wild: boolean): st
   return cursor ? 'AIM THE BLUE DOT · TAP WHEN RINGS MEET' : 'TAP WHEN THE RINGS MEET';
 }
 
+export function throwBand(power: number, errors: boolean) {
+  if (errors && power >= ERRORS.OVERCHARGE_START) return 'over';
+  if (errors && power >= LIVE.THROW_WARNING) return 'warning';
+  return power >= LIVE.THROW_GREEN ? 'green' : 'hold';
+}
+
+const THROW_PROMPT = {
+  hold: 'HOLD FOR GREEN', green: 'GREEN · LET GO NOW!',
+  warning: 'RELEASE NOW!', over: 'TOO MUCH POWER!',
+};
+
 export function throwPrompt(power: number, errors: boolean): string {
-  if (errors && power >= ERRORS.OVERCHARGE_START) return 'TOO MUCH POWER!';
-  if (errors && power >= LIVE.THROW_WARNING) return 'RELEASE NOW!';
-  return 'LET GO IN THE GREEN';
+  return THROW_PROMPT[throwBand(power, errors)];
 }
 
 export const bagName = (base: number): string => ['HOME', '1ST', '2ND', '3RD', 'HOME'][base];

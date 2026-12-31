@@ -746,6 +746,8 @@ export const LIVE = {
     MAGNET_BLEND: 0.5,
     /** A pointer still this long yields to the chase unless held on target. */
     POINTER_STALE_MS: 300,
+    /** Screen pixels from the last accepted field gesture, ignoring finger jitter. */
+    POINTER_MOVE_PX: 3,
     /** CLASSIC magnet: with the ball loose and nobody steering for this long,
      *  the chaser ambles after it by themselves. Kid mode's 'auto' assist has
      *  always done this; without it, lifting the pointer in CLASSIC froze the

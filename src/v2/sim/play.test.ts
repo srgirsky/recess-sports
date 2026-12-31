@@ -129,6 +129,34 @@ describe('advice on stretching a hit', () => {
     expect(extraBaseRisk(s)).toEqual({ base: 2, risky: false });
   });
 
+  it.each([false, true])('requires a tap to risk second when the carrier can run into range (tap %s)', tap => {
+    // Replayed from a no-input out. Peaches is just outside throwing
+    // range until a tag chase starts. Rocket can take third, Moose must wait.
+    const s = beginPlay(spec({
+      exitVelocityFts: 79.7075, launchAngleDeg: 21.2047, sprayDeg: -7.7521,
+      spinRpm: 1414.8487, heightFt: 2.5,
+    }, {
+      control: 'run', batter: getCharacter('moose'), outs: 1,
+      runners: [{ base: 1, char: getCharacter('rocket') }],
+      defence: {
+        ace_kid: 'P', turbo: 'LF', zippy: 'RF', dex: 'C', peaches: 'CF',
+        nostrike: '3B', sniffles: 'SS', chip: '2B', mimi_mash: '1B',
+      },
+    }), makeRng('carry into range'));
+    const dt = 1 / 60;
+    while (s.phase === 'live' && s.runners[0].to !== 3) stepPlay(s, dt);
+    expect(s.fielders[s.heldBy!].charId).toBe('peaches');
+    expect(s.runners[1].to).toBe(1);
+    expect(extraBaseRisk(s, 2)).toEqual({ base: 2, risky: true });
+    if (tap) {
+      stepPlay(s, dt, { sendRunner: 'moose' });
+      expect(s.runners[1].to).toBe(2);
+    }
+    while (s.phase === 'live') stepPlay(s, dt);
+    if (tap) expect(s.retirements).toEqual([{ base: 2, runner: 'moose', forced: false }]);
+    else expect(finishPlay(s).baseIds).toEqual(['moose', null, 'rocket']);
+  });
+
   it('leaves the catch and tag-up decision alone', () => {
     const s = beginPlay(spec(GAP, { control: 'run' }), makeRng('air'));
     expect(extraBaseRisk(s)).toBeNull();
@@ -922,6 +950,53 @@ describe('★ PlayInputs is finally read', () => {
       expect(dist(f.p, away)).toBeLessThan(gap);
       for (let i = 0; i < 600 && s.heldBy === null; i++) stepPlay(s, tick);
       expect(s.heldBy).not.toBeNull();
+    });
+
+    it.each([[80, -40], [65, 0]])('recovers a missed %i° pop-up without running to the play clock', (launchAngleDeg, sprayDeg) => {
+      const s = beginPlay(spec({
+        exitVelocityFts: 120, launchAngleDeg, sprayDeg, spinRpm: 1800, heightFt: 2.5,
+      }, {
+        control: 'field', outs: 1, batter: getCharacter('tank'),
+        runners: [
+          { base: 1, char: getCharacter('moose') },
+          { base: 2, char: getCharacter('grizz') },
+          { base: 3, char: getCharacter('dex') },
+        ],
+      }), makeRng('hold'));
+      let stopped: number | undefined;
+      let resumed: number | undefined;
+      let pickup: number | undefined;
+      const bag = basePos(3);
+      for (let i = 0; i < 1501 && s.phase === 'live'; i++) {
+        // A held finger can jitter at every tick. Lift on possession.
+        stepPlay(s, tick, pickup ? {} : { pointer: { x: bag.x + i % 3, z: bag.z } });
+        if (s.ballPhase === 'atRest') stopped ??= s.elapsedSec;
+        if (s.drag?.expired) resumed ??= s.elapsedSec;
+        if (s.heldBy !== null) pickup ??= s.elapsedSec;
+      }
+      expect(s.flyCaught).toBe(false);
+      expect(s.runs).toBeGreaterThan(0);
+      expect(resumed! - stopped!).toBeCloseTo(PLAY.DRAG_REST_SEC, 1);
+      expect(pickup).toBeGreaterThan(resumed!);
+      expect(s.phase).toBe('done');
+      expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
+      if (launchAngleDeg === 65) {
+        expect(s.throw).not.toBeNull();
+        expect(s.runs).toBe(4);
+        expect(s.events.map(e => e.t)).toContain('score');
+      }
+    });
+
+    it('a lift and new drag can steer again after a stationary ball restarts the chase', () => {
+      const s = start();
+      const pointer = { x: 80, z: 100 };
+      for (let i = 0; i < 900 && !s.drag?.expired; i++) stepPlay(s, tick, { pointer });
+      expect(s.drag?.expired).toBe(true);
+      stepPlay(s, tick);
+      expect(s.drag).toBeUndefined();
+      stepPlay(s, tick, { pointer });
+      expect(s.drag).toMatchObject(pointer);
+      expect(s.drag?.expired).toBeFalsy();
     });
 
     it('ends at the last score even if a deliberate wrong-way drag leaves the ball loose', () => {

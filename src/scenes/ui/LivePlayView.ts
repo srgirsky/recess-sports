@@ -39,7 +39,7 @@ import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
-import { kidRunPrompt, pathPrompt } from './classicCues';
+import { kidRunPrompt, pathPrompt, throwBand } from './classicCues';
 import { row } from '../../ui/layout';
 import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
@@ -681,20 +681,22 @@ export class LivePlayView {
     }
     const g = this.chargeMeter.clear().setPosition(HUD.SPEND_COL.X, y);
     const p = Phaser.Math.Clamp(power, 0, 1);
-    g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(-55, -10, 110, 20, 8);
+    const width = 160;
+    const x = (fraction: number) => width * (fraction - 0.5);
+    g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(x(0) - 6, -13, width + 12, 26, 8);
     // The marker travels over a fixed green band. When Oopsies are
     // disabled, the full-power end is safe too.
     const end = errors ? LIVE.THROW_WARNING : 1;
-    g.fillStyle(0x8aff91, 1).fillRect(100 * LIVE.THROW_GREEN - 50, -6, 100 * (end - LIVE.THROW_GREEN), 12);
+    g.fillStyle(0x8aff91, 1).fillRect(x(LIVE.THROW_GREEN), -8, width * (end - LIVE.THROW_GREEN), 16);
     if (errors) {
-      g.fillStyle(COLORS.gold, 1).fillRect(100 * end - 50, -6, 100 * (1 - end), 12);
-      g.fillStyle(COLORS.red, 1).fillRect(100 * ERRORS.OVERCHARGE_START - 50, -6, 100 * (1 - ERRORS.OVERCHARGE_START), 12);
+      g.fillStyle(COLORS.gold, 1).fillRect(x(end), -8, width * (1 - end), 16);
+      g.fillStyle(COLORS.red, 1).fillRect(x(ERRORS.OVERCHARGE_START), -8, width * (1 - ERRORS.OVERCHARGE_START), 16);
     }
     const over = errors && p >= ERRORS.OVERCHARGE_START;
-    g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(-55, -10, 110, 20, 8);
-    const cursor = 100 * p - 50;
-    g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -14, 10, 28, 4);
-    g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -12, 6, 24, 3);
+    g.lineStyle(3, over ? COLORS.red : COLORS.ink).strokeRoundedRect(x(0) - 6, -13, width + 12, 26, 8);
+    const cursor = x(p);
+    g.fillStyle(COLORS.ink).fillRoundedRect(cursor - 5, -17, 10, 34, 4);
+    g.fillStyle(over ? COLORS.red : COLORS.white).fillRoundedRect(cursor - 3, -15, 6, 30, 3);
   }
 
   /** Direct placement + run-cycle bookkeeping for one sim-owned kid.
@@ -744,9 +746,14 @@ export class LivePlayView {
     this.baseRings.length = 0;
   }
 
-  aimCharge(chargeBase: 1 | 2 | 3 | 4): void {
+  /** Keep the release cue on the bag under the finger as well as the HUD.
+   * The wider green stroke also marks the window without relying on hue. */
+  aimCharge(chargeBase: 1 | 2 | 3 | 4, band?: ReturnType<typeof throwBand>): void {
+    const color = band === 'hold' ? COLORS.white : band === 'warning' ? 0xff982e
+      : band === 'over' ? COLORS.red : 0x8aff91;
+    const width = band === 'green' ? 14 : 9;
     this.baseRings.forEach((r, i) => r.setStrokeStyle(
-      i + 1 === chargeBase ? 9 : 5, i + 1 === chargeBase ? 0x8aff91 : COLORS.gold, 0.95
+      i + 1 === chargeBase ? width : 5, i + 1 === chargeBase ? color : COLORS.gold, 0.95
     ));
   }
 

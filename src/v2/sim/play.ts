@@ -60,7 +60,7 @@ import type { Features } from './features';
 import { storyFielder, strayBase } from './quirks';
 import { shiftedPost, type Shift } from './shifts';
 import type { SpendKind } from './juice';
-import { reachFt, sprintTimeForFt } from './athletes';
+import { reachFt, sprintTimeForFt, throwSpeedFts } from './athletes';
 import { launch, type LaunchSpec } from './launch';
 import type { BallState } from './flight';
 import {
@@ -80,6 +80,7 @@ import {
   fumble,
   isFrozen,
   makeFielder,
+  maxThrowFt,
   shouldSwitch,
   stepFielder,
   throwFlightSec,
@@ -258,7 +259,7 @@ export interface PlayState {
   /** True on offense, false on defense, absent for two CPU teams. */
   humanRunning?: boolean;
   /** A drag on the marker may outlive that marker. Stored by value for online play. */
-  drag?: Vec2 & { onMarker: boolean };
+  drag?: Vec2 & { onMarker: boolean; restSinceSec?: number; expired?: boolean };
   phase: 'live' | 'done';
   elapsedSec: number;
   geo: FieldGeometry;
@@ -778,8 +779,9 @@ function assignCover(s: PlayState): void {
 // --- Fielders ---------------------------------------------------------------
 
 /** The fielder resumes the chase once a held landing marker goes stale.
- * A fresh pointer always takes control, even before its first sim tick. */
+ * After a long miss on a stationary ball, lift to start another drag. */
 export function steeringActive(drag: PlayState['drag'], pointer: Vec2, target: Vec2): boolean {
+  if (drag?.expired) return false;
   return !drag?.onMarker || pointer.x !== drag.x || pointer.z !== drag.z || dist(pointer, target) <= reachFt();
 }
 
@@ -810,10 +812,14 @@ function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): voi
       if (pointer) {
         // Aiming at the first bounce is useful only until the ball rolls
         // past. Once that marker moves out of reach, resume the chase.
-        // An unrelated destination stays literal, and moving a finger
-        // gives a fresh command, even if it returns to the old marker.
         if (pointer.x !== s.drag?.x || pointer.z !== s.drag.z) {
-          s.drag = { x: pointer.x, z: pointer.z, onMarker: dist(pointer, target) <= reachFt() };
+          s.drag = { ...s.drag, x: pointer.x, z: pointer.z, onMarker: dist(pointer, target) <= reachFt() };
+        }
+        // Never help with a fly or roll. Once the loose ball stops,
+        // jitter within one press must not keep the play open forever.
+        if (s.ballPhase === 'atRest' && s.landedAtSec !== null) {
+          s.drag.restSinceSec ??= s.elapsedSec;
+          if (s.elapsedSec - s.drag.restSinceSec >= PLAY.DRAG_REST_SEC) s.drag.expired = true;
         }
         if (steeringActive(s.drag, pointer, target)) target = clampToField(s.geo, pointer);
       }
@@ -1274,7 +1280,7 @@ function ballSecTo(s: PlayState, base: 1 | 2 | 3 | 4): number {
   if (s.heldBy !== null) {
     const c = s.fielders[s.heldBy];
     const releaseLeft = Math.max(0, s.heldAtSec + DEFENSE.RELEASE_SEC - s.elapsedSec);
-    return releaseLeft + throwOrRelaySec(s, c.p, base, c.arm);
+    return deliverySec(s, c, c.p, base, releaseLeft);
   }
   // A new cutoff can be visible a full election before control switches.
   // Use that kid's legs AND arm for the runner's decision and the prompt.
@@ -1288,7 +1294,22 @@ function ballSecTo(s: PlayState, base: 1 | 2 | 3 | 4): number {
   const gap = Math.max(0, dist(ch.p, at) - reachFt());
   const arrival = cutoff && Number.isFinite(s.chase.sec) ? s.traceAtSec + s.chase.sec - s.elapsedSec : 0;
   const get = Math.max(arrival, sprintTimeForFt(gap, ch.topFts, ch.accelFtS2, ch.speedFts));
+  if (s.humanRunning) return get + deliverySec(s, ch, at, base, DEFENSE.RELEASE_SEC);
   return get + DEFENSE.RELEASE_SEC + throwOrRelaySec(s, at, base, ch.arm);
+}
+
+/** A player’s optional advance starts a tag chase. The carrier can run
+ * into range during the transfer, even if no cutoff is reachable now.
+ * At maximum range the ball leaves at 45°, so horizontal speed is v/√2. */
+function deliverySec(s: PlayState, f: FielderState, from: Vec2, base: 1 | 2 | 3 | 4, release: number): number {
+  const throwSec = release + throwOrRelaySec(s, from, base, f.arm);
+  if (!s.humanRunning) return throwSec;
+  const range = maxThrowFt(f.arm);
+  const gap = dist(from, basePos(base)) - range;
+  if (gap <= 0) return throwSec;
+  const carry = sprintTimeForFt(gap, f.topFts, f.accelFtS2, f.speedFts);
+  const flight = Math.SQRT2 * range / throwSpeedFts(f.arm);
+  return Math.min(throwSec, Math.max(release, carry) + flight);
 }
 
 /** A direct throw if the arm reaches, otherwise one through a cutoff man. */
@@ -1667,8 +1688,10 @@ function checkTermination(s: PlayState): void {
   }
 
   // A loose ball needs collecting only while someone can still advance
-  // or be retired. Once the last runner scores there is no play left.
-  if (s.heldBy === null && !s.throw && s.landedAtSec !== null && s.runners.every(r => r.done !== null)) {
+  // or be retired. On human defence, a late relay after the final score
+  // has no play left either. A pending force always keeps the play live.
+  const lastScore = s.humanRunning === false && s.events.some(e => e.t === 'score');
+  if (s.heldBy === null && (!s.throw || lastScore) && s.landedAtSec !== null && s.runners.every(r => r.done !== null)) {
     return endPlay(s);
   }
 

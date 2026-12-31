@@ -892,6 +892,8 @@ export class GameView {
     if (this.liveControl !== 'field') return;
     if (this.press?.id !== e.pointerId || this.press.phase !== 'live') return;
     if (e.buttons === 0) return this.releasePress();
+    // The immediate pointer preview must agree with the next painted frame.
+    if (this.press.dragged && this.frame?.play?.drag?.expired) return;
     if (!this.press.dragged && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) < 6) return;
     const at = this.toField(e);
     if (at) {
@@ -3604,7 +3606,8 @@ export class GameView {
             ? '👀 WATCH THE FOUL LINE' : '';
         } else if (frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
         else if (controls.field && this.inputs.pointer && frame.play.heldBy === null) {
-          hint = steering ? '🧤 STEERING · LIFT FOR AUTO CHASE' : '🧤 AUTO CHASE · MOVE TO STEER';
+          hint = frame.play.drag?.expired ? '🧤 AUTO CHASE · LIFT THEN DRAG'
+            : steering ? '🧤 STEERING · LIFT FOR AUTO CHASE' : '🧤 AUTO CHASE · MOVE TO STEER';
         } else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
         else if (controls.run && runner) hint = queuedRunHint(runner.to);
         else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;

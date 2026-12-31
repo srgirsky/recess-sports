@@ -109,6 +109,12 @@ can still play, but saves and preferences may disappear on reload.
   the call when the runner reaches the base or gets tagged.
 - In 3D, drag anywhere on the field to steer the highlighted player.
   A blue arrow points to your target. Lift to let the team chase again.
+  If the ball sits still for three seconds during a drag, your fielder
+  chases it automatically. Lift and drag again to take over.
+- In Classic, a small finger tremor won’t interrupt the chase. After a
+  pickup, move again to carry the ball or hold a base to charge a throw.
+  The selected ring turns white while charging. Let go when it gets
+  thicker and turns green.
 - In both games a tag while trying for an extra base still leaves you
   with the hit you earned. A catch or a force out on a teammate takes
   away the hit.

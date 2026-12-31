@@ -216,6 +216,46 @@ try {
   await page.mouse.click(dive.x + dive.width / 2, dive.y + dive.height / 2);
   assert.ok(await page.evaluate(() => __spike.inputs.dive), 'The dedicated dive button should work');
   console.log('3D fielding, landing marker, fixed throw controls and Dive passed.');
+  // A wrong-way drag should cost a catch. Once the loose ball stops,
+  // the same press must eventually yield to the chase, even with jitter.
+  await page.evaluate(() => {
+    const g = __spike;
+    for (let i = 0; i < 30000; i++) {
+      const f = g.devStepFixedClock(1);
+      if (f?.phase !== 'live' || g.liveControl !== 'field' || !f.play || f.play.elapsedSec < 0.1 ||
+          f.play.heldBy !== null || f.play.throw || f.play.trace.leftPark || f.play.trace.settle.x < 80) continue;
+      g.devPaint(1);
+      return;
+    }
+    throw new Error('No ball deep in right for the wrong-way drag');
+  });
+  await page.mouse.move(440, 245);
+  await page.mouse.down();
+  await page.mouse.move(225, 126);
+  assert.ok(await page.locator('.field-steer').isVisible());
+  await page.evaluate(() => {
+    const g = __spike;
+    for (let i = 0; i < 1200; i++) {
+      const f = g.devStepFixedClock(1);
+      if (f?.phase !== 'live' || !f.play || f.play.heldBy !== null) break;
+      if (f.play.ballPhase === 'atRest' && f.play.drag?.expired) {
+        g.devPaint(1);
+        return;
+      }
+    }
+    throw new Error('Wrong-way drag never yielded control after the loose ball stopped');
+  });
+  assert.match(await page.locator('.control-hint').innerText(), /AUTO CHASE.*LIFT/);
+  await page.mouse.move(226, 126);
+  assert.ok(await page.locator('.field-steer').isHidden(), 'Tremor reactivated the expired press');
+  await page.mouse.up();
+  await page.evaluate(() => __spike.devStepFixedClock(1));
+  await page.mouse.move(440, 245);
+  await page.mouse.down();
+  await page.mouse.move(510, 155);
+  assert.ok(await page.locator('.field-steer').isVisible(), 'A fresh drag should steer again');
+  await page.mouse.up();
+  console.log('3D wrong-way drag, automatic recovery and fresh steering passed.');
   // Identical pitch, opposing steal results. Before the fix the call and
   // reaction fired at pitch close, with Guri barely a third of the way.
   await page.goto(server.resolvedUrls.local[0] + 'v2/?play=1&seed=steal-21&proxy=1', { waitUntil: 'domcontentloaded' });

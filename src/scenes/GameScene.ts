@@ -84,7 +84,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, stealCall, swingCue, throwPrompt } from './ui/classicCues';
+import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, stealCall, swingCue, throwBand, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -192,6 +192,7 @@ import {
   finishLivePlay,
   chooseThrowTarget,
   canCarryTo,
+  fieldPointerMoved,
   pointerSteers,
   type LivePlayState,
   type LiveInputs,
@@ -856,6 +857,7 @@ export class GameScene extends Phaser.Scene {
   private lastPointer: Vec = { ...MOUND };
   /** When the pointer last actually moved/tapped — stale pointers stop steering. */
   private lastPointerAt = -Infinity;
+  private holderAtInput: number | null = null;
   private charging = false;
   private chargeStart = 0;
   private chargeBase: 1 | 2 | 3 | 4 = 1;
@@ -3744,7 +3746,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.livePlay) return false;
     const down = !this.remoteActs() && this.input.activePointer.isDown && Number.isFinite(this.pressAt);
     return pointerSteers(this.livePlay, this.lastPointer, down, this.time.now - this.lastPointerAt,
-      (this.activeLiveParams ?? this.liveParams).pickupRadius);
+      (this.activeLiveParams ?? this.liveParams).pickupRadius, this.holderAtInput);
   }
 
   /** Give one cue for the action the local player can take right now. */
@@ -3797,7 +3799,6 @@ export class GameScene extends Phaser.Scene {
         if (play.ball.phase === 'held') {
           const target = this.charging ? this.chargeBase : play.carryTo ?? this.suggestedThrow(play).base;
           this.liveView.showBaseRings();
-          this.liveView.aimCharge(target);
           const carrier = play.ball.heldBy === null ? undefined : play.fielders[play.ball.heldBy];
           if (carrier && dist(carrier.pos, basePos(target)) <= RUN2.SAFE_RADIUS) {
             text = `COVERING ${bagName(target)} · WAIT FOR THE TAG`;
@@ -3813,6 +3814,8 @@ export class GameScene extends Phaser.Scene {
               ? `LIFT FIRST · THEN HOLD ${bagName(target)} TO THROW`
               : `HOLD ${bagName(target)} NOW · LET GO IN GREEN`;
           }
+          this.liveView.aimCharge(target, this.charging && throwPower !== undefined
+            ? throwBand(throwPower, this.throwErrorRisk()) : undefined);
         } else if (play.ball.phase === 'flight' || play.ball.phase === 'rolling') {
           const fielder = getCharacter(play.fielders[play.active].charId);
           text = play.wildLoose ? 'OOPS! WILD THROW · DRAG TO GET IT'
@@ -5690,12 +5693,16 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointermove', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       if (this.spectator || this.remoteActs()) return; // net: don't fight the injected remote stream
       if (this.swingCursor && (over?.length || newBoostAt(this, p, this.uiCam))) return; // keep aim on a boost
-      this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
+      // Read the exact ball/landing target above, but tiny tremors must not
+      // keep a distant finger steering forever. Never filter throw aim.
+      if (this.phase === 'fielding' && !this.charging && !fieldPointerMoved(this.lastScreenPointer, p)) return;
+      this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointerAt = this.time.now;
+      this.holderAtInput = this.livePlay?.ball.heldBy ?? null;
       if (this.charging) {
         this.chargeBase = this.nearestBaseTo(this.lastPointer);
-        this.liveView.aimCharge(this.chargeBase);
+        this.liveView.aimCharge(this.chargeBase, throwBand((this.time.now - this.chargeStart) / LIVE.THROW_METER_MS, this.throwErrorRisk()));
       }
     });
 
@@ -5708,6 +5715,7 @@ export class GameScene extends Phaser.Scene {
       this.lastScreenPointer = { x: p.x, y: p.y };
       this.lastPointer = toLogical(p);
       this.lastPointerAt = this.time.now;
+      this.holderAtInput = this.livePlay?.ball.heldBy ?? null;
       if (this.phase === 'pitching') this.checkSwing(true);
       else if (this.phase === 'aiming') this.onThrow();
       else if (this.phase === 'running') {
@@ -5838,7 +5846,7 @@ export class GameScene extends Phaser.Scene {
     this.charging = true;
     this.chargeStart = this.time.now;
     this.chargeBase = this.nearestBaseTo(this.lastPointer);
-    this.liveView.aimCharge(this.chargeBase);
+    this.liveView.aimCharge(this.chargeBase, 'hold');
   }
 
   private releaseThrow(): void {

@@ -35,6 +35,7 @@ import {
   stepLivePlay,
   finishLivePlay,
   extraBaseAdvice,
+  fieldPointerMoved,
   pointerSteers,
   rollCatch,
   rollThrowError,
@@ -392,6 +393,40 @@ describe('live play: fielding assist', () => {
     expect(steer(marker)).toBe(true);
     expect(steer(THIRD)).toBe(true);
     expect(steer(FIRST)).toBe(false);
+  });
+
+  it('lets auto chase recover from 1px jitter, but accepts small deliberate moves', () => {
+    const launch = buildLaunch({ band: 'good', forceType: 'fly', q: 0.5, typeBias: 0,
+      rng: () => 0.65, sprayT: () => 0.26 });
+    const anchor = { x: 140, y: 190 };
+    const target = { x: 180, y: 265 };
+    let lastMove = 0;
+    const { s, events } = runPlay(start(main, launch), main, play => {
+      const x = anchor.x + Math.floor(play.elapsed / 160) % 2;
+      if (fieldPointerMoved(anchor, { ...anchor, x })) lastMove = play.elapsed;
+      return { pointer: target, pointerActive: pointerSteers(play, target, true,
+        play.elapsed - lastMove, main.pickupRadius) };
+    }, () => 0.9, 40);
+    expect(lastMove).toBe(0);
+    expect(events.some(e => e.t === 'catch' || e.t === 'pickup')).toBe(true);
+    expect(s.elapsed).toBeLessThan(main.maxPlayMs);
+    expect(fieldPointerMoved(anchor, { ...anchor, x: 143 })).toBe(true);
+  });
+
+  it('does not revive an old chase target when the ball is picked up or relayed', () => {
+    const s = start(main, grounderToShort);
+    const target = { x: 710, y: 500 };
+    const steer = (holder?: number, idle = 2000) =>
+      pointerSteers(s, target, true, idle, main.pickupRadius, holder);
+    expect(steer()).toBe(false);
+    s.ball.phase = 'held';
+    s.ball.heldBy = s.active;
+    expect(steer()).toBe(false);
+    expect(steer(s.active)).toBe(true); // deliberate carry on this possession
+    const previous = s.active;
+    s.ball.heldBy = (s.active + 1) % s.fielders.length;
+    expect(steer(previous)).toBe(false);
+    expect(steer(s.ball.heldBy, 0)).toBe(true);
   });
 
   it('a stale pointer yields to auto: pointerActive false behaves like no input', () => {

@@ -297,8 +297,8 @@ export class DraftScreen implements Screen {
     this.paint(taken);
     // ★ AND THEN THE SPOTLIGHT COMES BACK. Leaving the CPU's kid up ended
     // the flow: `canPick` needs `spotlightMode === 'pick'`, nothing else
-    // re-armed it, so after every CPU reveal the hero slot showed a dead
-    // OFF THE BOARD stamp until the player discovered the card row —
+    // re-armed it, so after every CPU reveal the hero slot showed a static
+    // stamp until the player discovered the card row —
     // which, at short viewports, was below the fold. A 6-year-old is not
     // going to find that. After the same beat the reveal itself got, hand
     // the spotlight to the next candidate; a card tap during the beat
@@ -486,13 +486,13 @@ export class DraftScreen implements Screen {
       this.go.dataset.stageCover = '';
       this.spotlight.appendChild(this.go);
     } else {
-      // Online, the kid in the spotlight while the friend chooses is still on
-      // the board — it is simply not our turn.
-      const waiting = !!this.friend && this.spotlightMode === 'pick';
+      // The ribbon identifies who took this kid. Use the space where
+      // PICK ME was to say who can tap the remaining cards right now.
+      const waiting = this.busy || this.state.turn !== 'player';
       const stamp = el(
         'div',
-        `draft-preview__stamp is-${this.spotlightMode}`,
-        this.spotlightMode === 'mine' ? 'ON YOUR TEAM!' : waiting ? 'YOUR FRIEND’S TURN' : 'OFF THE BOARD'
+        `draft-preview__stamp is-${waiting ? 'cpu' : 'mine'}`,
+        waiting ? (this.friend ? 'YOUR FRIEND’S TURN' : 'THEIR TURN') : 'YOUR TURN!'
       );
       stamp.dataset.stageCover = '';
       this.spotlight.appendChild(stamp);

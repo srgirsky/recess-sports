@@ -52,6 +52,10 @@ it('shows the current drag, then drops a stale marker as the chase takes over', 
   play.drag!.onMarker = false;
   expect(steeringTarget(play, pointer)).toEqual(pointer);
   expect(steeringTarget(play, undefined)).toBeNull();
+  play.drag!.expired = true;
+  expect(steeringTarget(play, moved)).toBeNull();
+  play.drag = undefined;
+  expect(steeringTarget(play, moved)).toEqual(moved);
   play.heldBy = 1;
   expect(steeringTarget(play, pointer)).toBeNull();
 });

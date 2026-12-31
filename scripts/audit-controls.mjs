@@ -306,12 +306,25 @@ try {
     view.hideBaseRings();
     launch(false);
     const pickedUp = held('pickup');
+    // Watch the selected bag through a charge. It should tell a player
+    // when to lift without requiring a glance at the corner meter.
+    const { LIVE, COLORS } = await import('/src/config.ts');
+    actor.charging = true;
+    actor.chargeBase = 1;
+    const charge = [0, LIVE.THROW_GREEN + 0.01].map(power => {
+      actor.chargeStart = actor.time.now - power * LIVE.THROW_METER_MS;
+      actor.updateCoach();
+      const ring = view.baseRings[0];
+      return [ring.strokeColor === COLORS.white, ring.lineWidth, actor.coach.label.text.includes('LET GO NOW')];
+    });
+    actor.charging = false;
     actor.showBandFeedback('perfect');
     const timing = s.children.list.find(o => o.text === 'PERFECT TIMING!');
-    return { caught, inFlight, received, pickedUp, timingClear: timing.y + timing.height / 2 < 60 };
+    return { caught, inFlight, received, pickedUp, charge, timingClear: timing.y + timing.height / 2 < 60 };
   });
   assert.deepEqual(targets, {
     caught: [4, true], inFlight: 0, received: [4, true], pickedUp: [4, true], timingClear: true,
+    charge: [[true, 9, false], [false, 14, true]],
   }, 'Highlight the suggested base on every possession and keep swing feedback away from the infield');
   console.log('Classic draft, help, lineup and pitch menu checks passed.');
   await page.evaluate(async () => {

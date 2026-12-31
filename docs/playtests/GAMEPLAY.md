@@ -32,7 +32,7 @@ including behavior seen only with a clock driver or a simulated device.
 | 21 | Both | Finish with more pitching strikeouts than at-bats. Check each results label identifies pitching credit. |
 | 22 | Classic | View the Orchard from home plate with WebGL enabled and disabled. Look for one sky and a single set of landmarks. |
 | 23 | 3D | After consecutive fouls, compare a fixed swing height with a corrected one. Check the aim tip resets for the next batter. |
-| 24 | Both | Browse to a far player, make a pick and let the opponent choose. Check whose turn it is and that the remaining draft can be filled. |
+| 24 | Both | Browse to a far player, make a pick and let the opponent choose. Check whose turn it is and that the remaining draft can be filled. In 3D the stamp beside the cards should change from Their Turn to Your Turn when the cards become available. |
 | 25 | Both | Use Rematch or Play Again. Check the lineup, inning and reset score. In Classic compare Settings with Game Setup. |
 | 26 | Classic | Compare strong swings across the plate with the same aim and weaker timing. Simulate through the throw. Track non-homer hits separately from home runs. |
 | 27 | Both | Pitch to Winnie, then another batter. Match their zones, aim and actual crossings. Check the call after a breaking pitch misses an edge. |
@@ -90,6 +90,9 @@ including behavior seen only with a clock driver or a simulated device.
 | 79 | 3D | Note the center of Steal between batters. When Bunt appears tap the original spot. Confirm the intended base and tap again to cancel. |
 | 80 | Classic | With the bases empty hit a catchable fly. Before two outs the first prompt should tell you to wait. Queue second on a drop, then cancel by tapping first. |
 | 81 | 3D | Tie in the last regulation inning. Check the extra inning announcement, next pitch and a walk-off. On a loss, check the winning team’s name fits in portrait and landscape. |
+| 82 | 3D | Drag away from a deep hit, then hold until the ball stops. Check the blue arrow clears with an automatic chase hint. Move a pixel, then lift and drag again. Only the fresh drag should steer. Check a slow batter with loaded bases and a run during a final throw. |
+| 83 | Classic | Hold away from the ball with a slight tremor. Check the automatic chase and pickup without a timeout or a new carry. Move deliberately to carry and charge a throw. Check landing-marker holds and precise throw aim. Hold a distant base and watch the white ring thicken and turn green with the release prompt. |
+| 84 | 3D | Put Rocket at first with Moose batting and drive a ball to Peaches in center. If she can run into throwing range in time, check the risk forecast for second and Moose holding at first. The second-base button offers Rocket a return while he runs to third. Tap the path from first to second to send Moose explicitly and compare the result. |
 
 ## Fresh-player pass
 

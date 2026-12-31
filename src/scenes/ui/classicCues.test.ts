@@ -195,7 +195,9 @@ describe('Classic action prompts', () => {
   it('warns before the wild-throw penalty, only if errors can happen', () => {
     expect(LIVE.THROW_GREEN).toBeLessThan(LIVE.THROW_WARNING);
     expect(LIVE.THROW_WARNING).toBeLessThan(ERRORS.OVERCHARGE_START);
+    expect(throwPrompt(LIVE.THROW_GREEN - 0.01, true)).toContain('HOLD');
     expect(throwPrompt(LIVE.THROW_GREEN, true)).toContain('GREEN');
+    expect(throwPrompt(LIVE.THROW_GREEN, true)).toContain('LET GO NOW');
     expect(throwPrompt(LIVE.THROW_WARNING, true)).toContain('RELEASE NOW');
     expect(throwPrompt(ERRORS.OVERCHARGE_START, true)).toContain('TOO MUCH');
     expect(throwPrompt(1, false)).toContain('GREEN');

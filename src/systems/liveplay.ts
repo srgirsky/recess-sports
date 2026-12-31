@@ -617,18 +617,24 @@ function ballHitObstacle(s: LivePlayState): boolean {
   return false;
 }
 
+/** Compare to the last accepted point, not the last event. Small moves add up. */
+export function fieldPointerMoved(anchor: Vec, pointer: Vec): boolean {
+  return dist(anchor, pointer) >= LIVE.ASSIST.POINTER_MOVE_PX;
+}
+
 /**
  * Moving steers immediately. A stationary finger can camp on the landing
  * ring (even through the bounce) or a loose ball. Elsewhere it yields to
  * the normal idle chase instead of pinning the fielder for the whole play.
- * Once the ball is held, manual carries and throw aiming stay available.
+ * A stationary carry has to belong to the current holder. Picking the ball
+ * up must not turn a forgotten chase gesture back into a steering command.
  */
 export function pointerSteers(
-  play: LivePlayState, pointer: Vec, down: boolean, idleMs: number, reach: number
+  play: LivePlayState, pointer: Vec, down: boolean, idleMs: number, reach: number, holderAtInput: number | null = null
 ): boolean {
   if (idleMs < LIVE.ASSIST.POINTER_STALE_MS) return true;
   if (!down) return false;
-  if (play.ball.phase === 'held') return true;
+  if (play.ball.phase === 'held') return holderAtInput !== null && holderAtInput === play.ball.heldBy;
   if (play.ball.phase === 'flight') return dist(pointer, play.launch.landing) <= reach;
   return play.ball.phase === 'rolling' &&
     (dist(pointer, play.ball.pos) <= reach || (!!play.heldLanding && dist(pointer, play.heldLanding) <= reach));

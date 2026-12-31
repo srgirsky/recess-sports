@@ -4135,3 +4135,29 @@ The 3D inning board now calls out an extra inning and the loss screen
 names the winning team. In Classic an empty diamond used to prompt a
 run before a fly landed. The first cue now says to wait and explains
 that an early order for second depends on the ball dropping.
+
+A long drag in the thirteenth blind test steered the defender toward
+third while the ball sat in right. In the stress test, some slow
+runners were still circling the bases when the play clock ran out.
+3D now hands the chase back to the fielder after the ball sits still.
+The pointer can still cost a catch, and a new drag restores control.
+
+Classic already let a resting finger yield to the chase. A slight
+tremor could keep that finger in control, and an expired gesture could
+start steering the next ball carrier. Small movements now accumulate
+before they count as a new direction. Throw aiming stays precise.
+
+The Classic throw meter was hard to watch while aiming at a base.
+The meter is wider and the release cue appears at the selected base
+too. Its ring changes from white to thick green as the prompt says
+to let go. Timing and throw strength are unchanged.
+
+The row of 3D draft cards dims during a computer pick. Players looking
+at the cards could miss the turn message at the top, so the space
+where Pick Me was now names whose turn it is. The ribbon still says
+who took the player.
+
+In a practice game Moose took second automatically and was tagged
+out. Peaches was too far away to throw there at first, but she ran
+into range. The extra-base hint and automatic runners now include
+that route when judging an optional advance for a player.
