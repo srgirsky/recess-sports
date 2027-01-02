@@ -1718,6 +1718,11 @@ function checkTermination(s: PlayState): void {
   // project keeps finding in v1.
   const everyoneSettled = s.runners.every((r) => r.done !== null || (isSettled(r) && r.from > 0));
   if (everyoneSettled && s.heldBy !== null) {
+    // A safe call at a different bag must not cancel an explicit throw
+    // during transfer or at a cutoff. Expired races were cleared above.
+    // Only wait for a real throw, never a carry or another decision.
+    if (s.humanRunning === false && s.queuedThrow && !s.flyCaught &&
+        s.runners.some(r => r.done === null) && plannedThrow(s)) return;
     // Keep the human decision open after an outfield pickup, even if the
     // defence has no throw worth making. Never extend a catch or empty play.
     const carrier = s.fielders[s.heldBy];

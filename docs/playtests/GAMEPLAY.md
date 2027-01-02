@@ -93,6 +93,22 @@ including behavior seen only with a clock driver or a simulated device.
 | 82 | 3D | Drag away from a deep hit, then hold until the ball stops. Check the blue arrow clears with an automatic chase hint. Move a pixel, then lift and drag again. Only the fresh drag should steer. Check a slow batter with loaded bases and a run during a final throw. |
 | 83 | Classic | Hold away from the ball with a slight tremor. Check the automatic chase and pickup without a timeout or a new carry. Move deliberately to carry and charge a throw. Check landing-marker holds and precise throw aim. Hold a distant base and watch the white ring thicken and turn green with the release prompt. |
 | 84 | 3D | Put Rocket at first with Moose batting and drive a ball to Peaches in center. If she can run into throwing range in time, check the risk forecast for second and Moose holding at first. The second-base button offers Rocket a return while he runs to third. Tap the path from first to second to send Moose explicitly and compare the result. |
+| 85 | Classic | Start muted. Identify who can make fielding mistakes before opening Help. Turn mistakes off, disable pitch aiming, restore it and toggle swing aiming. Check Easy, Hard, Watch, Practice and Reset. Compare the visible state with actual controls during play. Check both nearby question marks with sound on. |
+| 86 | 3D | Before opening Help, name the selected difficulty and its effect, game length, jersey, logo and field. Change parks and return to Team. Recheck the same choices on a short phone screen. |
+| 87 | 3D | Field a solo grounder. Wait 700 ms after possession, tap second and follow the ball to the receiver. Repeat with an early touch on the field, an early tap on the diamond and no input. Check the countdown, runner positions and actual destinations. Try a relay to an open base. |
+
+## First-look UI review
+
+Run this alongside the full games for changes to controls or setup. Show a
+fresh reviewer each screen without notes, sound or Help. Before they tap,
+record what they think is selected, what will happen, who it affects and
+what they expect an unavailable control to do. Ask them to change one
+default and undo it. Compare each prediction with what the game does.
+Then try Help and spoken cues. Repeat with touch at a small screen size.
+
+Record uncertainties even when the game finishes. For a time-sensitive
+control, wait for the visible cue and allow time to react before tapping.
+Check what the player sees immediately and follow the action to its result.
 
 ## Fresh-player pass
 

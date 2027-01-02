@@ -1269,7 +1269,7 @@ describe('playtest replays on the diamond', () => {
   const sprout = getCharacter('sprout');
   const high: LaunchSpec = { exitVelocityFts: 75, launchAngleDeg: 75, sprayDeg: -5, spinRpm: 1600, heightFt: 2.5 };
 
-  it('relays a home tap from deep right on the normal release beat and preserves the chosen base', () => {
+  it.each([false, true])('relays a home tap from deep right on the normal release beat (runner settles mid-relay: %s)', settles => {
     const s = beginPlay(spec(GROUNDER(20), { control: 'field' }), makeRng('right to home'));
     const rf = s.fielders.findIndex(f => f.position === 'RF');
     const cut = s.fielders.findIndex(f => f.position === '2B');
@@ -1282,12 +1282,24 @@ describe('playtest replays on the diamond', () => {
     s.fielders[rf].arm = 3;
     s.fielders[cut].p = { x: 18, z: 82 };
     s.fielders[cut].arm = 10;
+    const batter = s.runners[0];
+    if (settles) {
+      // The tap targets an empty bag. Nobody is racing home, so a safe
+      // call at first cannot cancel the final leg of the chosen relay.
+      batter.speedFts = batter.topFts;
+      batter.alongFt = batter.legFt - 0.7 * batter.topFts;
+      batter.hold = true;
+    }
     for (let i = 0; i < 60 && !s.throw; i++) stepPlay(s, TICK, i === 2 ? { throwTo: { base: 4 } } : {});
     expect(s.throw?.target.kind).toBe('fielder');
     expect(s.throw?.relayBase).toBe(4);
     expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
     for (let i = 0; i < 400 && s.throw?.target.kind !== 'base'; i++) stepPlay(s, TICK);
+    if (settles) expect(batter).toMatchObject({ from: 1, to: 1, done: null });
     expect(s.throw?.target).toEqual({ kind: 'base', base: 4 });
+    for (let i = 0; i < 600 && s.phase === 'live'; i++) stepPlay(s, TICK);
+    expect(s.phase).toBe('done');
+    expect(s.elapsedSec).toBeLessThan(PLAY.MAX_PLAY_SEC);
   });
 
   it.each([0.2, 0.9])('drops HOME when the runner scores %s seconds into the relay', seconds => {

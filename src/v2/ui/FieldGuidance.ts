@@ -75,6 +75,26 @@ export function runnerButton(play: PlayState, base: Bag): 'GO' | 'BACK' | 'STOP'
 
 const BAGS = ['1ST', '2ND', '3RD', 'HOME'];
 
+/** A pickup or a new putout opportunity, never a completed catch or a
+ * cutoff already committed to finishing a relay. Read on new sim ticks. */
+export function needsThrowChoice(play: PlayState, selected?: Bag): boolean {
+  return play.phase === 'live' && play.heldBy !== null && play.heldAtSec === play.elapsedSec &&
+    !play.throw && !selected && !play.queuedThrow && !play.trace.leftPark && showRunningTargets(play);
+}
+
+/** Once released, follow the actual destination, including a stray throw
+ * or the ultimate bag on the far side of a cutoff. */
+export function throwDestination(play: PlayState, selected?: Bag): Bag | undefined {
+  const flight = play.throw;
+  if (!flight) return selected ?? play.queuedThrow;
+  return flight.target.kind === 'base' ? flight.target.base : flight.relayBase;
+}
+
+export function flightHint(flight: NonNullable<PlayState['throw']>): string {
+  if (flight.target.kind === 'base') return '⚾ THROW TO ' + BAGS[flight.target.base - 1];
+  return flight.relayBase ? '⚾ RELAY TO ' + BAGS[flight.relayBase - 1] : '⚾ RELAY';
+}
+
 /** The markers belong to the field and never receive input. The controls
  * live in the HUD so that a throw can be chosen even before the pickup. */
 export class FieldGuidance {
@@ -156,7 +176,7 @@ export class FieldGuidance {
 
   paint(
     play: PlayState, project: Project, ball: Point, width: number, height: number,
-    fielder: string | null, selected: Bag | undefined, steering: Vec2 | null
+    fielder: string | null, selected: Bag | undefined, steering: Vec2 | null, choiceSeconds = 0
   ): void {
     const available = showRunningTargets(play) && !play.trace.leftPark;
     const field = !!fielder && available;
@@ -166,6 +186,8 @@ export class FieldGuidance {
     this.layer.hidden = false;
     this.diamond.hidden = !available;
     this.diamond.classList.toggle('is-running', running);
+    if (field && choiceSeconds > 0) this.diamond.dataset.countdown = String(choiceSeconds);
+    else delete this.diamond.dataset.countdown;
     this.dive.hidden = !field || !loose;
     if (available) this.bags.forEach((el, i) => {
       const action = running ? runnerButton(play, (i + 1) as Bag) : null;

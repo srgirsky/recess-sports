@@ -121,7 +121,7 @@ import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, SWEET_UNDERCUT_FT, type Skill } from '../sim/assist';
-import { FieldGuidance, fieldFocus, runnerButton, steeringTarget, type Bag } from '../ui/FieldGuidance';
+import { FieldGuidance, fieldFocus, flightHint, needsThrowChoice, runnerButton, steeringTarget, throwDestination, type Bag } from '../ui/FieldGuidance';
 import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { pitchPreview } from '../sim/atbat';
@@ -192,6 +192,10 @@ const SWING_TAIL_SEC = 0.35;
  * took the whole clock to read the options.
  */
 const PITCH_CLOCK_SEC = 8;
+
+// Solo fielders get a short choice at pickup. The whole race waits so
+// choosing a bag costs neither side ground. Early taps skip the wait.
+const THROW_CHOICE_SEC = 1.5;
 
 /** The four kinds every pitcher has, in the order the picker shows them. Keys 1-4. */
 const KINDS: PitchKind[] = ['fastball', 'changeup', 'curve', 'screwball'];
@@ -527,6 +531,7 @@ export class GameView {
   private fieldGuidance?: FieldGuidance;
   private wrongBaseCall = '';
   private earlyThrow?: Bag;
+  private throwChoiceTicks = 0;
   private contactTrace?: Pick<PlayState['trace'], 'landing' | 'settle' | 'apexFt' | 'samples'>;
   private press: { id: number; at: Vec2 | null; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
   /** Frozen by the pause screen. The renderer keeps painting; time stops. */
@@ -1769,7 +1774,8 @@ export class GameView {
     const play = this.frame?.play;
     const easy = this.skill === 'tball' || this.skill === 'rookie';
     const plan = control === 'field' && easy && play ? plannedThrow(play) : null;
-    const planned = this.earlyThrow ?? this.inputs.throwTo?.base ?? play?.queuedThrow ?? (plan?.target.kind === 'base' ? plan.target.base : null);
+    const selectedBag = play && throwDestination(play, this.earlyThrow ?? this.inputs.throwTo?.base);
+    const planned = selectedBag ?? (plan?.target.kind === 'base' ? plan.target.base : null);
     const extra = control === 'run' && play ? extraBaseRisk(play) : null;
     this.baseTargets.forEach((ring, i) => {
       ring.visible = control !== null && !!play && showRunningTargets(play);
@@ -1934,6 +1940,7 @@ export class GameView {
     this.diveClips.clear();
     this.inputs = {};
     this.earlyThrow = undefined;
+    this.throwChoiceTicks = 0;
     this.wrongBaseCall = '';
     this.contactTrace = undefined;
     this.press = null;
@@ -2337,6 +2344,9 @@ export class GameView {
       return;
     }
     this.frame = r.value;
+    const play = this.frame.play;
+    this.throwChoiceTicks = !net && this.liveControl === 'field' && play?.humanRunning === false &&
+      needsThrowChoice(play, this.inputs.throwTo?.base) ? Math.round(THROW_CHOICE_SEC * SIM_HZ) : 0;
     // A spend is armed for ONE plate appearance (`sim/juice.ts`); a new
     // batter means the tray may offer it again.
     if (this.frame.batterId !== this.armedFor) {
@@ -2986,7 +2996,7 @@ export class GameView {
         this.camera.updateProjectionMatrix();
       }
       this.applyPresence(painted.phase === 'live', painted);
-      applyFrame(this.refs, painted, dt, this.pitchElapsed, this.draftProtected, {
+      applyFrame(this.refs, painted, this.throwChoiceTicks > 0 ? 0 : dt, this.pitchElapsed, this.draftProtected, {
         readability: this.screenCue === null,
         fieldingFocus: this.liveControl === 'field',
         batAimHeightFt: this.humanBats ? this.inputs.swing?.aimHeightFt ?? this.aimHeightFt : undefined,
@@ -3143,6 +3153,12 @@ export class GameView {
         if (!answered && this.pitchElapsed < graceEnds) return;
       }
       this.advance();
+      return;
+    }
+    // Keep the ball in the glove until a tap or timeout. Consume each
+    // waiting tick here so there is no catch-up burst when play resumes.
+    if (this.throwChoiceTicks > 0 && !this.inputs.throwTo) {
+      this.throwChoiceTicks--;
       return;
     }
     // Live: one frame of the generator IS one sim tick, so pulling advances it.
@@ -3542,6 +3558,7 @@ export class GameView {
   private paintHud(frame: LiveFrame): void {
     const final = gameDecided(frame, this.regulation);
     const controls = controlsAt(this.controlMode, frame.half);
+    const choiceSeconds = Math.ceil(this.throwChoiceTicks / SIM_HZ);
     const steering = controls.field && frame.play ? steeringTarget(frame.play, this.inputs.pointer) : null;
     const pitch = frame.phase === 'pitch' && this.refs.ball.visible && this.refs.pitchMarker?.visible && !this.blind;
     if ((pitch || (this.liveControl && frame.play)) && !this.screenCue && !this.replay) {
@@ -3557,7 +3574,7 @@ export class GameView {
         const active = fieldFocus(frame.play);
         const name = active && controls.field ? this.character(active.charId).name.split(' ')[0] : null;
         this.fieldGuidance?.paint(frame.play, project, ball, width, height, name,
-          this.earlyThrow ?? this.inputs.throwTo?.base ?? frame.play.queuedThrow, steering);
+          throwDestination(frame.play, this.earlyThrow ?? this.inputs.throwTo?.base), steering, choiceSeconds);
       }
     } else this.fieldGuidance?.hide();
     if (this.controlHintEl) {
@@ -3604,12 +3621,14 @@ export class GameView {
         if (!showRunningTargets(frame.play)) {
           hint = frame.play.phase === 'live' && !frame.play.homeRun && !frame.play.foul && (controls.run || controls.field)
             ? '👀 WATCH THE FOUL LINE' : '';
-        } else if (frame.play.trace.leftPark || controls.field && frame.play.throw) hint = '';
+        } else if (frame.play.trace.leftPark) hint = '';
+        else if (controls.field && frame.play.throw) hint = flightHint(frame.play.throw);
+        else if (choiceSeconds > 0) hint = `🧤 TAP A BASE TO THROW · AUTO IN ${choiceSeconds}`;
+        else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow) + ' ON PICKUP';
         else if (controls.field && this.inputs.pointer && frame.play.heldBy === null) {
           hint = frame.play.drag?.expired ? '🧤 AUTO CHASE · LIFT THEN DRAG'
             : steering ? '🧤 STEERING · LIFT FOR AUTO CHASE' : '🧤 AUTO CHASE · MOVE TO STEER';
-        } else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow);
-        else if (controls.run && runner) hint = queuedRunHint(runner.to);
+        } else if (controls.run && runner) hint = queuedRunHint(runner.to);
         else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;
         else if (route) hint = route;
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);

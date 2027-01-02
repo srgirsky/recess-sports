@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PlayState } from '../sim/play';
-import { ballEdge, fieldFocus, fieldTarget, runnerButton, steeringTarget } from './FieldGuidance';
+import { ballEdge, fieldFocus, fieldTarget, flightHint, needsThrowChoice, runnerButton, steeringTarget, throwDestination } from './FieldGuidance';
 
 it('tracks an offscreen pitch across the top edge and clears on its return', () => {
   for (const [width, height] of [[740, 320], [880, 480], [390, 844]]) {
@@ -95,4 +95,35 @@ it('offers an extra base, a stop at first and a turn back, never a forced retrea
   play.runners[0].startBase = 1;
   play.runners.push({ ...play.runners[0], charId: 'c', startBase: 0, from: 0, to: 1 });
   expect(runnerButton(play, 1)).toBeNull();
+});
+
+it('offers a choice on the pickup tick, skipping early taps, automatic relay legs and settled plays', () => {
+  const play = {
+    phase: 'live', heldBy: 0, heldAtSec: 0.75, elapsedSec: 0.75, landedAtSec: 0.5, trace: {},
+  } as PlayState;
+  expect(needsThrowChoice(play)).toBe(true);
+  expect(needsThrowChoice(play, 2)).toBe(false);
+  expect(needsThrowChoice({ ...play, queuedThrow: 4 })).toBe(false);
+  expect(needsThrowChoice({ ...play, elapsedSec: 0.76 })).toBe(false);
+  expect(needsThrowChoice({ ...play, heldBy: null })).toBe(false);
+  expect(needsThrowChoice({ ...play, phase: 'done' })).toBe(false);
+  expect(needsThrowChoice({ ...play, foul: true })).toBe(false);
+});
+
+it('keeps the target visible from tap through cutoff and follows the real bag if a throw strays', () => {
+  const play = { throw: null } as PlayState;
+  expect(throwDestination(play, 4)).toBe(4);
+  play.queuedThrow = 4;
+  expect(throwDestination(play)).toBe(4);
+  expect(throwDestination(play, 1)).toBe(1);
+  play.queuedThrow = undefined;
+  play.throw = {
+    releasedAtSec: 1, arrivesAtSec: 2, from: { x: 50, z: 150 }, relayBase: 4,
+    target: { kind: 'fielder', idx: 0, at: { x: 10, z: 65 } },
+  };
+  expect(throwDestination(play)).toBe(4);
+  expect(flightHint(play.throw)).toContain('RELAY TO HOME');
+  play.throw.target = { kind: 'base', base: 2 };
+  expect(throwDestination(play, 4)).toBe(2);
+  expect(flightHint(play.throw)).toContain('THROW TO 2ND');
 });

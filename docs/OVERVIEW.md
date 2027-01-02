@@ -4161,3 +4161,13 @@ In a practice game Moose took second automatically and was tagged
 out. Peaches was too far away to throw there at first, but she ran
 into range. The extra-base hint and automatic runners now include
 that route when judging an optional advance for a player.
+
+A full game on defaults let reviewers skip the meaning of “Oopsies.”
+Classic now explains fielding mistakes beside the choice and shows
+when pitch aiming also gates swing aiming. The 3D setup gives an example
+for each difficulty and shows the current field before play.
+
+The old 3D throw check stopped at an early tap during pursuit. A player
+who waited to see the pickup could miss the entire transfer. In solo play
+the race now pauses briefly for a choice. The field display follows the
+destination through release. The browser check follows the ball to receipt.

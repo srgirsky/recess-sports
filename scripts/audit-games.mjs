@@ -266,6 +266,15 @@ async function three(page, url, shot, trace) {
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => __spike.game.devPaint(1));
   await shot('setup');
+  const team = page.locator('.screen--team');
+  const headings = await team.locator('.team-row__label:visible').allInnerTexts();
+  for (const name of ['How hard?', 'How long?', 'Jersey color', 'Team logo']) {
+    assert.ok(headings.some(h => h.toLowerCase().includes(name.toLowerCase())), 'Explain ' + name + ' on setup');
+  }
+  const hints = await team.locator('[data-skill] .skillchip__hint:visible').allInnerTexts();
+  assert.equal(new Set(hints.filter(Boolean)).size, 4, 'Explain each difficulty before selection');
+  assert.match(await team.locator('.setup-switch').innerText(), /park & batting order/i);
+  assert.ok(await team.locator('.setup-switch__venue:visible').innerText(), 'Show current park');
   const normal = await page.locator('.screen--team [data-skill="normal"]').boundingBox();
   assert.ok(normal && normal.y >= 0 && normal.y + normal.height <= 480, 'Difficulty must be visible before scrolling');
   const covered = () => page.locator('.setup-page:not([hidden]) button').evaluateAll(buttons =>

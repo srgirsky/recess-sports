@@ -2,7 +2,7 @@
 // GAME SETUP — the Backyard-Baseball-2001 single-page pre-game menu. One screen
 // gathers everything: game type (GAME / PRACTICE / WATCH), the difficulty
 // ladder (TEE-BALL / EASY / MEDIUM / HARD), innings, an errors ON/OFF toggle,
-// the SWING SPOT / PITCH LOCATOR helper toggles, RESET ALL, and a CHOOSE A
+// swing and pitch aiming, RESET ALL, and a CHOOSE A
 // FIELD picker with a live preview. Everything applies immediately and is
 // spoken (no reading needed); PLAY BALL routes by the chosen game type.
 //
@@ -23,7 +23,7 @@ import {
 import { ROSTER } from '../data/characters';
 import { VENUES, type VenueDef, type VenueId } from '../data/venues';
 import { getVenue, setVenue } from '../systems/venue';
-import { setDifficulty } from '../systems/mode';
+import { getDifficulty, setDifficulty } from '../systems/mode';
 import {
   getSettings,
   saveSettings,
@@ -68,6 +68,11 @@ export class GameSetupScene extends Phaser.Scene {
   private inningPills: Array<{ n: number; c: Phaser.GameObjects.Container }> = [];
   private errorPills: Array<{ on: boolean; c: Phaser.GameObjects.Container }> = [];
   private helperPills: Array<{ key: 'swingSpot' | 'pitchLocator'; c: Phaser.GameObjects.Container }> = [];
+  private chips = new Map<Phaser.GameObjects.Container, ReturnType<typeof pill>>();
+  private fieldHint!: Phaser.GameObjects.Text;
+  private aimHint!: Phaser.GameObjects.Text;
+  private fieldHelp!: Phaser.GameObjects.Container;
+  private aimHelp!: Phaser.GameObjects.Container;
   private previewLabel?: Phaser.GameObjects.Text;
   private preview?: Phaser.GameObjects.Container;
   /** ◀ NAME ▶ — re-flowed whenever the venue name's width changes. */
@@ -79,7 +84,8 @@ export class GameSetupScene extends Phaser.Scene {
 
   create(): void {
     if (import.meta.env.DEV) mountLayoutOverlay(this);
-    this.settings = getSettings();
+    this.chips.clear();
+    this.settings = { ...getSettings(), difficulty: getDifficulty() };
     this.gameType = 'game';
     const ids = Object.keys(VENUES) as VenueId[];
     this.venueIdx = Math.max(0, ids.indexOf(getVenue().id));
@@ -103,7 +109,7 @@ export class GameSetupScene extends Phaser.Scene {
     (
       [
         { t: 'game' as GameType, label: '⚾ GAME' },
-        { t: 'practice' as GameType, label: '🥎 PRACTICE' },
+        { t: 'practice' as GameType, label: '🥎 BATTING PRACTICE' },
         { t: 'watch' as GameType, label: '👀 WATCH' },
       ]
     ).forEach(({ t, label }) => {
@@ -111,14 +117,16 @@ export class GameSetupScene extends Phaser.Scene {
         this.gameType = t;
         this.speak(label);
         this.styleAll();
-      });
+      }, 112, 16);
       this.typePills.push({ t, c });
     });
 
-    const hHard = heading(this, LEFT.cx, 0, 'HOW HARD?', 22, '#fff4de');
+    const hHard = heading(this, LEFT.cx, 0, 'HOW HARD?   ·   Easy helps you field', 19, '#fff4de');
     DIFF_ORDER.forEach((d) => {
       const tier = DIFFICULTY_TIERS[d];
       const c = this.choiceChip(`${tier.icon} ${tier.label}`, () => {
+        if (this.gameType === 'watch') return this.speak('Watch uses Easy.');
+        if (d === this.settings.difficulty) return this.speak(tier.label);
         setDifficulty(d);
         // A fresh difficulty re-seeds the helper toggles to that mode's
         // defaults (RESET-ALL-lite), just like BB restores them per level.
@@ -136,6 +144,7 @@ export class GameSetupScene extends Phaser.Scene {
     const hInnings = heading(this, LEFT.cx, 0, '⚾ INNINGS', 20, '#fff4de');
     INNING_CHOICES.forEach((n) => {
       const c = this.choiceChip(`${n}`, () => {
+        if (this.gameType === 'practice') return this.speak('Practice has no innings.');
         this.settings.innings = n;
         saveSettings(this.settings);
         audio.pop();
@@ -144,43 +153,52 @@ export class GameSetupScene extends Phaser.Scene {
       this.inningPills.push({ n, c });
     });
 
-    const hOopsies = heading(this, LEFT.cx, 0, '🧤 OOPSIES', 20, '#fff4de');
-    (
-      [
-        { on: true, label: 'ON' },
-        { on: false, label: 'OFF' },
-      ]
-    ).forEach(({ on, label }) => {
-      const c = this.choiceChip(label, () => {
-        if (DIFFICULTY_TIERS[this.settings.difficulty].mode !== 'main') return;
+    // Put the consequences on the page. A nearby question mark reads
+    // the matching explanation without changing a saved choice.
+    const helpChip = (topic: number) => {
+      const { container } = pill(this, LEFT.cx, 0, '?', { fontSize: 19, minW: 52, fill: 0xc6edff });
+      hitFromBox(container);
+      container.on('pointerup', () => {
+        guide.showModal();
+        const tip = guide.querySelectorAll<HTMLButtonElement>('.setup-guide-tip')[topic];
+        tip.focus();
+        tip.scrollIntoView({ block: 'nearest' });
+        tip.click();
+      });
+      return container;
+    };
+    const hint = () => heading(this, LEFT.cx, 0, '…', 17, '#ffffff').setStroke('#203958', 3);
+    const hField = heading(this, LEFT.cx, 0, '🧤 FIELDING MISTAKES', 20, '#fff4de');
+    this.fieldHint = hint();
+    this.fieldHelp = helpChip(0);
+    for (const on of [true, false]) {
+      const c = this.choiceChip(on ? 'ON' : 'OFF', () => {
+        if (!this.canAim()) return this.speak(this.fieldHint.text);
         this.settings.errors = on;
         saveSettings(this.settings);
         audio.pop();
-        this.speak(on ? 'Oopsies on!' : 'Oopsies off!');
         this.styleAll();
-      }, 84);
+        this.speak(this.fieldHint.text);
+      }, 108);
       this.errorPills.push({ on, c });
-    });
+    }
 
-    // HELPERS gets its own row. The two helper pills measure ~176 + ~192, so
-    // there is no gap value that also fits ON/OFF inside the column — sharing a
-    // row is what put SWING SPOT on top of OFF. layoutMath.test.ts pins this.
-    const hHelpers = heading(this, LEFT.cx, 0, '🙋 HELPERS', 20, '#fff4de');
-    (
-      [
-        { key: 'swingSpot' as const, label: '🎯 SWING SPOT' },
-        { key: 'pitchLocator' as const, label: '🥊 PITCH LOCATOR' },
-      ]
-    ).forEach(({ key, label }) => {
-      const c = this.choiceChip(label, () => {
-        if (DIFFICULTY_TIERS[this.settings.difficulty].mode !== 'main') return;
+    const hAim = heading(this, LEFT.cx, 0, '🎯 AIMING', 20, '#fff4de');
+    this.aimHint = hint();
+    this.aimHelp = helpChip(1);
+    for (const key of ['swingSpot', 'pitchLocator'] as const) {
+      const c = this.choiceChip('', () => {
+        if (!this.canAim() || (key === 'swingSpot' && !this.settings.pitchLocator)) {
+          return this.speak(this.aimHint.text);
+        }
         this.settings[key] = !this.settings[key];
         saveSettings(this.settings);
         audio.pop();
         this.styleAll();
-      }, 176, 15);
+        this.speak(this.aimHint.text);
+      }, 190, 16);
       this.helperPills.push({ key, c });
-    });
+    }
 
     // Five heading+pills groups: each heading hugs its own row, and all the
     // leftover vertical slack goes between the groups.
@@ -189,22 +207,17 @@ export class GameSetupScene extends Phaser.Scene {
         [[hGame], this.typePills.map((p) => p.c)],
         [[hHard], this.diffPills.map((p) => p.c)],
         [[hInnings], this.inningPills.map((p) => p.c)],
-        [[hOopsies], this.errorPills.map((p) => p.c)],
-        [[hHelpers], this.helperPills.map((p) => p.c)],
+        [[hField], [this.fieldHint], [...this.errorPills.map((p) => p.c), this.fieldHelp]],
+        [[hAim], [this.aimHint], [...this.helperPills.map((p) => p.c), this.aimHelp]],
       ],
       { top: LEFT.top, bottom: LEFT.bottom, gap: 8, innerGap: 6 }
     );
     const fit = { centerX: LEFT.cx, maxW: LEFT.maxW, minGap: 8 };
     row([hGame], fit);
-    row(this.typePills.map((p) => p.c), { ...fit, gap: 16 });
     row([hHard], fit);
-    row(this.diffPills.map((p) => p.c), { ...fit, gap: 14 });
     row([hInnings], fit);
-    row(this.inningPills.map((p) => p.c), { ...fit, gap: 16 });
-    row([hOopsies], fit);
-    row(this.errorPills.map((p) => p.c), { ...fit, gap: 18 });
-    row([hHelpers], fit);
-    row(this.helperPills.map((p) => p.c), { ...fit, gap: 16 });
+    row([hField], fit);
+    row([hAim], fit);
 
     // --- Right column: field preview + PLAY BALL --------------------------
     heading(this, PREVIEW.x, 128, 'CHOOSE A FIELD', 22, '#c6ffb0');
@@ -245,14 +258,14 @@ export class GameSetupScene extends Phaser.Scene {
     reset.container.on('pointerdown', () => this.resetAll());
 
     const guide = setupHelp([
-      ['Oopsies', 'On Medium and Hard, either team can drop a catch, fumble a ball or throw wild. Turn this off to skip those mistakes.'],
-      ['Swing Spot', 'Move the target to meet the ball, then swing. Turn it off to focus on timing.'],
-      ['Pitch Locator', 'Pick a pitch, tap a square to aim, then time your throw. Turn it off to go straight to timing.'],
-      ['How hard?', 'Medium lets you aim and choose how much help you get. For slower pitches try Tee-Ball. Easy helps you field. Both skip Oopsies and aiming. Hard gives less fielding help.'],
+      ['Fielding mistakes', 'On Medium and Hard, either team can drop a catch, fumble a pickup or throw wild. Turn this off to skip those mistakes.'],
+      ['Aim swings', 'Move your bat target to meet the ball, then swing. Turn this off to just time your swing. Aim Pitches must be on to aim swings.'],
+      ['Aim pitches', 'Pick a pitch, tap a square to aim, then time your throw. Turn this off to just time your pitches and swings.'],
+      ['How hard?', 'Medium lets you aim and choose how much help you get. For slower pitches try Tee-Ball. Easy helps you field. Both skip fielding mistakes and aiming. Hard gives less fielding help.'],
       ['Choose a game', 'Game lets you draft a team. Practice lets you keep batting. Watch lets the computer play both teams.'],
       ['Innings', 'Each team gets a turn to bat in an inning. Pick 1 for a quick game.'],
       ['Choose a field', 'Use the arrows to try different fields. Balls race across the Blacktop and slow down in the Sandbox.'],
-      ['Reset All', 'Go back to Game, Medium, 2 innings and the Park with Oopsies and both helpers on.'],
+      ['Reset All', 'Go back to Game, Medium, 2 innings and the Park with fielding mistakes and aiming on.'],
     ], (line) => audio.say(line, commentatorProfile('A'), 'flush'));
     document.body.append(guide);
     this.events.once('shutdown', () => guide.remove());
@@ -284,32 +297,59 @@ export class GameSetupScene extends Phaser.Scene {
     minW = 120,
     fontSize = 18
   ): Phaser.GameObjects.Container {
-    const { container } = pill(this, LEFT.cx, 0, label, { fill: COLORS.cream, fontSize, minW });
+    const chip = pill(this, LEFT.cx, 0, label, { fill: COLORS.cream, fontSize, minW });
+    const { container } = chip;
+    this.chips.set(container, chip);
     hitFromBox(container);
     container.on('pointerdown', onTap);
     return container;
   }
 
-  /** Repaint every group so the active pick is gold + full size, others dim. */
+  private canAim(): boolean {
+    return this.gameType !== 'watch' && DIFFICULTY_TIERS[this.settings.difficulty].mode === 'main';
+  }
+
   private styleAll(): void {
-    const tier = DIFFICULTY_TIERS[this.settings.difficulty];
-    const classic = tier.mode === 'main';
-    const set = (c: Phaser.GameObjects.Container, on: boolean, dimTo = 0.55) => {
-      // Selection read is alpha + scale (matches the title chips' pattern).
-      c.setAlpha(on ? 1 : dimTo);
-      c.setScale(on ? 1 : 0.86);
+    const watching = this.gameType === 'watch';
+    const available = this.canAim();
+    const mistakes = available && this.settings.errors;
+    const pitches = available && this.settings.pitchLocator;
+    const swings = pitches && this.settings.swingSpot;
+    const set = (c: Phaser.GameObjects.Container, selected: boolean, enabled = true, label?: string) => {
+      const chip = this.chips.get(c)!;
+      chip.setText(label ?? chip.label.text, selected ? COLORS.gold : COLORS.cream);
+      c.setAlpha(enabled ? 1 : 0.58);
     };
     for (const p of this.typePills) set(p.c, p.t === this.gameType);
-    for (const p of this.diffPills) set(p.c, p.d === this.settings.difficulty);
-    for (const p of this.inningPills) set(p.c, p.n === this.settings.innings);
-    for (const p of this.errorPills) set(p.c, p.on === (classic && this.settings.errors));
-    for (const p of this.helperPills) {
-      // Helpers only apply in classic (medium/hard); dim them hard in kid modes.
-      const enabled = classic;
-      const on = enabled && this.settings[p.key];
-      p.c.setAlpha(enabled ? (on ? 1 : 0.5) : 0.28);
-      p.c.setScale(on ? 1 : 0.86);
+    for (const p of this.diffPills) set(p.c, p.d === (watching ? 'easy' : this.settings.difficulty), !watching);
+    for (const p of this.inningPills) {
+      const enabled = this.gameType !== 'practice';
+      set(p.c, enabled && p.n === this.settings.innings, enabled);
     }
+    for (const p of this.errorPills) set(p.c, p.on === mistakes, available);
+    for (const p of this.helperPills) {
+      const batting = p.key === 'swingSpot';
+      const on = batting ? swings : pitches;
+      set(p.c, on, batting ? pitches : available, `AIM ${batting ? 'SWINGS' : 'PITCHES'} · ${on ? 'ON' : 'OFF'}`);
+    }
+
+    this.fieldHint.setText(watching ? 'Off while you watch. The computer plays on Easy.'
+      : !available ? 'Off here. Choose Medium or Hard for mistakes.'
+      : mistakes ? 'Either team can drop a catch or throw wild.'
+      : 'No dropped catches or wild throws for either team.');
+    this.aimHint.setText(watching ? 'The computer bats and pitches for both teams.'
+      : !available ? 'Just time your taps. Try Medium or Hard to aim.'
+      : !pitches ? 'Just time taps. Turn on Aim Pitches to aim swings.'
+      : swings ? 'Aim Pitches lets you aim your bat, too.'
+      : 'Just time your swing. Pick a pitch and aim.');
+    const fit = { centerX: LEFT.cx, maxW: LEFT.maxW, minGap: 8 };
+    row(this.typePills.map(p => p.c), { ...fit, gap: 16 });
+    row(this.diffPills.map(p => p.c), { ...fit, gap: 14 });
+    row(this.inningPills.map(p => p.c), { ...fit, gap: 16 });
+    row([remeasureText(this.fieldHint)], fit);
+    row([remeasureText(this.aimHint)], fit);
+    row([...this.errorPills.map(p => p.c), this.fieldHelp], { ...fit, gap: 18 });
+    row([...this.helperPills.map(p => p.c), this.aimHelp], { ...fit, gap: 12 });
   }
 
   private resetAll(): void {

@@ -17,6 +17,64 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0] + 'classic/');
   await page.waitForFunction(() => window.__game?.scene.isActive('Schoolyard'), null, { timeout: 60000 });
+  // A first-time player must be able to predict the settings before
+  // opening Help. Read the painted labels, then try real taps in both
+  // directions. The screenshot review still checks comprehension.
+  const playAt = await page.waitForFunction(() => {
+    const play = __game.scene.getScene('Schoolyard').children.list.find(o => o.getData('ui')?.label === 'PLAY');
+    return play?.scaleX >= 1 && [play.x, play.y];
+  });
+  await page.mouse.click(...await playAt.jsonValue());
+  await page.waitForFunction(() => __game.scene.isActive('GameSetup'));
+  await page.evaluate(() => { window.setup = __game.scene.getScene('GameSetup'); });
+  const setupText = () => page.evaluate(() => setup.children.list
+    .filter(o => o.visible && o.alpha > 0)
+    .flatMap(o => o.list ?? [o]).filter(o => o.type === 'Text' && o.visible && o.alpha > 0)
+    .map(o => o.text).join('\n'));
+  const choose = async (label, touch = true) => {
+    const at = await page.evaluate(label => {
+      const chip = setup.children.list.find(c => c.input && c.list?.some(o => o.text?.includes(label)));
+      if (!chip) throw Error('Missing setup button ' + label);
+      return [chip.x, chip.y];
+    }, label);
+    if (touch) await page.touchscreen.tap(...at);
+    else await page.mouse.click(...at);
+  };
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('recess_settings')));
+  const opening = await setupText();
+  assert.match(opening, /FIELDING MISTAKES/);
+  assert.match(opening, /Either team can drop a catch or throw wild/);
+  assert.match(opening, /AIM SWINGS.*ON/);
+  assert.match(opening, /AIM PITCHES.*ON/);
+  await choose('?');
+  await page.locator('.setup-guide[open]').waitFor();
+  assert.ok(await page.locator('.setup-guide-tip').first().evaluate(el => el === document.activeElement));
+  await page.locator('.setup-guide-close').tap();
+  assert.equal(await setupText(), opening);
+  await choose('OFF');
+  assert.equal((await saved()).errors, false);
+  assert.match(await setupText(), /No dropped catches or wild throws/);
+  await choose('AIM PITCHES', false);
+  assert.equal((await saved()).pitchLocator, false);
+  assert.match(await setupText(), /AIM SWINGS.*OFF/);
+  assert.match(await setupText(), /Turn on Aim Pitches/);
+  await choose('AIM PITCHES');
+  await choose('AIM SWINGS');
+  assert.equal((await saved()).swingSpot, false);
+  assert.match(await setupText(), /AIM SWINGS.*OFF/);
+  await choose('EASY');
+  assert.match(await setupText(), /Medium or Hard/);
+  await choose('HARD');
+  assert.match(await setupText(), /Either team can drop/);
+  await choose('RESET ALL');
+  assert.equal(await setupText(), opening);
+  await choose('HELP');
+  await page.locator('.setup-guide[open]').waitFor();
+  assert.match(await page.locator('.setup-guide-tip').first().innerText(), /Fielding mistakes.*drop/s);
+  await page.locator('.setup-guide-close').tap();
+  await choose('⬅');
+  await page.waitForFunction(() => __game.scene.isActive('Schoolyard'));
+  console.log('Classic setup explains fielding mistakes and shows effective aiming settings.');
   // A shirt in the back row used to open a front-row card. Hit each
   // shirt with a real pointer while all thirty children are still present.
   await page.evaluate(() => {

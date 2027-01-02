@@ -177,6 +177,16 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
   border: 3px solid white;
   background: #14202e88;
 }
+.field-throws[data-countdown]::after {
+  content: attr(data-countdown);
+  position: relative;
+  grid-area: 2 / 2;
+  place-self: center;
+  color: white;
+  font: 700 1.4rem var(--font);
+  text-shadow: 0 2px 2px var(--ink);
+  pointer-events: none;
+}
 .field-button {
   position: relative;
   border: var(--stroke) solid var(--ink);
@@ -191,7 +201,8 @@ body:is(.screen-open, .replay, .inning-break) .field-overlay,
 }
 .field-button[aria-pressed=true] { background: #5dff7a; }
 .field-button:active { background: var(--gold); }
-.field-button:disabled { opacity: .68; }
+.field-button:disabled { opacity: .68; cursor: default; }
+.field-button:disabled[aria-pressed=true] { opacity: 1; }
 .field-throws.is-running .field-button {
   white-space: pre-line;
   font-size: .76rem;
