@@ -4175,3 +4175,25 @@ destination through release. The browser check follows the ball to receipt.
 More Games now loads when opened, like the draft and the online lobby.
 The clubhouse statistics code travels with its screen. These changes keep
 the new throwing cues within the existing startup budget.
+
+### What the next play should teach
+
+A blind pair of games exposed gaps that a final score missed. In Classic
+a player could win without making a defensive choice. A solo pickup now
+leaves time to pick a base, and a tap makes a useful throw. Pitch release
+stays at the chosen square. The review connects that aim to the actual
+miss. Hand drafting moves faster, secondary boosts share the swing menu
+and routine bounces no longer stop play for a replay.
+
+In 3D, a first-time player could open with a walk without trying the bat.
+The first eligible solo batter through Normal gets a pitch aimed for the
+middle. The plate still judges the actual crossing. Team gear and distinct
+markers carry the draft color into the wide view. On defense, choosing a
+base and throwing there are separate events. A weak arm can require a
+carry and the runner may get there first. The cue follows that sequence.
+The catch gets a clear beat before the call, and the matchup, batting
+order and awards spell out what the numbers mean.
+
+The production build keeps the measured audio gains and leaves the
+measurement report on disk for validation. This keeps the new cues
+within the existing startup budget.

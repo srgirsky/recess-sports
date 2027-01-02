@@ -99,7 +99,10 @@ export class GameSetupScene extends Phaser.Scene {
     bg.fillGradientStyle(0x3f6f9e, 0x3f6f9e, 0x5a8fc0, 0x5a8fc0, 1);
     bg.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-    ribbon(this, GAME_WIDTH / 2, 44, '⚾ GAME SETUP', { fontSize: 34 });
+    // The game is ready as-is. Make the single tap to start the first
+    // thing kids see and hear, with every saved choice still in sight.
+    ribbon(this, GAME_WIDTH / 2, 44, '⚾ READY? TAP PLAY BALL', { fontSize: 32 });
+    this.speak('Tap Play Ball to pick your team');
 
     // --- Left column: the choices -----------------------------------------
     // Everything is built at the column centre with a throwaway y, then MEASURED

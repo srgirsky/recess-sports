@@ -1,6 +1,6 @@
 import { BackSide, type BufferGeometry, DoubleSide, GreaterDepth, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 import { zoneMiss } from '../sim/atbat';
-import { zoneHalfWidthFt } from '../sim/athletes';
+import { zoneBandFt, zoneHalfWidthFt } from '../sim/athletes';
 
 /** Match the umpire on all four edges, even when the bat can reach a ball.
  * Keep the real height so the player can still choose to chase it. */
@@ -32,15 +32,31 @@ export function pitchBreakTarget(): Group {
   return target;
 }
 
+const RING_SIGMAS = 2;
+
+/** A preview, never a prediction of the actual throw. The warning changes
+ * when the pink band reaches an edge of this batter's strike zone. */
+export function pitchAimHint(at: { x: number; y: number }, spread: number, zoneScale: number, breakDx: number): string {
+  const [lo, hi] = zoneBandFt();
+  const radius = spread * RING_SIGMAS;
+  const risky = Math.abs(at.x) + radius > zoneHalfWidthFt() * zoneScale
+    || Math.abs(at.y - (hi + lo) / 2) + radius > (hi - lo) * zoneScale / 2;
+  if (breakDx !== 0) {
+    const bend = breakDx < 0 ? 'BENDS LEFT' : 'BENDS RIGHT';
+    return risky ? bend + ' · MAY MISS · TAP BLUE' : bend + ' · TAP BLUE FOR CENTER';
+  }
+  return risky ? '👆 PINK MAY MISS · TAP CENTER' : '👆 TAP TO PITCH · CENTER IS SAFEST';
+}
+
 /** Two release standard deviations. Pitch movement and the independent
  * misses in both axes can still take the ball outside. The old one-sigma
  * hairline almost disappeared inside the aim square. */
 export function pitchSpreadGuide(): Group {
   const guide = new Group();
   for (const [inner, outer, color, opacity, order] of [
-    [0, 2, 0xff4c97, 0.22, 37],
+    [0, RING_SIGMAS, 0xff4c97, 0.22, 37],
     [1.58, 2.1, 0x451527, 0.95, 38],
-    [1.72, 2, 0xff91bf, 1, 39],
+    [1.72, RING_SIGMAS, 0xff91bf, 1, 39],
   ]) {
     const halo = new Mesh(new RingGeometry(inner, outer, 48),
       new MeshBasicMaterial({ color, opacity, transparent: true, depthTest: false, depthWrite: false,
@@ -52,20 +68,21 @@ export function pitchSpreadGuide(): Group {
   return guide;
 }
 
-/** A pitched ball can pass behind a helmet. The lit ball writes depth
- * first. A gold and ink silhouette appears only where nearer geometry
- * blocks it. Every layer is a child of the ball, including for blind hits. */
+/** Keep the same gold-and-ink silhouette from release through the helmet.
+ * Two back faces frame the lit ball, then a larger outline and white core
+ * fill only the occluded pixels. Hiding the ball for Yaz hides all layers. */
 export function pitchMarker(geometry: BufferGeometry): Group {
   const marker = new Group();
   for (const [scale, color, order] of [
-    [1.24, 0x14202e, 42],
+    [1.60, 0x14202e, 41],
+    [1.30, 0xffcd22, 42],
     [1.95, 0x14202e, 43],
     [1.62, 0xffcd22, 44],
     [1, 0xffffff, 45],
   ]) {
     const layer = new Mesh(geometry, new MeshBasicMaterial({
       color, transparent: true, depthWrite: false, toneMapped: false,
-      ...(order === 42 ? { side: BackSide } : { depthFunc: GreaterDepth }),
+      ...(order <= 42 ? { side: BackSide } : { depthFunc: GreaterDepth }),
     }));
     layer.scale.setScalar(scale);
     layer.renderOrder = order;

@@ -44,6 +44,7 @@ describe('★ the verdict is the PLAYER’S, not the scoreboard’s', () => {
 
       // The same game, read from two sides: the runs swap, and so does who won.
       expect(away.yourRuns).toBe(g.awayScore);
+      expect(away.mvpHits).toBe(away.mvpId ? g.lines[away.mvpId].h : 0);
       expect(away.homers).toBe(away.homerId ? g.lines[away.homerId].hr : 0);
       expect(away.strikeouts).toBe(away.strikeoutId ? g.lines[away.strikeoutId].k : 0);
       expect(home.yourRuns).toBe(g.homeScore);

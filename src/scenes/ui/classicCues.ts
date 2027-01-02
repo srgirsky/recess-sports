@@ -1,6 +1,6 @@
 // Instructions are derived from what the player can do in the current phase.
 // The simulation owns the outcome. These also serve the phone and guest HUD.
-import { ERRORS, LIVE, PITCH_METER_MS, PITCH_TIMING, PLATE_VIEW, PLATE_ZONE } from '../../config';
+import { CURSOR, ERRORS, LIVE, PITCH_METER_MS, PITCH_TIMING, PLATE_VIEW, PLATE_ZONE } from '../../config';
 import type { Character } from '../../data/types';
 import { alwaysBunts, neverSwings, swingsBlind } from '../../systems/quirks';
 import type { SwingBand } from '../../systems/atbat';
@@ -9,7 +9,7 @@ import { pitchRelease } from '../../systems/pitch';
 import type { PlateLoc } from '../../systems/pitchkind';
 
 export function pitchPrompt(seconds: number, lockedCost?: number, zoneScale = 1): string {
-  const guide = zoneScale < 1 ? 'SMALL ZONE · TRY THE MIDDLE' : 'PICK A PITCH · TAP A SQUARE';
+  const guide = zoneScale < 1 ? 'SMALL ZONE · TRY THE MIDDLE' : 'PICK A PITCH · TAP A SQUARE · TAP ON GREEN';
   const action = lockedCost ? `🔒 NEED ${lockedCost} JUICE · TRY A FREE PITCH` : guide;
   return `${action}\nAUTO AIM AT CENTER IN ${Math.max(1, Math.ceil(seconds))}s`;
 }
@@ -23,8 +23,8 @@ export function moundCue(elapsed: number, picked: boolean, autoAim = false) {
   const scale = Math.max(0, 1 - (PLATE_VIEW.METER_RING.START_SCALE - 1) *
     Math.sin(Math.PI / 2 * error / PITCH_METER_MS));
   const prompt = ready ? 'TAP NOW!' : late ? 'AUTO PITCH COMING!'
-    : autoAim ? 'AUTO AIM AT CENTER · TAP WHEN RINGS MEET'
-    : picked ? 'TAP AGAIN WHEN RINGS MEET · OR WAIT FOR AUTO' : 'TAP WHEN RINGS MEET · OR WAIT FOR AUTO';
+    : autoAim ? 'AUTO AIM AT CENTER · TAP ON GREEN'
+    : picked ? 'TAP AGAIN ON GREEN · OR WAIT FOR AUTO' : 'TAP ON GREEN · OR WAIT FOR AUTO';
   return { scale, ready, late, prompt };
 }
 
@@ -39,7 +39,7 @@ export function missedPitch(actual: PlateLoc, scale: number): string {
 // A pitch type changes the flight, but timing and arm control widen the miss.
 // Report the action the kid can change without claiming to know a random roll.
 export function pitchDriftTip(error: number, automatic: boolean, scatterMult: number, tired: boolean): string {
-  if (automatic) return 'AUTO PITCH · TAP WHEN THE RINGS MEET';
+  if (automatic) return 'AUTO PITCH · TAP ON GREEN NEXT TIME';
   if (Math.abs(error) > PITCH_TIMING.PERFECT) {
     return error > 0 ? 'LATE TAP · TRY A BIT SOONER' : 'EARLY TAP · WAIT A LITTLE LONGER';
   }
@@ -50,7 +50,31 @@ export function pitchDriftTip(error: number, automatic: boolean, scatterMult: nu
 
 // A pitcher's ability, aim or a power-up can change contact quality.
 // Grade the player's tap, leaving the result to the live play.
-export function swingCue(timed: SwingBand, contact: SwingBand): { grade: SwingBand; label: string } {
+export interface SwingRead {
+  error: number;
+  cursor: PlateLoc;
+  ball: PlateLoc;
+  inZone: boolean;
+}
+
+export function swingCue(timed: SwingBand, contact: SwingBand, read?: SwingRead): { grade: SwingBand; label: string } {
+  if (read) {
+    const grade = contact === 'miss' ? 'miss' : timed;
+    if (!read.inZone && contact === 'miss') return { grade, label: 'RED RING · LET IT GO' };
+    const early = read.error < 0;
+    if (timed === 'miss' || timed === 'weak') {
+      return { grade, label: early ? 'EARLY · WAIT A BIT' : 'LATE · TAP SOONER' };
+    }
+    if (contact === 'miss') {
+      const x = read.ball.x - read.cursor.x, y = read.ball.y - read.cursor.y;
+      if (Math.hypot(x, y) > CURSOR.SWEET_R) {
+        const aim = Math.abs(x) > Math.abs(y) ? (x < 0 ? 'LEFT' : 'RIGHT') : (y < 0 ? 'HIGHER' : 'LOWER');
+        return { grade, label: 'AIM ' + aim };
+      }
+    } else if (timed === 'good') {
+      return { grade, label: early ? 'GOOD · A BIT EARLY' : 'GOOD · A BIT LATE' };
+    }
+  }
   if (contact === 'miss') return { grade: 'miss', label: 'MISS!' };
   if (timed === 'perfect') return { grade: timed, label: 'PERFECT TIMING!' };
   if (timed === 'good') return { grade: timed, label: 'GOOD TIMING!' };

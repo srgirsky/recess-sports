@@ -21,6 +21,7 @@ export interface ResultModel {
   walkOff: boolean;
   /** Best bat of the game, as a character id, or null if nobody batted. */
   mvpId: string | null;
+  mvpHits?: number;
   /** Most home runs, if anyone hit one. */
   homerId: string | null;
   /** Most strikeouts thrown, if anyone threw one. */
@@ -88,6 +89,7 @@ export function resultModel(
     walkOff: result.walkOff,
     yourStarId,
     mvpId: awards.mvp,
+    mvpHits: awards.mvp ? result.lines[awards.mvp].h : 0,
     homerId: awards.homerKing,
     strikeoutId: awards.strikeoutKing,
     homers: awards.homerKing ? result.lines[awards.homerKing].hr : 0,

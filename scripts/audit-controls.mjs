@@ -42,6 +42,7 @@ try {
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('recess_settings')));
   const opening = await setupText();
+  assert.match(opening, /READY.*TAP PLAY BALL/);
   assert.match(opening, /FIELDING MISTAKES/);
   assert.match(opening, /Either team can drop a catch or throw wild/);
   assert.match(opening, /AIM SWINGS.*ON/);
@@ -208,6 +209,50 @@ try {
     if (state === 'ready') assert.match(press.label, /POWER ON/);
     if (state === 'spent') assert.match(press.label, /NEED MORE JUICE/);
   }
+
+  // A tap before the next batter arrives is not a tap on More. Start
+  // from the painted menu and follow a real touch through a boost spend.
+  const battingMore = await page.evaluate(async () => {
+    const { getCharacter } = await import('/src/data/characters.ts');
+    const { HUD, JUICE } = await import('/src/config.ts');
+    const s = atPlate;
+    s.batter = getCharacter('chip');
+    s.swingType = 'normal';
+    s.deviceSeat().juice.value = 100;
+    s.showSwingChips();
+    s.showSpendChips();
+    s.showPowerButton();
+    s.input.preUpdate(); // the clock is still frozen
+    window.swings = 0;
+    window.batMenu = () => {
+      s.updateCoach();
+      const labels = o => !o.visible ? [] : o.type === 'Text' ? [o.text] : (o.list ?? []).flatMap(labels);
+      return s.children.list.flatMap(labels).join('\n');
+    };
+    return { x: HUD.CARDS.X, y: HUD.CARDS.TOP_Y - HUD.CARDS.GAP, cost: JUICE.COSTS.turboLegs };
+  });
+  const menuText = () => page.evaluate(() => batMenu());
+  const folded = await menuText();
+  assert.match(folded, /MORE.*BOOSTS/);
+  assert.match(folded, /POWER.*Hit harder/);
+  assert.doesNotMatch(folded, /TURBO|RALLY|BIG SWING/);
+  await page.touchscreen.tap(battingMore.x, battingMore.y);
+  const opened = await menuText();
+  assert.match(opened, /CLOSE/);
+  assert.match(opened, /BIG SWING/);
+  assert.match(opened, /TURBO.*Run faster/);
+  assert.match(opened, /RALLY/);
+  const turboAt = await page.evaluate(() => {
+    const button = atPlate.spendChips.list[0];
+    return [button.x, button.y];
+  });
+  await page.mouse.click(...turboAt);
+  await page.mouse.click(battingMore.x, battingMore.y);
+  const closed = await menuText();
+  assert.match(closed, /TURBO ON/);
+  assert.doesNotMatch(closed, /RALLY|BIG SWING/);
+  assert.deepEqual(await page.evaluate(() => [swings, atPlate.deviceSeat().juice.value]),
+    [0, 100 - battingMore.cost], 'More and boost taps must never swing or double spend');
 
   // Frozen at contact, so a delayed fade cannot hide a duplicate batter.
   // Put a runner on each foul line where the fielder's name trails their feet.

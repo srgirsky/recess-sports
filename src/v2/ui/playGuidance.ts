@@ -63,13 +63,24 @@ export function extraBaseHint(play: PlayState): string {
 export function queuedRunHint(to: number): string {
   return `✅ GO TO ${BAG_NAMES[to + 1]} · TAP ${BAG_NAMES[to]} TO STOP`;
 }
-export function throwHint(to: number): string {
-  return `✅ THROW TO ${BAG_NAMES[to]}`;
+export function throwHint(to: number, early = false): string {
+  return early ? `✅ AIM FOR ${BAG_NAMES[to]} ON PICKUP` : `✅ THROW TO ${BAG_NAMES[to]}`;
 }
 
-export function fieldRouteHint(route: { base: number; carry: boolean; cutoff: number | null } | null): string {
+/** Choosing a bag can mean carrying the ball until someone is in range.
+ * A runner who gets there first ends the order and hands the next play to the team. */
+export function fieldRouteHint(
+  route: { base: number; carry: boolean; cutoff: number | null; outOfRange?: boolean } | null,
+  chosen?: number, safe?: number
+): string {
   if (!route) return '';
-  if (route.carry) return `🏃 RUN TO ${BAG_NAMES[route.base]}`;
-  if (route.cutoff !== null) return `⚾ RELAY TO ${BAG_NAMES[route.base]}`;
-  return '';
+  const bag = BAG_NAMES[route.base];
+  const auto = safe ? `${BAG_NAMES[safe]} SAFE · AUTO` : 'AUTO';
+  const prefix = chosen ? '✅' : auto;
+  if (route.carry) {
+    if (route.outOfRange) return chosen ? `✅ ${bag} · TOO FAR · RUN IT IN` : `${auto} · RUN IN FOR ${bag}`;
+    return `${prefix} RUN TO ${bag} WITH BALL`;
+  }
+  if (route.cutoff !== null) return `${prefix} RELAY TO ${bag}`;
+  return !chosen && safe ? `${auto} · TAP A BASE` : '';
 }

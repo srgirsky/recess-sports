@@ -1169,7 +1169,7 @@ export function manualRoute(s: PlayState) {
       }
     }
   }
-  return { base, cutoff, carry: cutoff === null };
+  return { base, cutoff, carry: cutoff === null, outOfRange: true };
 }
 
 function maybeThrow(s: PlayState, inputs: PlayInputs): void {

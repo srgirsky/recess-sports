@@ -35,6 +35,15 @@ describe('only suggest a possible next action', () => {
     expect(fieldRouteHint({ base: 1, cutoff: null, carry: true })).toContain('RUN TO 1ST');
   });
 
+  it('distinguishes a carry, a long throw, and a new automatic target after a safe call', () => {
+    const deep = { base: 1, cutoff: null, carry: true, outOfRange: true };
+    expect(fieldRouteHint(deep, 1)).toMatch(/✅ 1ST.*TOO FAR.*RUN IT IN/);
+    expect(fieldRouteHint({ ...deep, base: 3 }, undefined, 1)).toMatch(/1ST SAFE.*AUTO.*3RD/);
+    expect(fieldRouteHint({ ...deep, base: 3 })).toMatch(/^AUTO.*3RD/);
+    expect(fieldRouteHint({ ...deep, carry: false, cutoff: 3 }, 1)).toMatch(/✅ RELAY TO 1ST/);
+    expect(fieldRouteHint({ ...deep, outOfRange: false }, 1)).toMatch(/✅ RUN TO 1ST/);
+  });
+
   it('does not flash a run cue as a foul descends or suggest running on a dead ball', () => {
     const play = { landedAtSec: null, trace: { landing: { x: 2, z: 8 } } } as PlayState;
     expect(showRunningTargets(play)).toBe(true);
@@ -75,6 +84,7 @@ describe('only suggest a possible next action', () => {
   it('distinguishes the requested destination from the bag that cancels it', () => {
     expect(queuedRunHint(1)).toContain('GO TO 2ND · TAP 1ST TO STOP');
     expect(queuedRunHint(3)).toContain('GO TO HOME · TAP 3RD TO STOP');
+    expect(throwHint(1, true)).toContain('AIM FOR 1ST ON PICKUP');
     expect(throwHint(4)).toContain('THROW TO HOME');
   });
 });

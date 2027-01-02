@@ -49,7 +49,7 @@ export class ResultScreen implements Screen {
     const board = el('div', 'result-board');
     board.appendChild(el('h1', 'result-board__verdict', this.labels.headline ?? verdictLine(m)));
     board.appendChild(
-      el('p', 'result-board__note', m.walkOff ? '⚡ WALK-OFF!' : `${m.innings} INNINGS · FINAL`)
+      el('p', 'result-board__note', m.walkOff ? '⚡ WALK-OFF!' : `${m.innings} ${m.innings === 1 ? 'INNING' : 'INNINGS'} · FINAL`)
     );
 
     // The line score, in scoreboard order — away on top, exactly as the
@@ -77,9 +77,9 @@ export class ResultScreen implements Screen {
     const labels = new Map<string, string[]>();
     for (const [icon, label, id] of [
       ['🏅', 'YOUR STAR', m.yourStarId ?? null],
-      ['⭐', 'MVP', m.mvpId],
+      ['⭐', m.mvpHits ? `MVP · ${m.mvpHits} ${m.mvpHits === 1 ? 'HIT' : 'HITS'}` : 'MVP', m.mvpId],
       ['💥', m.homers ? m.homers + (m.homers === 1 ? ' HOMER' : ' HOMERS') : 'HOMERS', m.homerId],
-      ['🔥', m.strikeouts ? m.strikeouts + ' K THROWN' : 'K THROWN', m.strikeoutId],
+      ['🔥', m.strikeouts ? m.strikeouts + (m.strikeouts === 1 ? ' STRIKEOUT' : ' STRIKEOUTS') : 'STRIKEOUTS', m.strikeoutId],
     ] as Array<[string, string, string | null]>) {
       if (!id) continue;
       labels.set(id, [...labels.get(id) ?? [], `${icon} ${label}`]);

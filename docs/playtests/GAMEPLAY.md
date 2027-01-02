@@ -96,6 +96,11 @@ including behavior seen only with a clock driver or a simulated device.
 | 85 | Classic | Start muted. Identify who can make fielding mistakes before opening Help. Turn mistakes off, disable pitch aiming, restore it and toggle swing aiming. Check Easy, Hard, Watch, Practice and Reset. Compare the visible state with actual controls during play. Check both nearby question marks with sound on. |
 | 86 | 3D | Before opening Help, name the selected difficulty and its effect, game length, jersey, logo and field. Change parks and return to Team. Recheck the same choices on a short phone screen. |
 | 87 | 3D | Field a solo grounder. Wait 700 ms after possession, tap second and follow the ball to the receiver. Repeat with an early touch on the field, an early tap on the diamond and no input. Check the countdown, runner positions and actual destinations. Try a relay to an open base. |
+| 88 | Classic | Draft one kid manually. Earn a boost, open and close More, then arm a boost. Check that the active choice stays visible and the menu never swings the bat. |
+| 89 | Classic | Tap a corner pitch twice without moving. Follow a miss from aim to crossing. Swing on both sides of the green window and deliberately miss high and low. Check which way the game tells you to adjust. |
+| 90 | Classic | Let a fielder pick up a grounder with a runner moving. Wait half a second and tap a bag. Compare with charging, carrying and doing nothing. Watch for a visible throw and its result. An ordinary wall single should leave play uninterrupted. |
+| 91 | 3D | Identify each side before the pitch and again after contact. Watch the opener, take a strike and predict who bats next at the break. Explain both stat lines and the base a pre-pitch throw will target. |
+| 92 | 3D | Pick first from deep left with a weak arm. Follow the choice until the runner is safe. Explain any change of target. Compare with a reachable throw and check the glove is visible before the out call. |
 
 ## First-look UI review
 
@@ -117,6 +122,13 @@ checklist out of sight. Record where they hesitate, what they expect a tap to
 do, which cues they notice and whether they recover without help. Compare
 findings with the checklist after the session. Track new issues with their
 own reproduction steps. A browser run cannot establish comprehension.
+
+After each game, ask whether they want another turn and why. Record the
+moment they would replay, the first confusing action and any stretches
+without a decision. Retest reported problems on a revised build with a
+fresh reviewer who has not seen the changes. Compare concrete examples
+alongside ratings. Record use of clock stepping, mute or automation that
+could change perceived difficulty, pace or personality.
 
 Use the [playtest protocol](PROTOCOL.md) for testing with children and for
 deciding whether a held feature can ship.

@@ -9,6 +9,11 @@ import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor } from './playCallou
 const event = (e: unknown): SimEvent => e as SimEvent;
 
 describe('play callouts', () => {
+  it('explains a strike taken without a swing', () => {
+    expect(playCalloutFor(event({ t: 'pitch', kind: 'calledStrike', strikes: 0 })))
+      .toEqual({ kind: 'strike', label: 'STRIKE', detail: 'NO SWING' });
+  });
+
   it('shows the count-ending calls and swing timing', () => {
     expect(
       playCalloutFor(event({

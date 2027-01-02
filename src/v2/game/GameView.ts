@@ -72,7 +72,7 @@ import {
 } from '../render/modelLoader';
 import { hasDeliveredPerformance } from '../render/assets';
 import { AnimationDirector } from '../render/AnimationDirector';
-import { attachBatProp, attachGloveProp, attachSignatureProp, attachTeamBandProp, paintTeamBand } from '../render/props';
+import { attachBatProp, attachGloveProp, attachSignatureProp, attachTeamBandProp, paintTeamBand, paintTeamGear } from '../render/props';
 import { buildProceduralClips } from '../render/proceduralClips';
 import { heroClipFor, performanceFor } from '../render/performance';
 import { impactStrength, surfaceImpact } from '../render/impactCues';
@@ -117,7 +117,7 @@ import {
   type PlayHighlights,
   type ReplaySnapshot,
 } from '../render/replayCues';
-import { simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from '../sim/game';
+import { pickoffBase, simulateGameLive, type GameResult, type LiveFrame, type SimEvent } from '../sim/game';
 import { parseFeatures, type Features } from '../sim/features';
 import { alwaysBunts, ballSeenFrac, neverSwings, pitchCardFor, pitchMenu, zoneScale } from '../sim/quirks';
 import { DEFAULT_SKILL, SWEET_UNDERCUT_FT, type Skill } from '../sim/assist';
@@ -125,7 +125,7 @@ import { FieldGuidance, fieldFocus, flightHint, needsThrowChoice, runnerButton, 
 import { wrongBaseHint, stealHint, stealTarget, extraBaseHint, fieldRouteHint, finalHalf, flyRunHint, gameDecided, queuedRunHint, showRunningTargets, throwHint } from '../ui/playGuidance';
 import { timingRing } from '../ui/coachModel';
 import { pitchPreview } from '../sim/atbat';
-import { pitchBreakTarget, pitchMarker, pitchSpreadGuide, pointAtPitch } from '../render/plateGuide';
+import { pitchAimHint, pitchBreakTarget, pitchMarker, pitchSpreadGuide, pointAtPitch } from '../render/plateGuide';
 import type { Shift } from '../sim/shifts';
 import { isTired } from '../sim/stamina';
 import { SPEND_KINDS, canSpend, isSpecialSpend, spendSide, type PowerKind } from '../sim/juice';
@@ -163,7 +163,7 @@ import { Fireworks } from '../render/Fireworks';
 import { InningBreak } from '../ui/InningBreak';
 import { Matchup } from '../ui/Matchup';
 import { MatchupTally } from '../ui/matchupModel';
-import { PlayCallouts } from '../ui/PlayCallouts';
+import { OUT_LEAD_MS, PlayCallouts } from '../ui/PlayCallouts';
 import { CALLOUT_TOTAL_MS } from '../ui/playCalloutModel';
 import { scoreboardModel, type ScoreboardTeams } from '../ui/scoreboardModel';
 import { controlHint, controlsAt, humanSideOf, openingBeat, type PlayerControlMode } from './controlMode';
@@ -531,6 +531,7 @@ export class GameView {
   private fieldGuidance?: FieldGuidance;
   private wrongBaseCall = '';
   private earlyThrow?: Bag;
+  private safeAt?: Bag;
   private throwChoiceTicks = 0;
   private contactTrace?: Pick<PlayState['trace'], 'landing' | 'settle' | 'apexFt' | 'samples'>;
   private press: { id: number; at: Vec2 | null; phase: LiveFrame['phase']; x: number; y: number; dragged: boolean } | null = null;
@@ -977,6 +978,7 @@ export class GameView {
     }
     // Keep only the latest choice until pickup. Submit it once through
     // the ordinary sim input so reach, release time and relays still apply.
+    this.safeAt = undefined;
     if (play.heldBy === null) this.earlyThrow = choice;
     else this.inputs.throwTo = { base: choice };
     this.tapped('throwTo');
@@ -1482,10 +1484,10 @@ export class GameView {
     const band = this.teamBands.get(id);
     if (!band) return;
     const uniform = this.teamUniforms.get(id);
-    paintTeamBand(
-      band,
-      this.teamDressed.has(id) && uniform !== undefined ? jerseyHex(uniform) : null
-    );
+    const color = this.teamDressed.has(id) && uniform !== undefined ? jerseyHex(uniform) : null;
+    paintTeamBand(band, color);
+    const kid = this.refs.kids.get(id);
+    if (kid) paintTeamGear(kid.root, color);
   }
 
   /** Bind procedural → shared → character motion to authored face direction. */
@@ -1940,6 +1942,7 @@ export class GameView {
     this.diveClips.clear();
     this.inputs = {};
     this.earlyThrow = undefined;
+    this.safeAt = undefined;
     this.throwChoiceTicks = 0;
     this.wrongBaseCall = '';
     this.contactTrace = undefined;
@@ -2292,11 +2295,15 @@ export class GameView {
     // The play this frame carried, read BEFORE the pump mutates the frame in
     // place: if the next frame is `between`, this play has just ended.
     const ending = this.frame?.phase === 'live' ? this.frame.play : null;
+    const requested = this.inputs.throwTo?.base ?? ending?.queuedThrow ?? this.earlyThrow;
     const race = ending && this.earlyThrow && contested(ending, this.earlyThrow) ? this.earlyThrow : null;
     // A spend proposed on the between beat must survive to the windup that
     // reads it, and is consumed there — the windup is the ONE frame the sim
     // reads `spend` on, so it is cleared exactly when that frame is advanced.
     const wasWindup = this.frame?.phase === 'windup';
+    // Clear the last verdict before the next pitch crosses its screen
+    // position. A new story or power announced by next() still plays.
+    if (wasWindup && this.callouts.visible) this.callouts.reset();
     // Online host: the guest's verbs join ours, each cut down to the role its
     // kid holds this half (`net/inputWire.ts`).
     const r = this.game.next(net?.role === 'host' ? net.join(this.frame?.half, this.inputs) : this.inputs);
@@ -2345,6 +2352,12 @@ export class GameView {
     }
     this.frame = r.value;
     const play = this.frame.play;
+    // Capture the actual safe call on the tick the requested race expires.
+    // A later automatic route to a different base must not look like a lost tap.
+    if (!play || play.throw) this.safeAt = undefined;
+    else if (!net && requested && !play.queuedThrow && play.events.some(e => e.t === 'safe' && e.base === requested)) {
+      this.safeAt = requested;
+    }
     this.throwChoiceTicks = !net && this.liveControl === 'field' && play?.humanRunning === false &&
       needsThrowChoice(play, this.inputs.throwTo?.base) ? Math.round(THROW_CHOICE_SEC * SIM_HZ) : 0;
     // A spend is armed for ONE plate appearance (`sim/juice.ts`); a new
@@ -2428,7 +2441,12 @@ export class GameView {
       // A catch or a throw-in holds on screen before the between beat; a foul
       // or a homer cuts straight to its own staging. The reactions the `pa`
       // event just started play where the kids stand in the held picture.
-      const sec = ending ? playEndHoldSec(ending) : 0;
+      let sec = ending ? playEndHoldSec(ending) : 0;
+      // The final out skips the between beat. Keep the verdict readable
+      // before the scorecard takes over, including the look at the glove.
+      if (ending?.outs && sec && gameDecided(this.frame, this.regulation)) {
+        sec = Math.max(sec, (OUT_LEAD_MS + CALLOUT_TOTAL_MS) / 1000);
+      }
       this.hold = sec > 0 && ending ? { play: ending, sec, total: sec } : null;
       // Decided here, on the play's own highlights; started by `tick` once the
       // hold has shown the catch, so the replay follows the moment, not
@@ -3010,8 +3028,10 @@ export class GameView {
       this.updateDraftPresentation(dt);
       this.animateCpuSwing();
       this.paintPlateCues();
-      this.teamMarkers.visible = painted.phase === 'live' && !this.screenCue;
-      if (this.teamMarkers.visible) this.teamMarkers.paint(this.refs.kids, this.playingColors, jerseyHex);
+      // Carry the same team shapes from the plate into the wide shot.
+      const wideMarkers = painted.phase === 'live' || !!this.pickoffRun || !!this.stealRun;
+      this.teamMarkers.visible = !this.screenCue && (wideMarkers || painted.phase === 'pitch' || painted.phase === 'windup');
+      if (this.teamMarkers.visible) this.teamMarkers.paint(this.refs.kids, this.playingColors, painted, wideMarkers);
       // Use the far bag as the common projection so all four rings have
       // the same field-space radius as throw and runner input this frame.
       if (this.liveControl) {
@@ -3477,7 +3497,7 @@ export class GameView {
     this.pickoffEl.className = 'pitch-card pitch-card--pickoff interactive';
     this.pickoffEl.innerHTML =
       '<span class="pitch-card__icon">👀</span>' +
-      '<span class="pitch-card__name">PICK OFF</span>' +
+      '<span class="pitch-card__name">THROW</span>' +
       '<kbd class="pitch-card__key">P</kbd>';
     this.pickoffEl.title = 'Throw to the base before the runner gets back';
     this.pickoffEl.setAttribute('aria-label', 'Pick off · ' + this.pickoffEl.title);
@@ -3602,11 +3622,9 @@ export class GameView {
       } else if (this.onTheMound && !this.deliveryStarted) {
         const left = Math.max(1, Math.ceil(PITCH_CLOCK_SEC - this.windupElapsed));
         if (this.crossingTrail.visible) hint = '🟥 YOUR AIM · ◯ WHERE IT CROSSED';
-        else if (this.breakTarget.visible && this.controlMode !== 'versus') {
-          hint = this.breakTarget.position.x > 0 ? 'BENDS LEFT · TAP BLUE TO CENTER →' : 'BENDS RIGHT · ← TAP BLUE TO CENTER';
-        } else if (this.controlMode !== 'versus') {
-          hint = this.spreadGuide.scale.x >= zoneHalfWidthFt() * 0.75
-            ? '👆 WILD ARM · TAP NEAR CENTER' : '👆 TAP TO PITCH · PINK SHOWS RANGE';
+        else if (this.spreadGuide.visible && this.controlMode !== 'versus') {
+          hint = pitchAimHint(this.spreadGuide.position, this.spreadGuide.scale.x, this.zoneBox?.scale.x ?? 1,
+            -this.breakTarget.position.x);
         }
         if (this.lockedPitch) {
           const cost = JUICE.COSTS[this.lockedPitch];
@@ -3617,14 +3635,14 @@ export class GameView {
         else hint += ` · ⏱ ${left}`;
       } else if (frame.phase === 'live' && frame.play) {
         const runner = frame.play.runners.find(r => r.queued && !r.done);
-        const route = controls.field ? fieldRouteHint(manualRoute(frame.play)) : '';
+        const route = controls.field ? fieldRouteHint(manualRoute(frame.play), frame.play.queuedThrow, this.safeAt) : '';
         if (!showRunningTargets(frame.play)) {
           hint = frame.play.phase === 'live' && !frame.play.homeRun && !frame.play.foul && (controls.run || controls.field)
             ? '👀 WATCH THE FOUL LINE' : '';
         } else if (frame.play.trace.leftPark) hint = '';
         else if (controls.field && frame.play.throw) hint = flightHint(frame.play.throw);
-        else if (choiceSeconds > 0) hint = `🧤 TAP A BASE TO THROW · AUTO IN ${choiceSeconds}`;
-        else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow) + ' ON PICKUP';
+        else if (choiceSeconds > 0) hint = `🧤 TAP A BASE · AUTO IN ${choiceSeconds}`;
+        else if (controls.field && this.earlyThrow) hint = throwHint(this.earlyThrow, true);
         else if (controls.field && this.inputs.pointer && frame.play.heldBy === null) {
           hint = frame.play.drag?.expired ? '🧤 AUTO CHASE · LIFT THEN DRAG'
             : steering ? '🧤 STEERING · LIFT FOR AUTO CHASE' : '🧤 AUTO CHASE · MOVE TO STEER';
@@ -3632,7 +3650,7 @@ export class GameView {
         else if (controls.run) hint = flyRunHint(frame.play) || extraBaseHint(frame.play) || hint;
         else if (route) hint = route;
         else if (controls.field && frame.play.queuedThrow) hint = throwHint(frame.play.queuedThrow);
-        else if (controls.field && frame.play.heldBy !== null) hint = '🧤 TAP A BASE TO THROW';
+        else if (controls.field && frame.play.heldBy !== null) hint = '🧤 TAP A BASE TO AIM';
       } else if (frame.phase === 'windup' || frame.phase === 'pitch') {
         if (this.waitsForWalk && !(controls.field && frame.steal)) {
           hint = '🚶 WINNIE WAITS · 4 BALLS → 1ST';
@@ -3672,7 +3690,7 @@ export class GameView {
       frame.pitcherId,
       this.matchupTally.lines(frame.batterId, frame.pitcherId),
       // The pitch can cross behind the left portrait on its way to the plate.
-      frame.phase !== 'live' && frame.phase !== 'pitch' && frame.outs < 3 && !final,
+      !this.hold && frame.phase !== 'live' && frame.phase !== 'pitch' && frame.outs < 3 && !final,
       // The chips wear each kid's TEAM kit — the same index their model's
       // accents are dressed with — never the roster street colour.
       {
@@ -3704,7 +3722,7 @@ export class GameView {
       const beat = frame.phase === 'windup' || frame.phase === 'between';
       const going = frame.phase === 'pitch' && !controls.field ? frame.steal : null;
       const armed = this.inputs.steal === true || !!going;
-      this.stealEl.hidden = !(controls.bat && frame.outs < 3 && (going || beat && stealTarget(frame.bases)));
+      this.stealEl.hidden = !!this.hold || !(controls.bat && frame.outs < 3 && (going || beat && stealTarget(frame.bases)));
       this.stealEl.disabled = !!going;
       this.stealEl.classList.toggle('is-picked', armed);
       this.stealEl.setAttribute('aria-pressed', String(armed));
@@ -3752,7 +3770,17 @@ export class GameView {
     this.pickerEl.classList.toggle('has-specials', specials);
     // PICK OFF: the sim says whether there is anybody to throw at and a throw
     // left; the card is off the picker while a throw over is being played.
-    if (this.pickoffEl) this.pickoffEl.hidden = !this.onTheMound || !!this.pickoffRun || frame.pickoffsLeft <= 0;
+    if (this.pickoffEl) {
+      this.pickoffEl.hidden = !this.onTheMound || !!this.pickoffRun || frame.pickoffsLeft <= 0;
+      if (!this.pickoffEl.hidden) {
+        const label = pickoffBase(frame.bases) === 2 ? 'THROW 2ND' : 'THROW 1ST';
+        const name = this.pickoffEl.querySelector('.pitch-card__name')!;
+        if (name.textContent !== label) {
+          name.textContent = label;
+          this.pickoffEl.setAttribute('aria-label', label + ' · ' + this.pickoffEl.title);
+        }
+      }
+    }
     for (const [kind, card] of this.specialCards) {
       card.hidden = !specials;
       const broke = !affordable.includes(kind);

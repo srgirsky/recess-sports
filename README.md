@@ -54,11 +54,12 @@ can still play, but saves and preferences may disappear on reload.
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
   rim tracks the pitch when a player blocks your view. **More Games → Learn to Play**
-  starts a coached inning. Team cuffs and the markers under players match the score and
+  starts a coached inning. Team bats, mitts and the markers under players match the score and
   matchup cards. When the camera pulls back, the base rings and the area
-  you can tap grow together. Pick Off appears beside the pitches
-  or below them on tall phones.
-- In solo 3D games through Normal, the gold arrows show the height to hit.
+  you can tap grow together. When a pickoff is available, **Throw 1st** or **Throw 2nd** lets
+  you try to tag them before the pitch.
+- In solo 3D through Normal, the first batter who can swing gets
+  a pitch aimed at the middle of the zone. Gold arrows show the height to hit.
   Match the bat’s sweet spot to their height and tap as the ball arrives.
   The green bar confirms the pitch is within reach. Pink arrows point
   toward the missed edge of the zone. Let those pitches go by. On touch,
@@ -73,6 +74,8 @@ can still play, but saves and preferences may disappear on reload.
   the catch, then tap a base during the short countdown. Runners wait while
   you choose. At zero your team handles the play. A short arm can use a teammate
   to relay the ball. Near an uncovered base the fielder runs it in.
+  **Too Far** means the fielder has to move closer. **Safe · Auto**
+  means the runner got there first and the team is trying another play.
   **Dive** is a separate button.
 - In Classic setup, **Fielding Mistakes** lets either team drop catches,
   fumble pickups or throw wild on Medium and Hard. **Aim Pitches** lets you
@@ -89,14 +92,18 @@ can still play, but saves and preferences may disappear on reload.
 - Classic fielders chase the ball on their own. Drag toward the white
   ring or ball to steer. Lift to resume the chase. A finger parked away
   from the ball also gives control back. Once the fielder has the ball,
-  hold the highlighted base and release in the green. A team-colored oval marks each runner.
+  tap a base for a quick throw in solo play or hold and release in the green for
+  more power. The race pauses briefly on a pickup while you choose.
+  A team-colored oval marks each runner.
   An automatic advance tells you why the runner is going. If you miss the
-  second pitching tap, your pitcher uses ordinary timing. For a manual
-  release, tap when the meter turns green. The white ring keeps shrinking
-  after it passes the target. Boost buttons
-  explain what they do and show when they are on.
+  second pitching tap, your pitcher uses ordinary timing. For a manual release, tap the
+  same square again when the ring turns green. On a miss, follow the line
+  from your gold target to the red circle. As you earn boosts, **More +
+  Boosts** reveals extra choices. Armed boosts stay visible.
 - Aim to swing when the rings meet in Classic. A tap a little before or
-  after that instant still counts. Tap during an instant replay to skip it.
+  after that instant still counts. The timing tip tells you which way to
+  adjust. Diving catches, double plays and scoring wall bounces can trigger
+  a replay. Tap to skip it.
 - In either game, holding the landing marker keeps your fielder chasing
   after a bounce. Drag away to steer somewhere else. When you’re batting,
   **Eyes Closed** means Yaz loses sight of the pitch partway through.

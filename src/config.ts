@@ -321,7 +321,7 @@ export const INNINGS = 2;
 export const MAX_EXTRA_INNINGS = 1;
 
 /** How long the AI "thinks" before making a draft pick, so kids see it happen. */
-export const AI_PICK_DELAY_MS = 750;
+export const AI_PICK_DELAY_MS = 160;
 
 export const TEAM_SIZE = 9;
 
@@ -439,7 +439,7 @@ export const HUD = {
   /** Right-edge pitch/swing card stacks (CLASSIC only, EdgeCards.ts). */
   CARDS: { X: 864, W: 168, H: 52, GAP: 60, TOP_Y: 148 },
   /** ⚡ juice meter, top-left. */
-  JUICE: { ICON_X: 22, ICON_Y: 36, BAR_X: 48, BAR_Y: 28, BAR_W: 128, BAR_H: 16, READY_X: 110, READY_Y: 60 },
+  JUICE: { ICON_X: 22, ICON_Y: 17, BAR_X: 22, BAR_Y: 30, BAR_W: 134, BAR_H: 16, READY_X: 110, READY_Y: 60 },
   /** Spend/relief/power column, bottom-left, above the strip. */
   SPEND_COL: { X: 116, ROW1_Y: 528, ROW_GAP: 46 },
   /** 💨 STEAL! chips, bottom-right above the strip's mini-diamond. */
@@ -819,6 +819,7 @@ export const LIVE = {
    *  once you've fielded it, the out is about picking the base, not the charge. */
   THROW_METER_MS: 450,
   QUICK_THROW_POWER: 0.8, // keyboard throw and the matching suggested base
+  THROW_DECISION_MS: 1200, // a solo pickup waits briefly for a choice before the race resumes
   /** Show the release cue before the overcharge penalty begins. */
   THROW_WARNING: 0.8,
   THROW_GREEN: 0.45,
@@ -1367,8 +1368,10 @@ export const ANIM = {
   CUTSCENE_ZOOM_HOLD_MS: 700, // how long the camera lingers on the doors
   CUTSCENE_ZOOMOUT_MS: 1100, // camera pull-back from the doors to the full yard
   SKY_SCROLL_FACTOR: 0.85, // sky-layer parallax lag during the cutscene pan (building stays 1)
-  CPU_SCAN_HOP_MS: 170, // CPU "?" spotlight hop while it pretends to decide
+  CPU_SCAN_HOP_MS: 120, // CPU "?" spotlight hop while it pretends to decide
   CHEER_WAVE_STAGGER_MS: 80, // delay between kids joining the cheer wave
+  PICK_RUN_SPEED: 1.8, // let a solo hand pick keep moving while the kid announces their name
+  CPU_PICK_RUN_SPEED: 2.4,
   AUTO_PICK_STEP_MS: 260, // delay between successive AUTO-draft picks launching
   AUTO_PICK_RUN_SPEED: 3, // walk-speed multiplier while auto-drafting (kids sprint)
 };

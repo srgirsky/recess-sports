@@ -1357,6 +1357,41 @@ describe('playtest replays on the diamond', () => {
     expect(s.throw!.releasedAtSec).toBeLessThanOrEqual(DEFENSE.RELEASE_SEC + TICK);
   });
 
+  it('throws to first on a tap when the bag is covered and reachable', () => {
+    const s = beginPlay(spec(GROUNDER(-10, 52), { control: 'field' }), makeRng('direct first'));
+    for (let n = 0; n < 600 && s.heldBy === null; n++) stepPlay(s, TICK);
+    stepPlay(s, TICK, { throwTo: { base: 1 } });
+    expect(s.queuedThrow).toBe(1);
+    for (let n = 0; n < 120 && !s.throw; n++) stepPlay(s, TICK);
+    expect(s.throw?.target).toEqual({ kind: 'base', base: 1 });
+  });
+
+  it('honors first until the runner reaches it while the left fielder is out of range', () => {
+    const s = beginPlay(spec(GROUNDER(-30), {
+      control: 'field', runners: [{ base: 2, char: sprout }],
+    }), makeRng('deep left'));
+    const lf = s.fielders.findIndex(f => f.position === 'LF');
+    s.heldBy = s.active = lf;
+    s.heldAtSec = 0;
+    s.ballPhase = 'atRest';
+    s.landedAtSec = 0;
+    s.fielders[lf].hasBall = true;
+    s.fielders[lf].p = { x: -102, z: 137 };
+    s.fielders[lf].arm = 1;
+    startLeg(s.runners[0], 3);
+    const batter = s.runners[1];
+    batter.speedFts = batter.topFts;
+    batter.alongFt = batter.legFt - 0.2 * batter.topFts;
+    batter.hold = true;
+    stepPlay(s, TICK, { throwTo: { base: 1 } });
+    expect(s.queuedThrow).toBe(1);
+    expect(manualRoute(s)).toMatchObject({ base: 1, carry: true, outOfRange: true });
+    for (let i = 0; i < 60 && s.queuedThrow; i++) stepPlay(s, TICK);
+    expect(s.events).toContainEqual({ t: 'safe', runner: batter.charId, base: 1 });
+    expect(s.queuedThrow).toBeUndefined();
+    expect(manualRoute(s)?.base).toBe(3);
+  });
+
   it('carries a short pickup to an uncovered first instead of throwing it away and recovering it', () => {
     const s = beginPlay(spec(GROUNDER(40), { control: 'field' }), makeRng('take it yourself'));
     const idx = s.fielders.findIndex(f => f.position === '1B');

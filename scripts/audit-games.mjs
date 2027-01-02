@@ -15,7 +15,7 @@ try {
   // Keep resource use predictable on laptops and software WebGL runners.
   for (const [game, drive, width, height] of [['classic', classic, 960, 640], ['v2', three, 880, 480]]) {
     // Leave no stale evidence from a previous run, even on an early exit.
-    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'risk', 'queued', 'live', 'final', 'result']) {
+    for (const label of ['failure', 'setup', 'park', 'auto', 'lineup', 'batter', 'pitch', 'crossing', 'risk', 'queued', 'throw', 'live', 'final', 'result']) {
       await rm(`${dir}/${game}-${label}.jpg`, { force: true });
     }
     const browser = await chromium.launch({ args: ['--mute-audio', game === 'classic' ? '--disable-webgl' : '--enable-unsafe-swiftshader'] });
@@ -113,11 +113,13 @@ async function classic(page, url, shot, trace) {
   }), 'Auto assigned a batter who cannot swing');
   trace.push({ team });
   let bats = 0, pitches = 0, plays = 0, inning = 0, queued = false, inPlay = false;
+  let tappedThrow = false;
   for (let i = 0; i < 2200; i++) {
     const state = await page.evaluate(() => {
       const s = game, p = s.livePlay;
       return {
         scene: current(), phase: s.phase, inning: s.inning, half: s.half, score: [s.playerScore, s.aiScore],
+        decision: s.throwDecisionMs, elapsed: p?.elapsed,
         canQueue: s.phase === 'running' && !s.replaying && p?.runners.length === 1 &&
           p.runners[0].from === 0 && p.runners[0].to === 1 && p.runners[0].progress < .6,
         menu: Boolean(s.pitchSelect), steal: Boolean(s.stealTap), play: p && p.ball.phase,
@@ -146,6 +148,7 @@ async function classic(page, url, shot, trace) {
       assert.equal(quality.stacked, 0, 'Multiple calls for one catch');
       assert.deepEqual(scores, state.score, 'Classic result changed the score');
       assert.ok(queued, 'Classic needs one early extra-base opportunity');
+      assert.ok(tappedThrow, 'Classic needs one manual throw at pickup');
       await click(190, 582, 800);
       await expectScene('Game');
       assert.deepEqual(await page.evaluate(() => game.playerTeam), team);
@@ -163,7 +166,7 @@ async function classic(page, url, shot, trace) {
       assert.equal(await page.evaluate(() => game.swung), false);
       await click(...point, 40);
       assert.equal(await page.evaluate(() => game.swung), true, 'Classic ignored a just-late tap');
-      return { bats, pitches, plays, inning, score: state.score, queued, rematch: true };
+      return { bats, pitches, plays, inning, score: state.score, queued, tappedThrow, rematch: true };
     }
     inning = state.inning;
     if (state.play && !inPlay) {
@@ -216,6 +219,11 @@ async function classic(page, url, shot, trace) {
           'An automatic throw must announce itself');
         await shot('auto');
       } else {
+        if (pitches === 2) {
+          assert.ok(await page.evaluate(() => game.demoHand?.visible), 'Demonstrate the first manual release');
+          assert.deepEqual(await page.evaluate(() => [game.ringTarget, game.ringShrink].map(r => [r.x, r.y])),
+            [[480, 390], [480, 390]], 'Release rings should meet where the player just aimed');
+        }
         await pump(Math.max(0, 1150 - state.meter));
         await page.keyboard.press('Space');
         await pump(300);
@@ -231,6 +239,30 @@ async function classic(page, url, shot, trace) {
       trace.push({ inning, aim: [x, y] });
       bats++;
     } else if (state.phase === 'fielding' && state.play === 'held') {
+      // A late pickup used to leave no time to see the suggested bag.
+      // Read it, tap its actual ring, then insist the ball leaves the hand.
+      if (!tappedThrow && state.decision > 0) {
+        const cue = await page.evaluate(() => game.coach.label.text);
+        const match = /^TAP (1ST|2ND|3RD|HOME) TO THROW/.exec(cue);
+        if (match) {
+          await pump(500);
+          const base = ['1ST', '2ND', '3RD', 'HOME'].indexOf(match[1]) + 1;
+          const target = await page.evaluate(base => {
+            const ring = game.liveView.baseRings[base - 1];
+            return { elapsed: game.livePlay.elapsed, cue: game.coach.label.text, x: ring.x, y: ring.y };
+          }, base);
+          assert.equal(target.elapsed, state.elapsed, 'Runners kept moving during the throw choice');
+          assert.equal(target.cue, cue);
+          await shot('throw');
+          await page.mouse.click(target.x, target.y);
+          assert.equal(await page.evaluate(() => game.pendingThrow?.base), base, 'Tap missed the suggested base');
+          await pump(40);
+          assert.equal(await page.evaluate(() => game.livePlay?.ball.phase), 'thrown', 'Tap never launched a throw');
+          tappedThrow = true;
+          trace.push({ inning, cue, base });
+          continue;
+        }
+      }
       await page.mouse.move(666, 282);
       await page.mouse.down();
       await pump(430);

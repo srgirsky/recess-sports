@@ -3,6 +3,19 @@ import { configDefaults } from 'vitest/config';
 import { resolve } from 'node:path';
 
 export default defineConfig({
+  // The browser needs only the gains. Keep the measurement report (file hashes,
+  // peaks and targets) intact on disk for the audio gates and export tools.
+  plugins: [{
+    name: 'playback-gains',
+    enforce: 'pre',
+    apply: 'build',
+    transform(source, id) {
+      if (!id.endsWith('/src/v2/ui/audioLoudness.json')) return;
+      const { files } = JSON.parse(source) as typeof import('./src/v2/ui/audioLoudness.json');
+      const gains = Object.entries(files).map(([key, { gainDb }]) => [key, { gainDb }]);
+      return JSON.stringify({ files: Object.fromEntries(gains) });
+    },
+  }],
   test: {
     // A worktree under .claude/worktrees is another session's checkout of this
     // repo. Its tests are that checkout's to run: collecting them here doubles

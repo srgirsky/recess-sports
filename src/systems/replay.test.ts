@@ -16,6 +16,7 @@ import {
   lerpFrames,
   newHighlights,
   isReplayWorthy,
+  autoReplayLabel,
   replayWindow,
   type ReplayFrame,
 } from './replay';
@@ -194,6 +195,17 @@ describe('highlights classifier (piggyback coverage)', () => {
   });
 });
 
+
+describe('automatic replay', () => {
+  it('lets routine singles and force outs settle without obscuring the call', () => {
+    const wall = { ...newHighlights(), carom: true };
+    expect(autoReplayLabel(wall, 0)).toBeUndefined();
+    expect(autoReplayLabel({ ...wall, outs: 1 }, 0)).toBeUndefined();
+    expect(autoReplayLabel(wall, 1)).toMatch(/RUN SCORES/);
+    expect(autoReplayLabel({ ...wall, outs: 2 }, 0)).toMatch(/DOUBLE PLAY/);
+    expect(autoReplayLabel({ ...newHighlights(), diveCatch: true }, 0)).toMatch(/DIVING CATCH/);
+  });
+});
 
 describe('instant replay window', () => {
   it('keeps an early fence bounce in view even during a long relay', () => {

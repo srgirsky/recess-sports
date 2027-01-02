@@ -64,6 +64,7 @@ import {
   hasGreenLight,
   hitByPitch,
   jumpCapSec,
+  neverSwings,
   siblingsTogether,
   slipsTheTag,
   storyDefence,
@@ -699,7 +700,7 @@ function* playAtBatLive(
   // Whether this plate appearance's Clutch moment has been called (`story` events).
   let clutchCalled = false;
   let thrownOver = false;
-  const leadBase = (): 1 | 2 | null => (half.occupants[1] ? 2 : half.occupants[0] ? 1 : null);
+  const leadBase = () => pickoffBase(half.state.bases);
   // Nobody to throw at when nobody is on, or when the batting side is a CPU
   // whose league never runs on this person — a chip that can never pay off
   // is a trap for a kid, so it is not offered.
@@ -856,10 +857,17 @@ function* playAtBatLive(
     };
     // A special kind is paid for or downgraded HERE, before the throw, so
     // `throwPitch` only ever throws what the meter covered.
-    const chosen =
-      decidePitch(windupInput.pitch, spec, pitchRng) ??
-      (args.assist?.bats ? assistPitchPlan(args.assist.skill, spec, pitchRng) : undefined);
-    const inFlight = throwPitch(spec, pitchRng, chosen);
+    const requested = decidePitch(windupInput.pitch, spec, pitchRng);
+    // A solo batter gets one opening look. Winnie waits for a walk, so
+    // save it for the first kid who can use it. Keep paid and player plans.
+    const teach = !requested && args.humanBatting && args.assist?.bats && args.assist.skill !== 'allstar'
+      && frame.inning === 1 && !(spec.story && neverSwings(args.batter));
+    const opening = !teach ? undefined : !half.opened ? 'first'
+      : args.assist?.skill !== 'tball' && spec.count.strikes === 0 && spec.count.balls > 0 ? 'behind' : undefined;
+    if (opening === 'first') half.opened = true;
+    const chosen = requested ?? (args.assist?.bats && !opening
+      ? assistPitchPlan(args.assist.skill, spec, pitchRng) : undefined);
+    const inFlight = throwPitch(spec, pitchRng, chosen, opening);
     // Jay's Heater is one a half inning: his first fastball of it (`quirks.ts`).
     const heater = args.story !== null && !half.heaterThrown && inFlight.kind === 'fastball' && throwsHeater(pitcher);
     if (heater) half.heaterThrown = true;
@@ -1430,6 +1438,8 @@ interface HalfState {
   cut?: boolean;
   /** Jay has thrown this half inning's Heater (`GameSpec.stories`). */
   heaterThrown?: boolean;
+  /** The first CPU delivery to a solo batter who can swing. */
+  opened?: boolean;
 }
 
 /**
@@ -1657,4 +1667,9 @@ export function simulateGame(spec: GameSpec, rng: Rng): GameResult {
   let r = it.next();
   while (!r.done) r = it.next();
   return r.value;
+}
+
+/** The pitcher can throw back to the lead runner at second or first. */
+export function pickoffBase(bases: readonly boolean[]): 1 | 2 | null {
+  return bases[1] ? 2 : bases[0] ? 1 : null;
 }
