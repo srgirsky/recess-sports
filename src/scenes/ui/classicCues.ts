@@ -148,7 +148,7 @@ export function pathPrompt(
   const auto = runners.find(r => r.autoAdvance && !r.done && !r.returning && !r.tagging && r.from < r.to);
   if (!auto && advice?.risky && advice.base === 2 &&
       runners.some(r => !r.done && r.from === 0 && r.to === 1)) {
-    return 'AUTO TO 1ST · NO TAP NEEDED';
+    return 'AUTO TO 1ST · 2ND IS RISKY';
   }
   if (!auto && advice) return advice.risky
     ? `${bagName(advice.base)} IS RISKY · TAP PATH TO TRY`

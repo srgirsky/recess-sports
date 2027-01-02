@@ -4230,3 +4230,9 @@ the throwing delay, cross the cutoff threshold and throw directly to first.
 The fielder now stays put for the relay on a deep pickup. Strong arms can
 still throw straight to the bag. While the batter races to first, a risky
 extra base now prompts a reminder that the first leg is automatic.
+
+That opponent had both Amir and Rudy, who can skip the cutoff. In solo
+Classic the Turbo button now appears during a race once the ball is on
+the ground, if the player can afford it. A tap speeds the distance left
+for everyone on this play. The existing pre-pitch choice still works.
+Buying early and tapping again costs nothing extra.

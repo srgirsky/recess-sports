@@ -11,7 +11,7 @@ import type { Character, Quirk } from '../data/types';
 import { resolveContact, resolveContactAimed } from './atbat';
 import { Chatter } from './chatter';
 import { HOME, type PositionId } from './geometry';
-import { startLivePlay, stepLivePlay, type LiveEvent, type LivePlayState } from './liveplay';
+import { boostRunners, startLivePlay, stepLivePlay, type LiveEvent, type LivePlayState } from './liveplay';
 import { resolveLiveParams } from './mode';
 import { resolveCpuPitch, resolveCpuPitchLocated, rollAiWildPitch, type PitchBand } from './pitch';
 import { chooseCpuPitch, resolvePitchLocation, type PitchPlan } from './pitchkind';
@@ -836,22 +836,27 @@ describe('the Walls, the Cannons and the kid nobody has tagged', () => {
   });
 
   it('a wall carom can beat Nora to first only on a direct throw, regardless of a queued turn', () => {
-    const wallPlay = (cannon: number, queue: boolean) => {
-      const rudy = getCharacter('flash');
+    const wallPlay = (cannon: number, queue: boolean, center = false, turbo = false) => {
+      const fielder = getCharacter(center ? 'ace_kid' : 'flash');
       const nora = getCharacter('penny');
       let s = startLivePlay({
         mode: 'offense',
-        launch: { type: 'liner', landing: { x: 580, y: 201 }, hangMs: 1413, rollSpeed: 145, homer: false },
+        launch: { type: 'liner', landing: { x: center ? 560 : 580, y: 201 }, hangMs: 1413, rollSpeed: 145, homer: false },
         batter: { charId: nora.id, speed: nora.stats.speed },
         baseRunners: [],
-        defense: POSITIONS.map(position => position === 'RF'
-          ? { position, charId: rudy.id, speed: rudy.stats.speed, glove: rudy.stats.fielding, arm: rudy.stats.pitching, cannon }
+        defense: POSITIONS.map(position => position === (center ? 'CF' : 'RF')
+          ? { position, charId: fielder.id, speed: chaseSpeedFor(fielder), glove: fielder.stats.fielding, arm: fielder.stats.pitching, cannon }
           : { position, charId: position }),
         outs: 2,
         params: main,
       });
       const events: LiveEvent[] = [];
       while (s.phase !== 'done' && s.elapsed < 15000) {
+        if (turbo && s.elapsed === 1800) {
+          expect(s.ball.phase).not.toBe('flight');
+          expect(boostRunners(s)).toBe(true);
+          expect(boostRunners(s)).toBe(false);
+        }
         const order = queue && s.elapsed === 960 ? { queueRunner: nora.id } : {};
         s = stepLivePlay(s, order, 20, main, () => 0.5);
         events.push(...s.events);
@@ -865,6 +870,11 @@ describe('the Walls, the Cannons and the kid nobody has tagged', () => {
     expect(direct).toContainEqual({ t: 'fenceThrow', fielder: 'flash', toBase: 1 });
     expect(direct).toContainEqual({ t: 'out', base: 1, runner: 'penny' });
     expect(wallPlay(arm, false)).toEqual(direct);
+    // A closer race against Amir. Tap Turbo just after the bounce and
+    // Nora beats his arm, without changing Rudy's throw down the line.
+    const centerArm = cannonFor(getCharacter('ace_kid'));
+    expect(wallPlay(centerArm, false, true)).toContainEqual({ t: 'out', base: 1, runner: 'penny' });
+    expect(wallPlay(centerArm, false, true, true)).toContainEqual({ t: 'safe', base: 1, runner: 'penny' });
     const ordinary = wallPlay(1, true);
     expect(ordinary.some(e => e.t === 'relay')).toBe(true);
     expect(ordinary).toContainEqual({ t: 'safe', base: 1, runner: 'penny' });

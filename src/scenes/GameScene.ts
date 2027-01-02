@@ -188,6 +188,7 @@ import { getVenue, getFieldGeometry } from '../systems/venue';
 import type { VenueDef } from '../data/venues';
 import {
   startLivePlay,
+  boostRunners,
   stepLivePlay,
   finishLivePlay,
   chooseThrowTarget,
@@ -362,7 +363,7 @@ export class GameScene extends Phaser.Scene {
   private rallyCapOn = false;
   private spendChips?: Phaser.GameObjects.Container;
   private showExtraBoosts = false;
-  private activeLiveParams?: LiveParams; // per-play override (goldenGlove/turbo)
+  private activeLiveParams?: LiveParams; // per-play override (goldenGlove)
   private ramp = 0; // CPU difficulty ramp level (CLASSIC, from games played)
   private regulation = INNINGS; // game length from setup or settings
   private practice = false; // batting practice: endless pitches, no outs, no innings
@@ -2838,15 +2839,17 @@ export class GameScene extends Phaser.Scene {
       row += 1;
       const container = boostButton(this, y, d.kind, d.armed, () => {
         if (!canSpend(this.deviceSeat().juice, d.kind)) return false;
+        if (this.livePlay) {
+          if (d.kind !== 'turboLegs' || !this.runningBoostAvailable() || !boostRunners(this.livePlay)) return false;
+        } else d.arm();
         this.deviceSeat().juice = spend(this.deviceSeat().juice, d.kind);
-        d.arm();
         container.setData('armed', true);
         this.refreshJuiceMeter();
         audio.pop();
         if (d.kind === 'goldenGlove') audio.say('Glove on! Reach farther on the next play.', commentatorProfile('A'), 'flush');
         return true;
       });
-      container.setData('armed', d.armed);
+      container.setData('armed', d.armed).setData('boost', d.kind);
       root.add(container);
     }
     this.pinUI(root);
@@ -3668,9 +3671,9 @@ export class GameScene extends Phaser.Scene {
 
     // Armed juice spends modify THIS play's params only.
     let params = this.liveParams;
-    if (mode === 'offense' && this.armedTurbo) {
+    const turbo = mode === 'offense' && this.armedTurbo;
+    if (turbo) {
       this.armedTurbo = false;
-      params = { ...params, playerRunSpeed: params.playerRunSpeed * JUICE.TURBO_SPEED_MULT };
       floatingText(this, project(HOME).x, project(HOME).y - 80, '💨 TURBO LEGS!', COLORS.gold, 30);
     }
     if (mode === 'defense' && this.armedGlove) {
@@ -3702,6 +3705,7 @@ export class GameScene extends Phaser.Scene {
       geo: this.geo,
       alignment: this.fieldAlignment(),
     });
+    if (turbo) boostRunners(this.livePlay);
     this.hostCast({
       t: 'liveStart',
       mode,
@@ -3772,18 +3776,31 @@ export class GameScene extends Phaser.Scene {
       (this.activeLiveParams ?? this.liveParams).pickupRadius, this.holderAtInput);
   }
 
+  /** Wait until the ball is on the ground before inviting a spend. */
+  private runningBoostAvailable(): boolean {
+    const play = this.livePlay;
+    return this.matchType === 'solo' && !this.spectator && this.features.manualBaserunning &&
+      this.phase === 'running' && play?.phase === 'live' && play.mode === 'offense' &&
+      !play.flyCaught && play.ball.phase !== 'flight' &&
+      play.runners.some(r => r.done === null && !r.returning && r.to > r.from);
+  }
+
   /** Give one cue for the action the local player can take right now. */
   private updateCoach(): void {
     // These choices affect the next pitch or contact. Once play starts
     // they must not steal a drag or open the bullpen during a live throw.
     this.reliefBtn?.setVisible(!!this.pitchSelect);
     if (this.spendChips) {
-      this.spendChips.setVisible(!this.livePlay && !this.reliefOverlay && !this.replaying);
+      const racing = this.runningBoostAvailable();
+      this.spendChips.setVisible((!this.livePlay || racing) && !this.reliefOverlay && !this.replaying);
       // Keep confirmations in place even when the menu closes. The glove
       // is the only defensive boost and always gets a direct tap.
       const open = this.showExtraBoosts || !this.localHumanBats();
       for (const chip of this.spendChips.list as Phaser.GameObjects.Container[]) {
-        chip.setVisible(open || chip.getData('armed'));
+        chip.setVisible(racing
+          ? chip.getData('boost') === 'turboLegs' &&
+            (this.livePlay?.turbo || canSpend(this.deviceSeat().juice, 'turboLegs'))
+          : open || chip.getData('armed'));
       }
     }
     let text = '';
@@ -4114,6 +4131,11 @@ export class GameScene extends Phaser.Scene {
   private settleLivePlay(): void {
     const s = this.livePlay!;
     const outcome = finishLivePlay(s);
+    // Do not flash this batter's spent boosts back up between plays.
+    if (s.mode === 'offense') {
+      this.spendChips?.destroy();
+      this.spendChips = undefined;
+    }
     this.livePlay = undefined;
     this.phase = 'resolving';
 

@@ -330,6 +330,37 @@ try {
     assert.match(fly.twoOut.flying, /TAP/);
   }
 
+  // Race a throw with the live Turbo button, without buying the next play.
+  const race = await page.evaluate(async () => {
+    const { JUICE } = await import('/src/config.ts');
+    const s = atPlate;
+    s.features = { ...s.features, manualBaserunning: true };
+    s.deviceSeat().juice.value = 100;
+    s.armedTurbo = false;
+    s.showExtraBoosts = false;
+    s.showSpendChips();
+    s.beginLivePlay('offense', {
+      type: 'liner', landing: { x: 550, y: 201 }, hangMs: 1413, rollSpeed: 145, homer: false,
+    });
+    s.input.preUpdate();
+    const fly = batMenu();
+    const r = s.livePlay.runners.find(r => r.isBatter);
+    s.livePlay.ball.phase = 'rolling';
+    r.progress = 0.4;
+    return { fly, landed: batMenu(), speed: r.speed, time: r.legMs, mult: JUICE.TURBO_SPEED_MULT };
+  });
+  assert.doesNotMatch(race.fly, /TURBO.*Run faster|TURBO ON/);
+  assert.match(race.landed, /TURBO.*Run faster/);
+  assert.doesNotMatch(race.landed, /RALLY/);
+  await page.touchscreen.tap(...turboAt);
+  await page.mouse.click(...turboAt);
+  const boosted = await page.evaluate(() => {
+    const r = atPlate.livePlay.runners.find(r => r.isBatter);
+    return [atPlate.deviceSeat().juice.value, atPlate.armedTurbo, r.progress, r.speed, r.legMs];
+  });
+  assert.deepEqual(boosted, [100 - battingMore.cost, false, 0.4, race.speed * race.mult, race.time / race.mult],
+    'One purchase speeds the current leg without jumping ahead or arming another play');
+
   // Reset the yard before the stationary fixture. This also drops all
   // per-kid timers without relying on the order of the last preview.
   await page.reload();
