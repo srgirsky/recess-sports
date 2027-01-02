@@ -4636,7 +4636,8 @@ export class GameScene extends Phaser.Scene {
               band,
               rampedCpuBatter(this.cpuBatter, this.ramp),
               () => Math.random(),
-              batterMustChase(fseat.pitcher!, plan.kind)
+              batterMustChase(fseat.pitcher!, plan.kind),
+              { pitcher: fseat.pitcher!, strikes: this.halfState.count.strikes }
             ),
             lateSwingChance(fseat.pitcher!, heater),
             () => Math.random()

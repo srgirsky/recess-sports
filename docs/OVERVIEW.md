@@ -4216,3 +4216,10 @@ topic at a time.
 Classic now names the fielder on a catch and the base on a tag or force.
 A well-timed swing can still go right to a glove. The final score names
 both teams and the scorecard spells out the batting and pitching numbers.
+
+Two blind Classic shutouts featured the same ace, Dev. Against a computer
+batter, his automatic contact penalty could stack with a perfect release
+before the corner and deception checks. On two strikes a computer batter
+now protects against that combination. Dev keeps his contact advantage,
+a real miss stays a miss and the umpire still judges the actual crossing.
+The adjustment only applies to computer batters facing aimed pitches.

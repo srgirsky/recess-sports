@@ -114,7 +114,8 @@ export function resolveCpuPitchLocated(
   batter: Character,
   rng: () => number,
   /** Ezra's Loop (`quirks.batterMustChase`): this one is always swung at. */
-  mustChase = false
+  mustChase = false,
+  matchup?: { pitcher: Character; strikes: number }
 ): CpuPitchPlan {
   const def = PITCHES[plan.kind];
   // Called against THIS batter's zone (idempotent — the scene does it too, so
@@ -138,7 +139,11 @@ export function resolveCpuPitchLocated(
   }
 
   let cpuBand = cpuBlindBand(batter, rng) ?? cpuSwingBand(batter.stats.contact, rng);
-  if (band === 'perfect') cpuBand = downgradeSwing(cpuBand);
+  // At two strikes the hitter shortens up against the ace. Contact still
+  // applies the ace’s downgrade. Stacking a second automatic penalty for
+  // the release left the defence with almost nothing to field.
+  const protects = matchup?.strikes === 2 && matchup.pitcher.ability === 'unhittable_pitch';
+  if (band === 'perfect' && !protects) cpuBand = downgradeSwing(cpuBand);
   if (band === 'wild') cpuBand = upgradeCapped(cpuBand); // blew the meter but it found the zone: a hanger
   if (rng() < edgeFactor(plan.actual) * 0.4) cpuBand = downgradeSwing(cpuBand); // painted the corner
   if (rng() < def.deception * 0.3) cpuBand = downgradeSwing(cpuBand); // fooled by the pitch

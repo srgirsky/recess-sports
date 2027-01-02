@@ -247,6 +247,18 @@ describe('chooseCpuPitch', () => {
 describe('resolveCpuPitchLocated', () => {
   const batter = ROSTER.map((c) => c.id).map(getCharacter)[0];
 
+  it('keeps the ace’s own contact penalty without a second automatic downgrade at two strikes', () => {
+    const ace = ROSTER.find(c => c.ability === 'unhittable_pitch')!;
+    const pitch = (pitcher: typeof ace, strikes: number, aim = planAt(0, 0), roll = 0.99) =>
+      resolveCpuPitchLocated(aim, 'perfect', batter, seq([roll, 0.99, 0.99]), false, { pitcher, strikes });
+    expect(pitch(ace, 0).cpuBand).toBe('good');
+    expect(pitch(ace, 1).cpuBand).toBe('good');
+    expect(pitch(ace, 2).cpuBand).toBe('perfect'); // resolveContact still applies the ace's ability.
+    expect(pitch(batter, 2).cpuBand).toBe('good');
+    expect(pitch(ace, 2, planAt(0, 0), 0).cpuBand).toBe('miss');
+    expect(pitch(ace, 2, planAt(PLATE_ZONE.W, 0)).isBall).toBe(true);
+  });
+
   it('a pitch far off the zone is taken for a ball', () => {
     const plan = planAt(PLATE_ZONE.W / 2 + 60, 0);
     const r = resolveCpuPitchLocated(plan, 'good', batter, () => 0.9);
