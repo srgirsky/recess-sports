@@ -27,6 +27,10 @@ it('marks the first landing, then the ground intercept, then clears at pickup', 
     ball: { p: { x: 1, z: 25 } },
   } as PlayState;
   expect(fieldTarget(play)).toEqual(play.trace.landing);
+  // A big rebound only gets above the glove after the first bounce.
+  play.trace.landAtSec = 0.04;
+  play.trace.samples = [{ p: play.trace.landing!, tSec: 0.1, h: 10 }];
+  expect(fieldTarget(play)).toEqual(play.chase.point);
   play.trace.apexFt = 2;
   expect(fieldTarget(play)).toEqual(play.chase.point);
   play.landedAtSec = 0.9;

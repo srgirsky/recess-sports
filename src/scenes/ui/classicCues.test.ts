@@ -109,12 +109,15 @@ describe('Classic action prompts', () => {
     expect(moundCue(PITCH_METER_MS + 450, true)).toMatchObject({ scale: 0, late: true, prompt: 'AUTO PITCH COMING!' });
     expect(moundCue(0, false).prompt).not.toContain('AGAIN');
     expect(moundCue(0, true).prompt).toContain('AGAIN');
+    expect(moundCue(0, true).prompt).toContain('ON GREEN');
+    expect(classicTips('pitch', main, [])[0][1]).toMatch(/tap again.*green/i);
+    expect(classicTips('pitch', main, []).flat().join(' ')).toMatch(/Gold.*Red.*missed pitch/);
     expect(moundCue(0, true, true).prompt).toMatch(/AUTO AIM AT CENTER.*TAP/);
     expect(moundCue(PITCH_METER_MS, true, true).prompt).toBe('TAP NOW!');
   });
 
   it('keeps time visible during a lock explanation and never shows zero early', () => {
-    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE\nAUTO AIM AT CENTER IN 6s/);
+    expect(pitchPrompt(5.1)).toMatch(/TAP A SQUARE · TAP ON GREEN\nAUTO AIM AT CENTER IN 6s/);
     expect(pitchPrompt(0.2, 55)).toMatch(/55 JUICE.*\nAUTO AIM AT CENTER IN 1s/);
     expect(pitchPrompt(0)).toMatch(/1s/);
   });
@@ -171,6 +174,22 @@ describe('Classic action prompts', () => {
     expect(pathPrompt(undefined, [batter], false)).toContain('TAP PATH TO GO');
   });
 
+  it('gives an actionable correction for aimed swings without changing the timing grade', () => {
+    const cue = (timed: 'miss' | 'weak' | 'good' | 'perfect', error: number, x = 0, y = 0) =>
+      swingCue(timed, 'miss', { error, cursor: { x, y }, ball: { x: 0, y: 0 }, inZone: true });
+    expect(cue('miss', -620, 80).label).toContain('WAIT');
+    expect(cue('weak', 410).label).toContain('SOONER');
+    expect(cue('good', 200, 80).label).toContain('AIM LEFT');
+    expect(cue('perfect', 0, -80).label).toContain('AIM RIGHT');
+    expect(cue('perfect', 0, 10, 80).label).toContain('AIM HIGHER');
+    expect(cue('perfect', 0, 10, -80).label).toContain('AIM LOWER');
+    const read = { error: 200, cursor: { x: 0, y: 0 }, ball: { x: 0, y: 0 }, inZone: true };
+    expect(swingCue('good', 'good', read)).toEqual({ grade: 'good', label: 'GOOD · A BIT LATE' });
+    expect(swingCue('good', 'weak', { ...read, error: -200 }).label).toContain('EARLY');
+    expect(swingCue('perfect', 'miss', { ...read, inZone: false }).label).toContain('LET IT GO');
+    expect(swingCue('perfect', 'good', read).label).toBe('PERFECT TIMING!');
+  });
+
   it('grades timing separately from contact, and never promises a hit', () => {
     expect(swingCue('perfect', 'good')).toEqual({ grade: 'perfect', label: 'PERFECT TIMING!' });
     expect(swingCue('good', 'perfect')).toEqual({ grade: 'good', label: 'GOOD TIMING!' });
@@ -180,6 +199,10 @@ describe('Classic action prompts', () => {
 
   it('pairs extra-base risk with the available tap, including a queued turn', () => {
     const risk = { base: 2, risky: true };
+    const batter = { startBase: 0, from: 0, to: 1, done: null, returning: false } as const;
+    expect(pathPrompt(undefined, [batter], false, false, risk)).toContain('AUTO TO 1ST');
+    expect(pathPrompt(1, [{ ...batter, queued: true }], false, false, risk)).toContain('TAP 1ST TO STOP');
+    expect(pathPrompt(undefined, [{ ...batter, from: 1 }], false, false, risk)).toContain('TAP PATH TO TRY');
     expect(pathPrompt(undefined, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP PATH TO TRY/);
     expect(pathPrompt(1, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP 1ST TO STOP/);
     expect(pathPrompt(undefined, [], false, false, { base: 4, risky: false })).toMatch(/ROOM FOR HOME.*TAP PATH TO GO/);

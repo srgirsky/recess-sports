@@ -21,7 +21,7 @@ import { finalHalf, inningBreakCaption } from './playGuidance';
 import { portrait } from './portrait';
 
 /** BB2026's board names the next three hitters, faces first. */
-export const UP_NEXT_LABELS = ['AT BAT', 'ON DECK', 'IN THE HOLE'] as const;
+export const UP_NEXT_LABELS = ['BATS NEXT', 'THEN', 'AFTER THAT'] as const;
 
 export class InningBreak {
   readonly root = document.createElement('div');

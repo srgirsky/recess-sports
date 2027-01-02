@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { GreaterDepth, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
+import { BackSide, GreaterDepth, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SphereGeometry, Vector3 } from 'three';
 import { getCharacter } from '../../data/characters';
 import { zoneBandFt, zoneHalfWidthFt } from '../sim/athletes';
 import { releaseScatterFt } from '../sim/atbat';
@@ -7,7 +7,7 @@ import type { LiveFrame } from '../sim/game';
 import { AnimationDirector } from './AnimationDirector';
 import { applyFrame, CATCHER_STANCE, type SceneRefs } from './bridge';
 import { ndcThrough, RIGS } from './cameraCues';
-import { pitchMarker, pitchSpreadGuide, pointAtPitch } from './plateGuide';
+import { pitchAimHint, pitchMarker, pitchSpreadGuide, pointAtPitch } from './plateGuide';
 import { ProxyCharacter } from './ProxyCharacter';
 import { buildProceduralClips } from './proceduralClips';
 
@@ -89,12 +89,48 @@ it('clears the plate on the first frame after a cheer and marks a pitch behind S
     }
   }
   expect(obstructed).toBeGreaterThan(0);
+  // The outline above is a fallback. A human batting behind this helmet
+  // must see the actual delivery all the way from release to the plate.
+  applyFrame(refs, windup, 0, 0, undefined, { battingView: true });
+  scene.updateMatrixWorld(true);
+  eye.set(...RIGS.BATTING.eye);
+  for (const z of [0, 3, 6, 10, 15, 20, 30, 40]) {
+    for (const x of [-.8, 0, .8]) {
+      for (const y of z <= 3 ? [1.2, 2, 2.7] : [3, 5, 7]) {
+        const path = new Vector3(x, y, z).sub(eye);
+        ray.far = path.length();
+        ray.set(eye, path.normalize());
+        expect(ray.intersectObject(scene, true).length, 'blocked pitch at ' + [x, y, z]).toBe(0);
+      }
+    }
+  }
   const marker = pitchMarker(new SphereGeometry());
+  const outline = marker.children.filter(c => c instanceof Mesh && c.material.side === BackSide);
+  // Even the smallest 14px pitch has two visible pixels of each colour.
+  const [ink, gold] = outline;
+  expect((ink.scale.x - gold.scale.x) * 7).toBeGreaterThanOrEqual(2);
+  expect((gold.scale.x - 1) * 7).toBeGreaterThanOrEqual(2);
+  expect(ink.renderOrder).toBeLessThan(gold.renderOrder);
   const layers = marker.children.filter(c => c instanceof Mesh && c.material.depthFunc === GreaterDepth);
   expect(layers.map(c => c.scale.x)).toEqual([1.95, 1.62, 1]);
   expect(layers.every(c => c instanceof Mesh && !c.material.depthWrite)).toBe(true);
   for (const actor of refs.directors.values()) actor.dispose();
   for (const kid of refs.kids.values()) kid.dispose();
+});
+
+it('warns when the pink band crosses any edge, including the small zone and breaking pitches', () => {
+  const [lo, hi] = zoneBandFt();
+  const mid = (lo + hi) / 2;
+  const aim = (x: number, y: number, scale = 1, bend = 0) => pitchAimHint({ x, y }, .2, scale, bend);
+  expect(aim(0, mid)).toContain('CENTER IS SAFEST');
+  for (const y of [lo + .1, hi - .1]) expect(aim(0, y)).toContain('MAY MISS');
+  for (const side of [-1, 1]) {
+    const x = side * (zoneHalfWidthFt() - .1);
+    expect(aim(x, mid)).toContain('MAY MISS');
+    expect(aim(x, mid, 1, side)).toMatch(side < 0 ? /LEFT.*MAY MISS.*TAP BLUE/ : /RIGHT.*MAY MISS.*TAP BLUE/);
+    expect(aim(0, mid, 1, side)).toContain('TAP BLUE FOR CENTER');
+  }
+  expect(aim(0, mid, .5)).toContain('MAY MISS');
 });
 
 it('draws Dev’s pink band at least two pixels thick on a short landscape phone', () => {

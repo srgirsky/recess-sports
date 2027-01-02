@@ -635,18 +635,28 @@ const SCREENS = [
       document.querySelector('.screen--draft .btn--hero')?.click();
       // Team and Strategy load on demand. Wait for the controls we exercise
       // so slow chunk loads cannot turn the next click into a silent no-op.
-      for (let i = 0; i < 100 && !document.querySelector('.screen--team .swatch, .screen--strategy'); i++) {
+      for (let i = 0; i < 100 && !document.querySelector('.screen--team .setup-kit, .screen--strategy'); i++) {
         await new Promise((r) => setTimeout(r, 50));
       }
       if (document.querySelector('.screen--strategy')) return 'the draft routed through the batting order';
       return document.querySelector('.screen--team') ? 'ok' : 'never reached the team picker';
+    })()`,
+    mustSee: '.screen--team .setup-kit',
+  },
+  {
+    name: 'team colors and logos',
+    reach: `(() => {
+      document.querySelector('.screen--team .setup-kit')?.click();
+      return document.querySelector('.screen--team .logo')?.offsetWidth ? 'ok' : 'team logo unreachable';
     })()`,
     mustSee: '.screen--team .swatch',
   },
   {
     name: 'park and order',
     reach: `(async () => {
-      document.querySelector('.screen--team .setup-switch')?.click();
+      const toggle = document.querySelector('.screen--team .setup-switch');
+      if (document.querySelector('.screen--team .swatch')?.offsetWidth) toggle.click();
+      toggle?.click();
       return document.querySelector('.screen--team .btn--order')?.offsetWidth ? 'ok' : 'order unreachable';
     })()`,
     mustSee: '.team-row--venue .venuechip',

@@ -21,6 +21,7 @@ export interface ResultModel {
   walkOff: boolean;
   /** Best bat of the game, as a character id, or null if nobody batted. */
   mvpId: string | null;
+  mvpHits?: number;
   /** Most home runs, if anyone hit one. */
   homerId: string | null;
   /** Most strikeouts thrown, if anyone threw one. */
@@ -29,6 +30,7 @@ export interface ResultModel {
   strikeouts?: number;
   /** Give the local team a place on the board even in a shutout. */
   yourStarId?: string | null;
+  yourStarStat?: string;
   uniforms?: Record<string, number | undefined>;
   /**
    * The finished game's per-inning line, away then home per entry — the board
@@ -78,6 +80,14 @@ export function resultModel(
   const own = computeAwards(result.lines, [...yourIds]);
   const yourStarId = own.mvp ?? own.strikeoutKing ?? yourIds.find(id => result.lines[id]?.ab) ?? yourIds[0] ?? null;
 
+  const line = yourStarId ? result.lines[yourStarId] : undefined;
+  // When the same kid already has the award, the card carries that stat.
+  const yourStarStat = !line || yourStarId === awards.mvp ? undefined
+    : line.h ? `${line.h} ${line.h === 1 ? 'HIT' : 'HITS'}`
+    : line.r ? `${line.r} ${line.r === 1 ? 'RUN' : 'RUNS'}`
+    : line.k && yourStarId !== awards.strikeoutKing ? `${line.k} ${line.k === 1 ? 'STRIKEOUT' : 'STRIKEOUTS'}`
+    : undefined;
+
   return {
     verdict: yourRuns > theirRuns ? 'win' : yourRuns < theirRuns ? 'loss' : 'tie',
     yourName: youAreAway ? teams.away : teams.home,
@@ -87,7 +97,9 @@ export function resultModel(
     innings: result.innings,
     walkOff: result.walkOff,
     yourStarId,
+    yourStarStat,
     mvpId: awards.mvp,
+    mvpHits: awards.mvp ? result.lines[awards.mvp].h : 0,
     homerId: awards.homerKing,
     strikeoutId: awards.strikeoutKing,
     homers: awards.homerKing ? result.lines[awards.homerKing].hr : 0,

@@ -78,6 +78,12 @@ body {
   font-weight: 700;
   text-align: center;
 }
+.control-hint.steal-alert {
+  color: white;
+  background: #b51e31;
+  font-size: clamp(0.9rem, 3svh, 1.15rem);
+  box-shadow: 0 0 0 3px white;
+}
 .control-hint[hidden] { display: none; }
 
 #screens {
@@ -3222,6 +3228,32 @@ body:has(.screen--draft) .btn--log {
 .screen--team .setup-switch {
   max-inline-size: 14rem;
   line-height: 1.08;
+}
+/* Keep the spoken topics together on landscape phones. */
+@media (min-width: 570px) {
+  .screen--team .setup-guide-choices { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .screen--team .setup-guide-choices button { padding: 4px; font-size: 0.85em; }
+}
+.screen--team .setup-kit {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s3);
+  font-size: 0.95rem;
+}
+.setup-badge {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: var(--stroke) solid var(--outline);
+  border-radius: 50%;
+  font-size: 1.25rem;
+}
+@media (min-width: 760px) and (min-height: 420px) {
+  .screen--team .setup-page--game:not([hidden]) { gap: var(--s4); }
+  .skillchip .timechip__label, .length__label { font-size: 0.94rem; }
+  .skillchip__hint, .length__mins { font-size: 0.88rem; }
 }
 .setup-switch__venue {
   display: block;

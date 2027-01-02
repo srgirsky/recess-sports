@@ -362,11 +362,13 @@ function withinLeash(f: FielderState, settle: Vec2): boolean {
  * with it at rest. Nothing was wrong with the pursuit — the ELECTION had been
  * asked a question about a fielder who does not exist.
  */
-function cutOff(f: FielderState, path: readonly PathSample[], nowSec: number): PathSample | null {
+function cutOff(f: FielderState, path: readonly PathSample[], nowSec: number, manual?: boolean): PathSample | null {
   const reach = reachFt();
   const wait = f.readyAtSec > nowSec ? f.readyAtSec - nowSec : 0;
   for (const s of path) {
     if (s.tSec < nowSec) continue; // already happened
+    // An intercept marker over a kid's head is impossible to play.
+    if (manual && s.h > DEFENSE.CATCH_CENTRE_FT + reach + f.reachBonusFt) continue;
     const gap = dist(f.p, s.p) - reach;
     if (nowSec + wait + timeToCover(f, gap > 0 ? gap : 0) <= s.tSec + DEFENSE.CUTOFF_GRACE_SEC) return s;
   }
@@ -391,6 +393,8 @@ function cutOff(f: FielderState, path: readonly PathSample[], nowSec: number): P
 export function electChaser(args: {
   fielders: readonly FielderState[];
   trace: LooseTrace;
+  /** A person will be asked to steer to this intercept. */
+  manual?: boolean;
   /** Is the ball still up? The trace carries where it will come down. */
   inAir: boolean;
   /**
@@ -447,13 +451,13 @@ export function electChaser(args: {
       eligible.push(i);
       continue;
     }
-    const hit = cutOff(f, trace.samples, nowSec);
+    const hit = cutOff(f, trace.samples, nowSec, args.manual);
     if (hit && withinLeash(f, hit.p)) eligible.push(i);
   }
   const pool = eligible.length > 0 ? eligible : fielders.map((_, i) => i);
 
   const scored = pool.map((i) => {
-    const hit = cutOff(fielders[i], trace.samples, nowSec);
+    const hit = cutOff(fielders[i], trace.samples, nowSec, args.manual);
     return { i, hit, sec: hit ? hit.tSec : Infinity, zone: dist(fielders[i].home, settle) };
   });
 

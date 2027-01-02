@@ -319,7 +319,9 @@ export interface HumanSwing {
  * same parent are indistinguishable from one that forked both. PR 13's golden
  * fingerprints and 30-game checksum are what prove it rather than assert it.
  */
-export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchInFlight {
+export function throwPitch(
+  spec: PitchSpec, rng: Rng, human?: PitchPlan, opening?: 'first' | 'behind'
+): PitchInFlight {
   // ★ A PERSON PICKS THE PLAN AND STILL MISSES BY HIS OWN ARM. `choosePitch` is
   // the only thing a human replaces: the execution error below is untouched, so
   // a weak-armed kid scatters exactly as far whoever chose the spot. That is
@@ -329,7 +331,14 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
   // Not drawing from `fork('choose')` shifts nothing for anybody: substreams are
   // keyed on (root seed, label), so "a substream that is never drawn from costs
   // nothing and shifts nothing".
-  const asked = human ?? choosePitch(spec, rng.fork('choose'));
+  let asked = human ?? choosePitch(spec, rng.fork('choose'));
+  if (human) opening = undefined;
+  if (opening === 'first') {
+    // One demonstration at the arm's real speed. The ordinary menu below
+    // still applies, including Lu's curve and Musa's wobbler.
+    const [low, high] = zoneBandFt();
+    asked = { kind: 'fastball', aimLateralFt: 0, aimHeightFt: (low + high) / 2 };
+  }
   // ★ THE STORY, ON THE MOUND (`quirks.ts`). A person may ask this arm for a
   // pitch it does not throw, so the menu is enforced HERE and not in the
   // picker; Musa's one pitch is rolled off its own fork, which nobody else
@@ -365,7 +374,10 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
   // it crossed, and aim that far the other way. One correction, not a solve —
   // the break barely changes over a foot of aim — and both releases are
   // memoised, so it costs one extra flight a pitch.
-  if (spec.story && aimsThroughBreak(spec.pitcher, plan.kind, wobbler)) {
+  // A CPU behind before the first strike in inning one can also aim
+  // through the break. Keep its chosen spot, pitch mix and full scatter.
+  const adjust = opening === 'behind' && (delivery?.def ?? pitchDef(kind)).axis.y !== 0;
+  if (adjust || (spec.story && aimsThroughBreak(spec.pitcher, plan.kind, wobbler))) {
     const at = flyToPlate(releaseFrom(plan2)).state.p;
     plan2 = solveFor(plan.aimLateralFt - (at.x - plan.aimLateralFt), plan.aimHeightFt - (at.y - plan.aimHeightFt));
   }
@@ -380,7 +392,10 @@ export function throwPitch(spec: PitchSpec, rng: Rng, human?: PitchPlan): PitchI
   // A wobbler that worked has the crazy ball's FLIGHT and Musa's own aim: the
   // wildness is what a spent crazy ball buys, and his was free. Kwame's and
   // Dev's releases miss by more, on the same two draws.
-  const scatterRad = releaseScatterFt(spec.pitcher, plan.kind, !!spec.story, wobbler) / MOUND_DIST;
+  // Bound only the opening demonstration to a steady arm. The two
+  // execution draws, flight, umpire and player's swing all remain real.
+  const scatter = opening === 'first' ? pitchScatterFt(10) : releaseScatterFt(spec.pitcher, plan.kind, !!spec.story, wobbler);
+  const scatterRad = scatter / MOUND_DIST;
   const released = releaseFrom(plan2, miss.bell() * scatterRad, miss.bell() * scatterRad);
 
   const flown = flyToPlate(released);

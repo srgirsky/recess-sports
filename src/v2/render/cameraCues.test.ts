@@ -188,6 +188,30 @@ describe('camera policy', () => {
 });
 
 describe('pitch framing across screen shapes', () => {
+  it.each([390 / 844, 3 / 4, 1, 4 / 3, 16 / 9, 21 / 9])(
+    'keeps a human batter on one sightline from windup to the plate at aspect %f', aspect => {
+      const prev = chooseCamera({ phase: 'between', humanBats: true }, undefined, aspect);
+      const cue = chooseCamera({ phase: 'pitch', humanBats: true }, prev, aspect);
+      expect(prev.preset).toBe('BATTING');
+      expect(cue.preset).toBe(prev.preset);
+      expect(cue.focus).toEqual(prev.focus);
+      expect(cue.fov).toBe(prev.fov);
+      const cam = new PerspectiveCamera(cue.fov, aspect, .5, CAMERA_FAR_FT);
+      cam.position.set(...RIGS[cue.preset].eye);
+      cam.lookAt(-cue.focus[0], cue.focus[1], cue.focus[2]);
+      cam.updateMatrixWorld();
+      for (const z of [MOUND.z, MOUND.z / 2, HOME.z]) {
+        for (const x of [-1, 1]) {
+          for (const y of z === HOME.z ? [1, 4] : [2, 9]) {
+            const p = new Vector3(x, y, z).project(cam);
+            expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(.92);
+          }
+        }
+      }
+      expect(chooseCamera({ phase: 'pitch' }, cue, aspect).transition).toBe('cut');
+    }
+  );
+
   it.each([4 / 3, 16 / 10, 16 / 9, 21 / 9])('keeps the desktop shot at aspect %f', (aspect) => {
     const cue = chooseCamera({ phase: 'pitch' }, undefined, aspect);
     expect(cue.focus).toEqual([0, 2.4, 1]);

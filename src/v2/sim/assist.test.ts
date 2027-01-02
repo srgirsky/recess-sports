@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { assistBatter, assistPitchPlan, assistSwing, cpuRunsOn, parseSkill, SKILLS, type Skill } from './assist';
 import { simulateGame, simulateGameLive, type GameResult, type GameSpec, type LiveFrame } from './game';
-import { throwPitch } from './atbat';
+import { choosePitch, isStrike, pitchPreview, throwPitch } from './atbat';
+import { neverSwings, pitchMenu } from './quirks';
 import { makeRng } from './rng';
 import { zoneBandFt } from './athletes';
 import { ROSTER, getCharacter } from '../../data/characters';
@@ -66,6 +67,75 @@ describe('skill levels are pure and bounded', () => {
       expect(weak).toBeLessThanOrEqual(c.stats.contact);
       expect(sharp).toBeGreaterThanOrEqual(c.stats.contact);
     }
+  });
+});
+
+describe('a solo batter’s opening pitch', () => {
+  it('gives every arm a real in-zone delivery without changing its menu', () => {
+    const story = { bases: [false, false, false] as const, lead: 0, heaterReady: true };
+    for (const pitcher of ROSTER) {
+      const pitch = { ...pitchSpec(), pitcher, story };
+      const positions = new Set<number>();
+      for (let i = 0; i < 6; ++i) {
+        const p = throwPitch(pitch, makeRng('first' + i), undefined, 'first');
+        if (p.kind !== 'crazy') expect(pitchMenu(pitcher)).toContain(p.kind);
+        expect(isStrike(p.crossing), pitcher.name).toBe(true);
+        positions.add(p.crossing.x);
+      }
+      expect(positions.size).toBeGreaterThan(1);
+    }
+  });
+
+  it('corrects lateral break without changing the CPU pitch mix or removing misses', () => {
+    const spec = { ...pitchSpec(), count: { balls: 1, strikes: 0 } };
+    let bends = 0, misses = 0;
+    for (let i = 0; i < 36; ++i) {
+      const rng = makeRng('behind' + i);
+      const plan = choosePitch(spec, rng.fork('choose'));
+      const ordinary = throwPitch(spec, rng);
+      const corrected = throwPitch(spec, rng, undefined, 'behind');
+      expect(corrected.kind).toBe(ordinary.kind);
+      const { dx } = pitchPreview(spec.pitcher, plan.kind, false, null);
+      if (dx) {
+        bends++;
+        expect(ordinary.crossing.x - corrected.crossing.x).toBeCloseTo(dx, 0);
+      } else expect(corrected).toEqual(ordinary);
+      if (!isStrike(corrected.crossing)) misses++;
+    }
+    expect(bends).toBeGreaterThan(0);
+    expect(misses).toBeGreaterThan(0);
+  });
+
+  it('never redirects a player’s chosen pitch, even on the opening delivery', () => {
+    const plan = { kind: 'curve', aimHeightFt: 2, aimLateralFt: -.4 } as const;
+    const actual = throwPitch(pitchSpec(), makeRng('plan'), plan);
+    for (const opening of ['first', 'behind'] as const) {
+      expect(throwPitch(pitchSpec(), makeRng('plan'), plan, opening)).toEqual(actual);
+    }
+  });
+
+  it('saves the opening delivery for the first batter who can use it', () => {
+    const winnie = ROSTER.find(neverSwings)!;
+    const ids = [winnie.id, ...AWAY.filter(id => id !== winnie.id)].slice(0, 9);
+    const home = ROSTER.filter(c => !ids.includes(c.id)).slice(0, 9).map(c => c.id);
+    const first = (skill: Skill, humanBatting: GameSpec['humanBatting']) => {
+      const it = simulateGameLive(spec({
+        away: { name: 'A', ids, order: ids }, home: { name: 'B', ids: home },
+        stories: true, humanSide: 'away', humanBatting, skill,
+      }), makeRng('wait'));
+      const seen = [];
+      for (let r = it.next(); !r.done; r = it.next({})) {
+        if (r.value.phase !== 'pitch' || !r.value.pitch) continue;
+        seen.push(r.value.pitch.crossing);
+        if (r.value.batterId !== winnie.id) break;
+      }
+      return seen;
+    };
+    const solo = first('normal', 'away');
+    expect(solo.length).toBeGreaterThan(1);
+    expect(solo.slice(0, -1)).toEqual(first('normal', 'none').slice(0, -1));
+    expect(isStrike(solo[solo.length - 1])).toBe(true);
+    expect(first('allstar', 'away')).toEqual(first('allstar', 'none'));
   });
 });
 

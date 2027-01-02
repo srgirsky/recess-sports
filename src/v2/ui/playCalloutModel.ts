@@ -103,7 +103,7 @@ export function playCalloutFor(e: SimEvent, travelSec = 0, windowMult = 1, under
         return {
           kind: 'strike',
           label: e.strikes === 2 ? 'STRIKEOUT!' : 'STRIKE',
-          detail: 'LOOKING',
+          detail: 'NO SWING',
         };
       case 'swingingStrike':
         return {

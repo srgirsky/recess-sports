@@ -55,6 +55,15 @@ export function isReplayWorthy(h: PlayHighlights): boolean {
   return h.diveCatch || h.outs >= 2 || h.carom;
 }
 
+/** A fence bounce is a possible highlight, but it happens even on routine
+ * singles. Interrupt the game for it only if someone actually scored. */
+export function autoReplayLabel(h: PlayHighlights, runs: number): string | undefined {
+  if (!isReplayWorthy(h)) return;
+  if (h.outs >= 2) return 'DOUBLE PLAY!';
+  if (h.diveCatch) return 'DIVING CATCH!';
+  return runs > 0 ? 'OFF THE WALL · RUN SCORES!' : undefined;
+}
+
 /** Slow down only the action around the highlight. Keep the original
  * last frame untouched for settlement, including when the player skips. */
 export function replayWindow(first: number, last: number, highlight: number): { start: number; end: number } {

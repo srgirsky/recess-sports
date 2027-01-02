@@ -13,7 +13,7 @@
 //   - a runner standing safe on a base can never be put out
 // ---------------------------------------------------------------------------
 
-import { LIVE, ERRORS, RUN2 } from '../config';
+import { LIVE, ERRORS, RUN2, JUICE } from '../config';
 import type { Launch } from './atbat';
 import type { LiveParams } from './mode';
 import { electChaser, predictLoosePath, shouldSwitch, type PathSample } from './fielding';
@@ -183,6 +183,7 @@ export type LiveEvent =
   | { t: 'playOver' };
 
 export interface LivePlayState {
+  turbo?: boolean;
   /** Which side the HUMAN plays: 'defense' = fielding, 'offense' = running. */
   mode: 'defense' | 'offense';
   phase: LivePhase;
@@ -403,6 +404,18 @@ function makeRunner(
     returning: false,
     done: null,
   };
+}
+
+/** One purchase per play. A mid-leg boost only affects distance still to
+ * run. Progress and position stay continuous, including on a queued turn. */
+export function boostRunners(s: LivePlayState): boolean {
+  if (s.turbo || s.mode !== 'offense' || s.phase !== 'live') return false;
+  s.turbo = true;
+  for (const r of s.runners) {
+    r.speed *= JUICE.TURBO_SPEED_MULT;
+    r.legMs /= JUICE.TURBO_SPEED_MULT;
+  }
+  return true;
 }
 
 // --- The tick --------------------------------------------------------------
@@ -713,7 +726,11 @@ function moveFielders(
     s.mode === 'offense' &&
     params.manualBaserunning &&
     s.ball.phase === 'held' &&
-    s.ball.heldBy !== null
+    s.ball.heldBy !== null &&
+    // A deep pickup commits the ordinary arm to a cutoff. Starting a tag
+    // chase during the gather can carry them inside the relay boundary
+    // before the throw decision, even on a ball off the center-field wall.
+    (cannonOf(s.fielders[s.ball.heldBy]) > 1 || !shouldRelay(s, params))
   ) {
     const carrier = s.fielders[s.ball.heldBy];
     let target: RunnerState | null = null;

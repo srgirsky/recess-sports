@@ -4175,3 +4175,71 @@ destination through release. The browser check follows the ball to receipt.
 More Games now loads when opened, like the draft and the online lobby.
 The clubhouse statistics code travels with its screen. These changes keep
 the new throwing cues within the existing startup budget.
+
+### What the next play should teach
+
+A blind pair of games exposed gaps that a final score missed. In Classic
+a player could win without making a defensive choice. A solo pickup now
+leaves time to pick a base, and a tap makes a useful throw. Pitch release
+stays at the chosen square. The review connects that aim to the actual
+miss. Hand drafting moves faster, secondary boosts share the swing menu
+and routine bounces no longer stop play for a replay.
+
+In 3D, a first-time player could open with a walk without trying the bat.
+The first eligible solo batter through Normal gets a pitch aimed for the
+middle. The plate still judges the actual crossing. Team gear and distinct
+markers carry the draft color into the wide view. On defense, choosing a
+base and throwing there are separate events. A weak arm can require a
+carry and the runner may get there first. The cue follows that sequence.
+The catch gets a clear beat before the call, and the matchup, batting
+order and awards spell out what the numbers mean.
+
+The production build keeps the measured audio gains and leaves the
+measurement report on disk for validation. This keeps the new cues
+within the existing startup budget.
+
+The next blind game ended on a sharp chop. The catcher was highlighted
+because the height of a later bounce made the first few feet look like
+a fly. The first baseman could reach the spot on the ground while the
+ball was still well overhead. When a person fields, the initial read now
+separates flight from rebounds and the chase considers reachable height.
+The batting camera also looks past the hitter’s shoulder so a large helmet
+leaves the lane open. Pitchers keep their original view.
+
+Selecting a basic pitch in solo play through Normal now previews where to
+aim for the middle. A tap can still pick another target and each arm keeps
+its own scatter. The previous call costs no time on the solo pitch clock.
+The steal alert appears as the runner goes, separate from the pre-pitch
+throw. Team customization has its own page and setup help speaks one
+topic at a time.
+
+Classic now names the fielder on a catch and the base on a tag or force.
+A well-timed swing can still go right to a glove. The final score names
+both teams and the scorecard spells out the batting and pitching numbers.
+
+Two blind Classic shutouts featured the same ace, Dev. Against a computer
+batter, his automatic contact penalty could stack with a perfect release
+before the corner and deception checks. On two strikes a computer batter
+now protects against that combination. Dev keeps his contact advantage,
+a real miss stays a miss and the umpire still judges the actual crossing.
+The adjustment only applies to computer batters facing aimed pitches.
+
+A third Classic game revealed three outs at first after the ball bounced
+off the wall. An ordinary outfielder could start chasing the batter during
+the throwing delay, cross the cutoff threshold and throw directly to first.
+The fielder now stays put for the relay on a deep pickup. Strong arms can
+still throw straight to the bag. While the batter races to first, a risky
+extra base now prompts a reminder that the first leg is automatic.
+
+That opponent had both Amir and Rudy, who can skip the cutoff. In solo
+Classic the Turbo button now appears during a race once the ball is on
+the ground, if the player can afford it. A tap speeds the distance left
+for everyone on this play. The existing pre-pitch choice still works.
+Buying early and tapping again costs nothing extra.
+
+A 3D throw to first was accepted and arrived while the baseball still
+appeared beside the left fielder. The loose ball stays at pickup during
+a throw. The renderer now draws the ball from the throw's release point
+to the base or relay target using its flight time and gravity. The HUD
+marker follows the same ball, and the controls check samples both on
+the way to the bag.

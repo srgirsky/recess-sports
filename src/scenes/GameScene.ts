@@ -84,7 +84,7 @@ import { teamName, TEAM_LOGOS, type TeamIdentity } from '../systems/team';
 import { UNIFORM_COLORS } from '../art/palette';
 import { showHandoffSplash } from './ui/HandoffSplash';
 import { classicTips, chasePrompt } from './ui/classicTips';
-import { bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, stealCall, swingCue, throwBand, throwPrompt } from './ui/classicCues';
+import { type SwingRead, bagName, batPrompt, missedPitch, moundCue, pitchDriftTip, stealCall, swingCue, throwBand, throwPrompt } from './ui/classicCues';
 import { LivePlayView } from './ui/LivePlayView';
 import { activeSession, dropSession } from '../net/peer';
 import { canRelieve, type NetMsg, type HudSnap } from '../net/protocol';
@@ -97,7 +97,7 @@ import {
   snapshotLive,
   applyFrame,
   lerpFrames,
-  isReplayWorthy,
+  autoReplayLabel,
   replayWindow,
   newHighlights,
   type ReplayFrame,
@@ -188,6 +188,7 @@ import { getVenue, getFieldGeometry } from '../systems/venue';
 import type { VenueDef } from '../data/venues';
 import {
   startLivePlay,
+  boostRunners,
   stepLivePlay,
   finishLivePlay,
   chooseThrowTarget,
@@ -223,6 +224,7 @@ import {
 import { recordGamePlayed, getGamesPlayed } from '../systems/picklog';
 import * as audio from '../systems/audio';
 import { runnerOrder } from '../ui/basepaths';
+import { releasePower, throwDecision } from './ui/fieldDecision';
 import { screenShake, burst, floatingText } from '../ui/effects';
 import { makeMuteButton } from '../ui/MuteButton';
 import { FONT, pill } from '../ui/theme';
@@ -360,7 +362,8 @@ export class GameScene extends Phaser.Scene {
   private armedGlove = false;
   private rallyCapOn = false;
   private spendChips?: Phaser.GameObjects.Container;
-  private activeLiveParams?: LiveParams; // per-play override (goldenGlove/turbo)
+  private showExtraBoosts = false;
+  private activeLiveParams?: LiveParams; // per-play override (goldenGlove)
   private ramp = 0; // CPU difficulty ramp level (CLASSIC, from games played)
   private regulation = INNINGS; // game length from setup or settings
   private practice = false; // batting practice: endless pitches, no outs, no innings
@@ -551,7 +554,9 @@ export class GameScene extends Phaser.Scene {
     this.ceremonyJobs.push(
       this.time.delayedCall(HOLD_MS, () => {
         this.rig.catcherThrow();
-        this.clearPitchReview();
+        // On a miss leave the marks and the tip up through the return.
+        // The next pitch clears them even when a tap skips the ceremony.
+        if (!this.pitchReviewTip) this.clearPitchReview();
         this.ceremonyBall = this.restingBall;
         this.restingBall = undefined; // the ceremony owns it now
         const to = this.rig.releasePoint;
@@ -859,6 +864,7 @@ export class GameScene extends Phaser.Scene {
   private lastPointerAt = -Infinity;
   private holderAtInput: number | null = null;
   private charging = false;
+  private throwDecisionMs = 0;
   private chargeStart = 0;
   private chargeBase: 1 | 2 | 3 | 4 = 1;
   private pendingThrow?: { base: 1 | 2 | 3 | 4; power: number };
@@ -876,6 +882,7 @@ export class GameScene extends Phaser.Scene {
   private coachY?: number;
   private demoHand!: Phaser.GameObjects.Text;
   private demonstratedBat = false;
+  private releasedManually = false;
   private demoPitch?: number;
   private batterIntro = false;
   private firstFieldPlay = true;
@@ -929,6 +936,7 @@ export class GameScene extends Phaser.Scene {
     this.aiTeam = !data.aiPlan && (data.matchType === 'passplay' || data.matchType === 'net')
       ? openingOrder(data.aiTeam, waits) : data.aiTeam;
     this.demonstratedBat = false;
+    this.releasedManually = false;
     this.demoPitch = undefined;
     this.batterIntro = false;
     this.activeLiveParams = undefined;
@@ -1808,7 +1816,10 @@ export class GameScene extends Phaser.Scene {
     const { ICON_X, ICON_Y } = HUD.JUICE;
     this.pinUI(
       this.add
-        .text(ICON_X, ICON_Y, '⚡', { fontSize: '20px' })
+        .text(ICON_X, ICON_Y, '⚡ JUICE', {
+          fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#ffffff',
+        })
+        .setStroke('#14202e', 4)
         .setOrigin(0, 0.5)
         .setDepth(90)
     );
@@ -1846,7 +1857,7 @@ export class GameScene extends Phaser.Scene {
       seat.juice = addJuice(seat.juice, amount);
       this.refreshJuiceMeter();
       if (!was && canSpend(seat.juice, 'powerSwing')) {
-        this.pinUI(floatingText(this, HUD.JUICE.READY_X, HUD.JUICE.READY_Y, 'JUICE READY! ⚡', COLORS.gold, 22));
+        this.pinUI(floatingText(this, HUD.JUICE.READY_X, HUD.JUICE.READY_Y, 'BOOST READY! ⚡', COLORS.gold, 22));
       }
     } else {
       seat.juice = addJuice(seat.juice, amount);
@@ -1879,6 +1890,7 @@ export class GameScene extends Phaser.Scene {
     this.autoThrowTimer = undefined;
     this.charging = false;
     this.liveView.cancelCharge();
+    this.throwDecisionMs = 0;
     this.pendingThrow = undefined;
     this.pendingDive = false;
     this.pendingQueue = this.pendingHold = this.pendingSend = undefined;
@@ -2252,6 +2264,7 @@ export class GameScene extends Phaser.Scene {
   private clearPitchReview(): void {
     this.pitchReview?.destroy();
     this.pitchReview = undefined;
+    this.pitchReviewTip = '';
   }
 
   private clearRestingBall(): void {
@@ -2608,6 +2621,8 @@ export class GameScene extends Phaser.Scene {
   private showSwingChips(): void {
     this.swingChips?.destroy();
     this.swingChips = undefined;
+    // A batter who cannot swing has no menu. Leave their running boosts accessible.
+    this.showExtraBoosts = true;
     if (!this.localHumanBats()) return;
     const batter = this.swinger();
     this.batterIntro = true;
@@ -2630,10 +2645,16 @@ export class GameScene extends Phaser.Scene {
     if (batter.ability === 'crazy_bunt') {
       cards.push({ id: 'crazyBunt', icon: '🤪', label: 'CRAZY BUNT', gapBefore: true });
     }
+    // Lead with one earned boost. Turbo unlocks first. When Power
+    // becomes available the other choices live behind the labelled menu.
+    const extras = this.features.juice && this.features.pitchSelection &&
+      canSpend(this.deviceSeat().juice, 'powerSwing');
     this.swingChips = makeCardStack(this, {
       cards: cards.map(card => ({ ...card, tip: SWING_HINT[card.id] })),
       selectedId: this.swingType,
       moreFrom: 2,
+      moreLabel: extras ? 'MORE + ⚡BOOSTS' : 'MORE SWINGS',
+      onExpand: extras ? open => { this.showExtraBoosts = open; } : undefined,
       onSelect: (id) => {
         if (this.swingType === id) return;
         this.swingType = id as SwingType;
@@ -2818,13 +2839,17 @@ export class GameScene extends Phaser.Scene {
       row += 1;
       const container = boostButton(this, y, d.kind, d.armed, () => {
         if (!canSpend(this.deviceSeat().juice, d.kind)) return false;
+        if (this.livePlay) {
+          if (d.kind !== 'turboLegs' || !this.runningBoostAvailable() || !boostRunners(this.livePlay)) return false;
+        } else d.arm();
         this.deviceSeat().juice = spend(this.deviceSeat().juice, d.kind);
-        d.arm();
+        container.setData('armed', true);
         this.refreshJuiceMeter();
         audio.pop();
         if (d.kind === 'goldenGlove') audio.say('Glove on! Reach farther on the next play.', commentatorProfile('A'), 'flush');
         return true;
       });
+      container.setData('armed', d.armed).setData('boost', d.kind);
       root.add(container);
     }
     this.pinUI(root);
@@ -3100,7 +3125,7 @@ export class GameScene extends Phaser.Scene {
       geo: this.geo,
     });
     this.animateSwing(swing.kind === 'strike'); // same tick as the tap — no felt latency
-    this.showBandFeedback(band, timed);
+    this.showBandFeedback(band, timed, { error: errorMs, cursor, ball: plan.actual, inZone: plan.inZone });
     if (band === 'perfect') this.gainJuiceSeat(this.battingSeat(), 'perfectSwing', this.batter.ability);
 
     if (swing.kind !== 'inPlay') {
@@ -3646,9 +3671,9 @@ export class GameScene extends Phaser.Scene {
 
     // Armed juice spends modify THIS play's params only.
     let params = this.liveParams;
-    if (mode === 'offense' && this.armedTurbo) {
+    const turbo = mode === 'offense' && this.armedTurbo;
+    if (turbo) {
       this.armedTurbo = false;
-      params = { ...params, playerRunSpeed: params.playerRunSpeed * JUICE.TURBO_SPEED_MULT };
       floatingText(this, project(HOME).x, project(HOME).y - 80, '💨 TURBO LEGS!', COLORS.gold, 30);
     }
     if (mode === 'defense' && this.armedGlove) {
@@ -3680,6 +3705,7 @@ export class GameScene extends Phaser.Scene {
       geo: this.geo,
       alignment: this.fieldAlignment(),
     });
+    if (turbo) boostRunners(this.livePlay);
     this.hostCast({
       t: 'liveStart',
       mode,
@@ -3701,6 +3727,7 @@ export class GameScene extends Phaser.Scene {
     this.pendingHold = undefined;
     this.pendingQueue = undefined;
     this.charging = false;
+    this.throwDecisionMs = 0;
     // Fresh replay recording for this play.
     this.replayFrames = [];
     this.playHighlights = newHighlights();
@@ -3749,12 +3776,33 @@ export class GameScene extends Phaser.Scene {
       (this.activeLiveParams ?? this.liveParams).pickupRadius, this.holderAtInput);
   }
 
+  /** Wait until the ball is on the ground before inviting a spend. */
+  private runningBoostAvailable(): boolean {
+    const play = this.livePlay;
+    return this.matchType === 'solo' && !this.spectator && this.features.manualBaserunning &&
+      this.phase === 'running' && play?.phase === 'live' && play.mode === 'offense' &&
+      !play.flyCaught && play.ball.phase !== 'flight' &&
+      play.runners.some(r => r.done === null && !r.returning && r.to > r.from);
+  }
+
   /** Give one cue for the action the local player can take right now. */
   private updateCoach(): void {
     // These choices affect the next pitch or contact. Once play starts
     // they must not steal a drag or open the bullpen during a live throw.
     this.reliefBtn?.setVisible(!!this.pitchSelect);
-    this.spendChips?.setVisible(!this.livePlay && !this.reliefOverlay);
+    if (this.spendChips) {
+      const racing = this.runningBoostAvailable();
+      this.spendChips.setVisible((!this.livePlay || racing) && !this.reliefOverlay && !this.replaying);
+      // Keep confirmations in place even when the menu closes. The glove
+      // is the only defensive boost and always gets a direct tap.
+      const open = this.showExtraBoosts || !this.localHumanBats();
+      for (const chip of this.spendChips.list as Phaser.GameObjects.Container[]) {
+        chip.setVisible(racing
+          ? chip.getData('boost') === 'turboLegs' &&
+            (this.livePlay?.turbo || canSpend(this.deviceSeat().juice, 'turboLegs'))
+          : open || chip.getData('armed'));
+      }
+    }
     let text = '';
     let y = 146;
     let throwPower: number | undefined;
@@ -3782,9 +3830,17 @@ export class GameScene extends Phaser.Scene {
       } else if (this.phase === 'aiming' && !this.remoteActs()) {
         const cue = moundCue(this.autoThrowTimer?.getElapsed() ?? 0, this.features.pitchSelection, this.selectedPitch?.autoAim);
         this.ringShrink?.setScale(cue.scale).setStrokeStyle(5, cue.ready ? BALL_GREEN : COLORS.white);
-        this.ringTarget?.setAlpha(cue.late ? 0.35 : 1);
+        this.ringTarget?.setAlpha(cue.late ? 0.35 : 1)
+          .setFillStyle(cue.ready ? BALL_GREEN : COLORS.ink, cue.ready ? 1 : this.selectedPitch ? 0.6 : 0);
+        this.ringOutline?.setVisible(!cue.late);
+        if (!this.releasedManually && !cue.late && this.ringTarget) {
+          // Let the hand approach the ring and tap its edge on green.
+          // A timeout leaves this demonstration available next pitch.
+          const r = PLATE_VIEW.METER_RING.R;
+          const offset = cue.ready ? r : r * cue.scale;
+          this.demoHand.setVisible(true).setPosition(this.ringTarget.x, this.ringTarget.y + offset);
+        }
         text = cue.prompt;
-        y = HUD.STRIP.TOP - 38;
       } else if (this.pitchReview && this.viewMode === 'close') {
         text = this.pitchReviewTip;
       } else if (this.phase === 'running' && this.localHumanBats() && this.time.now < this.stealOffUntil) {
@@ -3811,8 +3867,8 @@ export class GameScene extends Phaser.Scene {
           } else {
             throwPower = 0;
             text = this.input.activePointer.isDown
-              ? `LIFT FIRST · THEN HOLD ${bagName(target)} TO THROW`
-              : `HOLD ${bagName(target)} NOW · LET GO IN GREEN`;
+              ? `LIFT FIRST · THEN TAP ${bagName(target)} TO THROW`
+              : `TAP ${bagName(target)} TO THROW · HOLD FOR POWER`;
           }
           this.liveView.aimCharge(target, this.charging && throwPower !== undefined
             ? throwBand(throwPower, this.throwErrorRisk()) : undefined);
@@ -3824,7 +3880,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (throwPower === undefined) this.liveView.releaseCharge();
-    else this.liveView.showThrowMeter(throwPower, this.throwErrorRisk(), y);
+    else this.liveView.showThrowMeter(throwPower, this.throwErrorRisk(), y,
+      this.charging ? 0 : this.throwDecisionMs / LIVE.THROW_DECISION_MS);
     const chip = this.coach;
     chip.container.setVisible(!!text);
     if (text && (text !== chip.label.text || this.coachY !== y)) {
@@ -3855,6 +3912,19 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (!this.livePlay || this.livePlay.phase === 'done') return;
+
+    // A solo pickup gets one short decision beat before the race resumes.
+    // Keep the charge meter live. A release or a deliberate carry resumes
+    // immediately, without advancing the ball or runners by the waiting time.
+    if (this.throwDecisionMs > 0) {
+      const carrying = !this.charging && this.input.activePointer.isDown &&
+        this.holderAtInput === this.livePlay.ball.heldBy && this.steeringNow();
+      if (!this.pendingThrow && !carrying) {
+        this.throwDecisionMs = Math.max(0, this.throwDecisionMs - delta);
+        return;
+      }
+      this.throwDecisionMs = 0;
+    }
 
     const inputs: LiveInputs = {};
     if (this.phase === 'fielding') {
@@ -3898,6 +3968,9 @@ export class GameScene extends Phaser.Scene {
       this.activeLiveParams ?? this.liveParams,
       () => Math.random()
     );
+    if (this.matchType === 'solo' && !this.spectator && throwDecision(this.livePlay)) {
+      this.throwDecisionMs = LIVE.THROW_DECISION_MS;
+    }
     // Record the frame for a possible 📼 (positions only — never inputs).
     if (this.features.replay && this.replayFrames.length < FX.REPLAY.MAX_FRAMES) {
       this.replayFrames.push(snapshotLive(this.livePlay));
@@ -3915,13 +3988,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.livePlay.phase === 'done') {
-      if (
-        this.features.replay &&
-        !this.replayed &&
-        this.replayFrames.length > 12 &&
-        isReplayWorthy(this.playHighlights)
-      ) {
-        this.startReplay();
+      const label = autoReplayLabel(this.playHighlights, this.livePlay.runs);
+      if (this.features.replay && !this.replayed && this.replayFrames.length > 12 && label) {
+        this.startReplay(label);
       } else {
         this.settleLivePlay();
       }
@@ -3931,7 +4000,7 @@ export class GameScene extends Phaser.Scene {
   // --- 📼 Instant replay ----------------------------------------------------
 
   /** Roll the tape: slow-motion playback of the recorded play, then settle. */
-  private startReplay(): void {
+  private startReplay(label: string): void {
     this.replaying = true;
     this.replayed = true;
     const clip = replayWindow(this.replayFrames[0].t, this.replayFrames[this.replayFrames.length - 1].t, this.highlightAt);
@@ -3943,12 +4012,11 @@ export class GameScene extends Phaser.Scene {
     // Out/scored runners faded during the live play — bring everyone back.
     this.coach.container.setVisible(false);
     this.liveView.restoreRunnersForReplay();
-    // Letterbox bars + the ribbon, pinned over everything.
+    // Explain the highlight above the field. Leave the score strip uncovered.
     const chrome = this.add.container(0, 0).setDepth(96);
     chrome.add(this.add.rectangle(GAME_WIDTH / 2, 24, GAME_WIDTH, 48, COLORS.ink, 0.9));
-    chrome.add(this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT - 24, GAME_WIDTH, 48, COLORS.ink, 0.9));
     const call = this.replayThrow;
-    const title = call && call.at >= clip.start && call.at <= clip.end ? `REPLAY · ${call.label}` : 'INSTANT REPLAY';
+    const title = call && call.at >= clip.start && call.at <= clip.end ? `REPLAY · ${call.label}` : `REPLAY · ${label}`;
     const tag = this.add
       .text(GAME_WIDTH / 2, 24, `📼 ${title} · TAP TO SKIP`, {
         fontFamily: 'Arial Black, Arial, sans-serif',
@@ -4047,6 +4115,9 @@ export class GameScene extends Phaser.Scene {
             this.statEvents.push({ t: 'run', kid: e.runner });
           }
           break;
+        case 'diveMiss':
+          this.playHighlights.sawDive = false;
+          break;
         case 'dive':
           this.playHighlights.sawDive = true;
           break;
@@ -4060,6 +4131,11 @@ export class GameScene extends Phaser.Scene {
   private settleLivePlay(): void {
     const s = this.livePlay!;
     const outcome = finishLivePlay(s);
+    // Do not flash this batter's spent boosts back up between plays.
+    if (s.mode === 'offense') {
+      this.spendChips?.destroy();
+      this.spendChips = undefined;
+    }
     this.livePlay = undefined;
     this.phase = 'resolving';
 
@@ -4427,9 +4503,14 @@ export class GameScene extends Phaser.Scene {
   private startPitchMeter(): void {
     this.phase = 'aiming';
     this.threw = false;
-    if (this.selectedPitch) this.showPitchAim(this.selectedPitch.target);
-    // The throw meter rings the rig's distant pitcher (your kid on the hill).
-    const rp = this.rig.releasePoint;
+    // Keep both taps in one place. Timing-only play has no chosen square.
+    const rp = this.selectedPitch ? plateToScreen(this.selectedPitch.target) : this.rig.releasePoint;
+    if (this.selectedPitch) {
+      this.zoneGfx?.destroy();
+      this.zoneGfx = zoneOutline(this, 1, zoneScaleFor(this.cpuBatter));
+    }
+    this.ringOutline = this.add.circle(rp.x, rp.y, PLATE_VIEW.METER_RING.R)
+      .setStrokeStyle(9, COLORS.ink).setDepth(PLATE_VIEW.DEPTH + 3);
     this.ringTarget = this.add
       .circle(rp.x, rp.y, PLATE_VIEW.METER_RING.R)
       .setStrokeStyle(4, COLORS.gold)
@@ -4447,21 +4528,22 @@ export class GameScene extends Phaser.Scene {
   private onThrow(idle = false): void {
     if (this.phase !== 'aiming' || this.threw) return;
     this.threw = true;
+    if (!idle) this.releasedManually = true;
     const { band, error, automatic } = pitchRelease(idle ? undefined : this.autoThrowTimer?.getElapsed() ?? 0);
     if (this.features.pitchSelection && this.selectedPitch) {
       this.resolvePlayerPitchPlan(this.selectedPitch.kind, this.selectedPitch.target, band, error, automatic);
     } else {
-      this.resolvePlayerPitch(band, automatic);
+      this.resolvePlayerPitch(band, automatic, error);
     }
   }
 
   /** Public for the same headless/dev driving as resolvePlayerSwing. */
-  resolvePlayerPitch(band: PitchBand, automatic = false): void {
+  resolvePlayerPitch(band: PitchBand, automatic = false, errorMs?: number): void {
     this.phase = 'resolving';
     this.autoThrowTimer?.remove();
     this.autoThrowTimer = undefined;
     this.clearPitchVisuals();
-    this.showPitchFeedback(band, automatic);
+    this.showPitchFeedback(band, automatic, errorMs);
     this.pitcherWindup();
     // Net guest: the meter resolved HERE — ship it; the host launches.
     if (this.matchType === 'net' && this.netRole === 'guest') {
@@ -4509,7 +4591,7 @@ export class GameScene extends Phaser.Scene {
       this.pitchSelect?.destroy();
       this.pitchSelect = undefined;
       this.clearPitchVisuals();
-      this.showPitchFeedback(band, automatic);
+      this.showPitchFeedback(band, automatic, errorMs);
       this.pitcherWindup();
       this.guestSend({ t: 'pitchPlan', kind, target, band, errorMs: err });
       return;
@@ -4533,7 +4615,7 @@ export class GameScene extends Phaser.Scene {
     this.pitchSelect?.destroy(); // headless callers can skip the menu
     this.pitchSelect = undefined;
     this.clearPitchVisuals();
-    this.showPitchFeedback(band, automatic);
+    this.showPitchFeedback(band, automatic, errorMs);
     this.pitcherWindup();
 
     // A tired arm throws with a sagged effective stat — more scatter.
@@ -4576,7 +4658,8 @@ export class GameScene extends Phaser.Scene {
               band,
               rampedCpuBatter(this.cpuBatter, this.ramp),
               () => Math.random(),
-              batterMustChase(fseat.pitcher!, plan.kind)
+              batterMustChase(fseat.pitcher!, plan.kind),
+              { pitcher: fseat.pitcher!, strikes: this.halfState.count.strikes }
             ),
             lateSwingChance(fseat.pitcher!, heater),
             () => Math.random()
@@ -4663,6 +4746,17 @@ export class GameScene extends Phaser.Scene {
           this.pitchReview = this.zoneGfx;
           this.pitchReviewTip = review;
           this.zoneGfx = undefined;
+          if (review && this.pitchReview) {
+            // Trace the actual miss back to gold, even after the catcher
+            // tosses the ball away. No second ball and no extra text.
+            const aim = plateToScreen(plan.target);
+            const r = PLATE_VIEW.REST_BALL.R;
+            this.pitchReview
+              .lineStyle(6, COLORS.ink).lineBetween(aim.x, aim.y, end.x, end.y)
+              .lineStyle(3, COLORS.gold).lineBetween(aim.x, aim.y, end.x, end.y)
+              .lineStyle(7, COLORS.ink).strokeCircle(end.x, end.y, r + 4)
+              .lineStyle(4, COLORS.red).strokeCircle(end.x, end.y, r + 4);
+          }
         }
         this.settleCpuPitch(cpuPlan, plan.actual);
       },
@@ -5528,10 +5622,12 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private showPitchFeedback(band: PitchBand, automatic: boolean): void {
+  private showPitchFeedback(band: PitchBand, automatic: boolean, errorMs?: number): void {
+    // Only an actual tap gives us a direction. Band-only callers have none.
+    const good = !errorMs ? 'GOOD TIMING!' : errorMs < 0 ? 'GOOD · A BIT EARLY' : 'GOOD · A BIT LATE';
     const map: Record<PitchBand, { label: string; color: number }> = {
       perfect: { label: 'GREAT TIMING!', color: COLORS.gold },
-      good: { label: 'GOOD!', color: 0x3fae6b },
+      good: { label: good, color: 0x3fae6b },
       weak: { label: 'ok', color: 0xff8c42 },
       wild: { label: 'WILD!', color: COLORS.red },
     };
@@ -5654,8 +5750,8 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private showBandFeedback(band: SwingBand, timed = band): void {
-    const { label, grade } = swingCue(timed, band);
+  private showBandFeedback(band: SwingBand, timed = band, read?: SwingRead): void {
+    const { label, grade } = swingCue(timed, band, read);
     const colors = { perfect: COLORS.gold, good: 0x3fae6b, weak: 0xff8c42, miss: COLORS.red };
     // Contact cuts to the wide field immediately. Keep the timing grade
     // above both the strike zone and the first/third-base controls.
@@ -5854,7 +5950,8 @@ export class GameScene extends Phaser.Scene {
     this.chargeBase = this.nearestBaseTo(this.lastPointer);
     this.liveView.aimCharge(this.chargeBase);
     const held = this.time.now - this.chargeStart;
-    const power = Math.min(1, Math.max(0.2, held / LIVE.THROW_METER_MS));
+    const power = this.matchType === 'solo' ? releasePower(held)
+      : Math.min(1, Math.max(0.2, held / LIVE.THROW_METER_MS));
     this.pendingThrow = { base: this.chargeBase, power };
     this.liveView.markThrowAim(this.chargeBase);
     this.charging = false;

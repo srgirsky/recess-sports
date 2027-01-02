@@ -19,7 +19,7 @@
 //     can change.
 //
 // Geometry and material are module-level singletons on purpose: thirty bats
-// are thirty cheap meshes over ONE geometry and ONE toon material, matching
+// are thirty cheap meshes over ONE geometry and a material per team, matching
 // the "materials are shared by slot+colour" budget rule in `materials/`.
 // ---------------------------------------------------------------------------
 
@@ -245,6 +245,20 @@ export function attachTeamBandProp(view: {
     oppositeCuff.set(holder, other);
   }
   return holder;
+}
+
+/**
+ * A batter's torso often hides both cuffs. Paint the equipment the camera
+ * can see, without touching any model materials, poses or draw counts.
+ * Only swap these references at dress time. Draft kids keep the wood bat
+ * and leather mitt, and the palm stays leather even during a game.
+ */
+export function paintTeamGear(root: Object3D, colorHex: number | null): void {
+  const bat = root.getObjectByName(BAT_PROP_NAME) as Mesh | undefined;
+  const shell = root.getObjectByName(GLOVE_PROP_NAME)?.children[0] as Mesh | undefined;
+  const team = colorHex === null ? null : bandParts(colorHex).material;
+  if (bat) bat.material = team ?? sharedParts().material;
+  if (shell) shell.material = team ?? sharedGloveParts().material;
 }
 
 /** Dress (or undress) an attached band in a team colour. */

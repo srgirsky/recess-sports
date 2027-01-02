@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { Bone, Box3, Vector3, type Object3D } from 'three';
 import { ROSTER } from '../../data/characters';
 import { ProxyCharacter } from './ProxyCharacter';
-import { BAT_ANCHOR_BONE, BAT_LENGTH_FT, BAT_PROP_NAME, BIG_BAT_SCALE, HELMET, HELMET_PROP_NAME, TASSELS, TASSEL_PROP_NAME, attachSignatureProp, GLOVE_ANCHOR_BONE, TEAM_BAND_ANCHOR_BONE, attachBatProp, attachGloveProp, attachTeamBandProp, paintTeamBand } from './props';
+import { BAT_ANCHOR_BONE, BAT_LENGTH_FT, BAT_PROP_NAME, BIG_BAT_SCALE, HELMET, HELMET_PROP_NAME, TASSELS, TASSEL_PROP_NAME, attachSignatureProp, GLOVE_ANCHOR_BONE, TEAM_BAND_ANCHOR_BONE, attachBatProp, attachGloveProp, attachTeamBandProp, paintTeamBand, paintTeamGear } from './props';
 import { AnimationDirector } from './AnimationDirector';
 import { buildProceduralClips } from './proceduralClips';
 import type { Mesh } from 'three';
@@ -95,6 +95,28 @@ describe('attachGloveProp', () => {
     expect(glove.visible).toBe(false);
     dir.dispose();
   });
+});
+
+it('gives teammates matching equipment while keeping their own uniforms and restoring bare draft props', () => {
+  const kids = ROSTER.slice(0, 3).map(c => new ProxyCharacter(c.visual));
+  const bats = kids.map(k => attachBatProp(k) as Mesh);
+  const mitts = kids.map(k => attachGloveProp(k)!.children as Mesh[]);
+  const identity = kids[0].mesh.material;
+  const wood = bats[0].material;
+  const leather = mitts[0][0].material;
+  const palm = mitts[0][1].material;
+  kids.forEach((k, i) => paintTeamGear(k.root, i === 2 ? 0xff924a : 0x43b56f));
+  expect(bats[0].material).not.toBe(wood);
+  expect(bats[0].material).toBe(bats[1].material);
+  expect(bats[0].material).toBe(mitts[0][0].material);
+  expect(bats[0].material).not.toBe(bats[2].material);
+  expect(mitts[0][1].material).toBe(palm);
+  expect(kids[0].mesh.material).toBe(identity);
+  paintTeamGear(kids[0].root, null);
+  expect(bats[0].material).toBe(wood);
+  expect(mitts[0][0].material).toBe(leather);
+  expect(bats[1].material).not.toBe(wood);
+  for (const kid of kids) kid.dispose();
 });
 
 describe('attachTeamBandProp', () => {

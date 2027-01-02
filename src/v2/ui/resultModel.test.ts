@@ -44,6 +44,7 @@ describe('★ the verdict is the PLAYER’S, not the scoreboard’s', () => {
 
       // The same game, read from two sides: the runs swap, and so does who won.
       expect(away.yourRuns).toBe(g.awayScore);
+      expect(away.mvpHits).toBe(away.mvpId ? g.lines[away.mvpId].h : 0);
       expect(away.homers).toBe(away.homerId ? g.lines[away.homerId].hr : 0);
       expect(away.strikeouts).toBe(away.strikeoutId ? g.lines[away.strikeoutId].k : 0);
       expect(home.yourRuns).toBe(g.homeScore);
@@ -151,4 +152,15 @@ it('spotlights a kid from the local side even when the opponent swept all the aw
   expect(model.yourStarId).toBe(ORDER[0]);
   expect(resultModel(only, { ...TEAMS, you: 'home' }, ORDER, ORDER.slice(9, 18)).yourStarId).toBe(ORDER[14]);
   expect(resultModel(only, { ...TEAMS, you: 'away' }, ORDER).yourStarId).toBeNull();
+});
+
+it('shows the local star’s contribution even when the other team wins MVP', () => {
+  const game = { ...GAMES[0], lines: {
+    [ORDER[14]]: { ab: 3, h: 3, r: 1, hr: 1, k: 3 },
+    [ORDER[0]]: { ab: 2, h: 1, r: 0, hr: 0, k: 0 },
+  } };
+  const star = (side: 'away' | 'home', start: number) =>
+    resultModel(game, { ...TEAMS, you: side }, ORDER, ORDER.slice(start, start + 9));
+  expect(star('away', 0).yourStarStat).toBe('1 HIT');
+  expect(star('home', 9).yourStarStat).toBeUndefined();
 });

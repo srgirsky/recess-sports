@@ -62,9 +62,9 @@ export function classicTips(
     ? 'Move the blue dot into the gold circle. Tap there when the white ring meets it.'
     : 'Tap when the white ring meets the gold one. Let a red pitch go.'];
   const pitch: Tip = ['⚾ Pitch', features.pitchSelection
-    ? 'Pick a pitch. Tap a square in the box. Tap again when the rings meet.'
-    : 'Tap when the white ring meets the gold one.'];
-  const field: Tip = ['🧤 Field and throw', 'Your fielder chases the ball. Drag to the ring or ball to help. Lift to stop steering. With the ball, hold a base and let go in the green.'];
+    ? 'Pick a pitch. Tap a square, then tap again when the shrinking ring turns green.'
+    : 'Tap when the shrinking ring turns green.'];
+  const field: Tip = ['🧤 Field and throw', 'Your fielder chases the ball. Drag to the ring or ball to help. Lift to stop steering. Tap a base to throw. For power, hold a base and let go in the green.'];
   const run: Tip = ['👟 Run', features.manualBaserunning
     ? 'Tap the path to second before you reach first. Tap first to cancel. Tap the old base to turn back.'
     : 'Tap to run to the next base.'];
@@ -82,19 +82,19 @@ export function classicTips(
       ['🤏 Bunt', 'Tap the ball a short way to help a runner.']
     );
     if (features.steals) tips.push(['💨 Steal', 'Tap Steal, then let the pitch go. If you hit a fair ball, normal running takes over.']);
-    if (features.juice && !waits) tips.push(['⚡ Power', 'Spend juice for a harder hit.']);
+    if (features.juice && !waits) tips.push(['⚡ Power', 'Tap Power for a harder hit when the ball comes.']);
     if (features.juice) tips.push(
       ['💨 Turbo', 'Run faster on your next play.'],
       ['🧢 Rally', 'Your team gets more time to swing until you change sides.']
     );
   } else {
     tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
-    tips.push(['⚾ Throw now', 'Hold the green base right away. If you wait for the auto throw, the runner may already be safe.' + (features.errors ? ' Fielding mistakes can send a throw wide.' : '')]);
+    tips.push(['⚾ Throw now', 'Tap the green base right away. If you wait for the auto throw, the runner may already be safe.' + (features.errors ? ' Fielding mistakes can send a throw wide.' : '')]);
     tips.push(['⚾ Auto pitch', features.pitchSelection
       ? `Each pitch gets ${FLOW.PITCH_CLOCK_MS / 1000} seconds to aim. At zero we aim for the middle. Miss the tap? Your pitcher throws for you.`
       : 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);
     if (features.pitchSelection) tips.push(
-      ['🎯 Aim', 'Gold shows your aim. Early or late taps and wobbly arms can miss. The middle is safest.'],
+      ['🎯 Aim', 'Gold shows your aim. Red shows where a missed pitch went. Even a good tap can drift. The middle is safest.'],
       ['💨 Fast or 🐢 Slow', 'Try a fast pitch, then a slow one to fool the batter.'],
       ['🌙 Curve or 🌀 Screw', 'These pitches bend in opposite directions.'],
       ['🚶 Walk', 'Tap More, then Walk to give the batter first base.'],
@@ -110,7 +110,11 @@ export function classicTips(
       ['⚡ Crazy', 'Make the ball wiggle on the way in.']
     );
   }
-  if (features.juice) tips.splice(2, 0, ['⚡ Juice', 'Good plays fill the bar. A lock means you need more juice. The number is the cost.']);
+  if (features.juice) tips.splice(2, 0, ['⚡ Juice', (role === 'bat' || role === 'run') && !waits && features.swingChoice && !bunts
+    ? 'Good plays fill your bar. Tap a boost to spend juice. Tap More for extra choices.'
+    : role === 'pitch' || role === 'field'
+      ? 'Good plays fill your bar. Tap a boost to spend juice. Locked pitches need more.'
+      : 'Good plays fill your bar. Tap a boost to spend juice.']);
   for (const kid of kids) {
     if ((waits || blind || bunts) && kid.id === batter?.id) continue;
     const tip = traitTip(kid);

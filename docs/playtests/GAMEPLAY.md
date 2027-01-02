@@ -96,6 +96,18 @@ including behavior seen only with a clock driver or a simulated device.
 | 85 | Classic | Start muted. Identify who can make fielding mistakes before opening Help. Turn mistakes off, disable pitch aiming, restore it and toggle swing aiming. Check Easy, Hard, Watch, Practice and Reset. Compare the visible state with actual controls during play. Check both nearby question marks with sound on. |
 | 86 | 3D | Before opening Help, name the selected difficulty and its effect, game length, jersey, logo and field. Change parks and return to Team. Recheck the same choices on a short phone screen. |
 | 87 | 3D | Field a solo grounder. Wait 700 ms after possession, tap second and follow the ball to the receiver. Repeat with an early touch on the field, an early tap on the diamond and no input. Check the countdown, runner positions and actual destinations. Try a relay to an open base. |
+| 88 | Classic | Draft one kid manually. Earn a boost, open and close More, then arm a boost. Check that the active choice stays visible and the menu never swings the bat. |
+| 89 | Classic | Tap a corner pitch twice without moving. Follow a miss from aim to crossing. Swing on both sides of the green window and deliberately miss high and low. Check which way the game tells you to adjust. |
+| 90 | Classic | Let a fielder pick up a grounder with a runner moving. Wait half a second and tap a bag. Compare with charging, carrying and doing nothing. Watch for a visible throw and its result. An ordinary wall single should leave play uninterrupted. |
+| 91 | 3D | Identify each side before the pitch and again after contact. Watch the opener, take a strike and predict who bats next at the break. Explain both stat lines and the base a pre-pitch throw will target. |
+| 92 | 3D | Pick first from deep left with a weak arm. Follow the choice until the runner is safe. Explain any change of target. Compare with a reachable throw and check the glove is visible before the out call. |
+| 93 | 3D | Use Help, change the team color and logo and go back. Confirm the badge, difficulty and innings. Check the park picker and return without losing changes. |
+| 94 | 3D | Try a big batter in portrait and landscape. Track the ball from the hand to the box. On defense, wait out a call before timing the eight seconds. Pick a Curve, try the blue center target and then deliberately aim wide. |
+| 95 | 3D | Follow a sharp chop that hops over first. The initial marker should point toward a fielder who can reach the ball at glove height. Compare with a real pop fly and a routine roller. |
+| 96 | Classic | Start Dev on the mound. Mix good and perfect releases with two strikes, then compare with another pitcher. Note how many balls reach a fielder. Check a fly out, a force and both team names on the final score. |
+| 97 | Classic | Hit the wall against an ordinary center fielder. Watch for a cutoff and a safe first base. Compare a strong arm and a shallow grounder. Check the automatic run to first, then queue and cancel second. |
+| 98 | Classic | With enough juice, let a liner drop. Tap Turbo twice during the run. Check that the runners speed up without jumping, the meter drops once, and the next batter starts without a boost. Repeat with Turbo bought before the pitch. |
+| 99 | 3D | Throw from the outfield to first, then watch a relay. Track the baseball and ring from the hand through mid-flight to the receiver. Check the replay and confirm there is no jump from the pickup spot to the bag. |
 
 ## First-look UI review
 
@@ -117,6 +129,13 @@ checklist out of sight. Record where they hesitate, what they expect a tap to
 do, which cues they notice and whether they recover without help. Compare
 findings with the checklist after the session. Track new issues with their
 own reproduction steps. A browser run cannot establish comprehension.
+
+After each game, ask whether they want another turn and why. Record the
+moment they would replay, the first confusing action and any stretches
+without a decision. Retest reported problems on a revised build with a
+fresh reviewer who has not seen the changes. Compare concrete examples
+alongside ratings. Record use of clock stepping, mute or automation that
+could change perceived difficulty, pace or personality.
 
 Use the [playtest protocol](PROTOCOL.md) for testing with children and for
 deciding whether a held feature can ship.

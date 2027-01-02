@@ -25,19 +25,20 @@ describe('MatchupTally', () => {
   it('keeps the official-at-bat rule: a walk is not one', () => {
     const t = new MatchupTally();
     t.onEvent(pa('kid', 'arm', 'walk'));
-    expect(t.lines('kid', 'arm').batter).toBe('FIRST AT-BAT');
-    expect(t.lines('kid', 'arm').pitcher).toBe('0 K · 1 BB');
+    expect(t.lines('kid', 'arm').batter).toBe('UP TO BAT');
+    expect(t.lines('kid', 'arm').pitcher).toBe('0 STRIKEOUTS · 1 WALK');
     t.onEvent(pa('kid', 'arm', 'hit'));
     t.onEvent(pa('kid', 'arm', 'out'));
-    expect(t.lines('kid', 'arm').batter).toBe('1 FOR 2 TODAY');
+    expect(t.lines('kid', 'arm').batter).toBe('1 HIT IN 2 TRIES');
   });
 
   it('resets to a fresh day', () => {
     const t = new MatchupTally();
     t.onEvent(pa('kid', 'arm', 'k'));
+    expect(t.lines('kid', 'arm')).toEqual({ batter: '0 HITS IN 1 TRY', pitcher: '1 STRIKEOUT · 0 WALKS' });
     t.reset();
-    expect(t.lines('kid', 'arm').batter).toBe('FIRST AT-BAT');
-    expect(t.lines('kid', 'arm').pitcher).toBe('0 K · 0 BB');
+    expect(t.lines('kid', 'arm').batter).toBe('UP TO BAT');
+    expect(t.lines('kid', 'arm').pitcher).toBe('0 STRIKEOUTS · 0 WALKS');
   });
 
   // A whole game under full-suite CPU contention outruns the 5s default —
@@ -62,7 +63,7 @@ describe('MatchupTally', () => {
       const line = result.lines[id];
       const ab = line?.ab ?? 0;
       const h = line?.h ?? 0;
-      const want = ab === 0 ? 'FIRST AT-BAT' : `${h} FOR ${ab} TODAY`;
+      const want = ab === 0 ? 'UP TO BAT' : `${h} ${h === 1 ? 'HIT' : 'HITS'} IN ${ab} ${ab === 1 ? 'TRY' : 'TRIES'}`;
       expect(t.lines(id, id).batter, `batter line for ${id}`).toBe(want);
     }
   });

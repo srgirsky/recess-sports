@@ -14,6 +14,8 @@ import { actualThrow } from './playGuidance';
 import type { SimEvent } from '../sim/game';
 import { CALLOUT_TOTAL_MS, calloutKeyframes, playCalloutFor, type PlayCalloutModel } from './playCalloutModel';
 
+export const OUT_LEAD_MS = 450;
+
 export class PlayCallouts {
   readonly root = document.createElement('div');
   private readonly label = document.createElement('div');
@@ -36,10 +38,12 @@ export class PlayCallouts {
     const model = playCalloutFor(e, travelSec, windowMult, undercut);
     if (!model) return;
     if (e.t === 'story' && e.beat === 'wrongBase' && fielder) model.detail = e.toBase ? actualThrow(fielder, e.toBase) : `${fielder.toUpperCase()} MIXED IT UP`;
-    this.show(model);
+    // Let the child see the glove before the verdict covers it. This
+    // comes out of the existing field hold, on the same pausable clock.
+    this.show(model, e.t === 'contact' && model.kind === 'out' ? OUT_LEAD_MS : 0);
   }
 
-  show(model: PlayCalloutModel): void {
+  show(model: PlayCalloutModel, delayMs = 0): void {
     this.label.textContent = model.label;
     const detail = model.detail;
     this.detail.textContent = detail ?? '';
@@ -51,7 +55,7 @@ export class PlayCallouts {
     this.anim = this.root.animate(calloutKeyframes(Number.isFinite(motion) ? motion : 1), { duration: CALLOUT_TOTAL_MS, fill: 'both' });
     this.anim.pause();
     this.anim.currentTime = 0;
-    this.startedAt = this.lastNow;
+    this.startedAt = this.lastNow + delayMs;
   }
 
   get visible(): boolean {

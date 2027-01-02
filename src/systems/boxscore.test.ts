@@ -99,15 +99,15 @@ describe('playerOfTheGame', () => {
 
 describe('highlights', () => {
   it('identifies strikeouts as pitching credit', () => {
-    expect(highlights({ ...EMPTY_BOX, k: 3 })).toEqual(['3 K THROWN']);
+    expect(highlights({ ...EMPTY_BOX, k: 3 })).toEqual(['STRUCK OUT 3']);
   });
   it('leads with the biggest thing, pluralised', () => {
     const box = foldBox({}, [hit('a', 4, 1), hit('a', 4, 1), hit('a', 2)]);
-    expect(highlights(box.a)).toEqual(['2 HOMERS', 'DOUBLE', '2 RBI']);
+    expect(highlights(box.a)).toEqual(['2 HOMERS', 'DOUBLE', 'SENT 2 HOME']);
   });
 
   it('falls back to the hit line', () => {
     const box = foldBox({}, [hit('a', 1)]);
-    expect(highlights(box.a)).toEqual(['1-FOR-1']);
+    expect(highlights(box.a)).toEqual(['1 HIT IN 1 TRY']);
   });
 });

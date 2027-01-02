@@ -26,6 +26,7 @@ import type { PlayState } from '../sim/play';
 import { FIELD_POSITIONS, HOME, basePos } from '../sim/field';
 import { shiftedPost } from '../sim/shifts';
 import { DEFENSE } from '../sim/params';
+import { G } from '../sim/units';
 import { isSettled, remainingFt, runnerPos } from '../sim/runners';
 import { cloneState, sampleAt, stepFlight, type BallState } from '../sim/flight';
 import type { KidView } from './CharacterModel';
@@ -56,6 +57,8 @@ export interface FrameViewOptions {
   readability?: boolean;
   /** Human placement, including misses; absent for CPU batting. */
   batAimHeightFt?: number;
+  /** Stage the catcher to the side of the closer batting camera. */
+  battingView?: boolean;
   /** True only when this live half routes human input to the defence. */
   fieldingFocus?: boolean;
   /**
@@ -105,7 +108,7 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
     refs.ball.parent?.worldToLocal(palm);
     if (held) refs.ball.position.copy(palm);
     else if (play.throw && throwBallOrigins.get(refs)?.releasedAtSec !== play.throw.releasedAtSec) {
-      throwBallOrigins.set(refs,{releasedAtSec:play.throw.releasedAtSec,offset:palm.sub(refs.ball.position)});
+      throwBallOrigins.set(refs,{releasedAtSec:play.throw.releasedAtSec,offset:palm.sub(new Vector3(play.throw.from.x, DEFENSE.CATCH_CENTRE_FT, play.throw.from.z))});
     }
   }
   if (!play.throw) {
@@ -115,7 +118,7 @@ function applyThrowBall(refs: SceneRefs, play: PlayState): void {
   }
   const origin=throwBallOrigins.get(refs);
   if (origin?.releasedAtSec !== play.throw.releasedAtSec) return;
-  const progress=(play.elapsedSec-play.throw.releasedAtSec)/(play.throw.arrivesAtSec-play.throw.releasedAtSec);
+  const progress=throwProgress(play);
   const t=Math.min(1,Math.max(0,progress*4));
   refs.ball.position.addScaledVector(origin.offset,1-t*t*(3-2*t));
 }
@@ -142,7 +145,7 @@ export function applyFrame(
     // first thing watching the page found: with no live `PlayState` the view
     // drew nobody but the batter, so the park was empty until contact and full
     // afterwards. A fielder is on the field the whole time.
-    applyIdleDefence(refs, frame, protectedIds, view.batAimHeightFt, view.stealRun);
+    applyIdleDefence(refs, frame, protectedIds, view);
     if (frame.phase === 'pitch' && frame.pitch) applyPitch(refs, frame, pitchElapsedSec);
     else if (frame.phase === 'windup' && view.pickoffThrow && view.pickoffThrow.frac >= 0) applyPickoffBall(refs, view.pickoffThrow);
     else if (frame.phase === 'windup') restBall(refs);
@@ -303,8 +306,7 @@ function applyIdleDefence(
   refs: SceneRefs,
   frame: LiveFrame,
   protectedIds: ReadonlySet<string>,
-  batAimHeightFt?: number,
-  stealRun?: FrameViewOptions['stealRun']
+  { batAimHeightFt, stealRun, battingView }: FrameViewOptions
 ): void {
   for (const [id, pos] of Object.entries(frame.defence)) {
     const kid = refs.kids.get(id);
@@ -312,7 +314,7 @@ function applyIdleDefence(
     const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
     // Open a clear receiving lane for the plate camera. This is only
     // staging while at the plate. The sim's post owns every live play.
-    const x = pos === 'C' ? at.x + 0.85 : at.x;
+    const x = pos === 'C' ? at.x + (battingView ? 1.8 : 0.85) : at.x;
     kid.setPosition(x, at.z);
     kid.setFacing(Math.atan2(HOME.x - x, HOME.z - at.z));
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post
@@ -420,6 +422,29 @@ function applyIdleDefence(
 /** The clip the catcher holds between pitches; `catcherSquat.test.ts` measures it. */
 export const CATCHER_STANCE = 'catcher_squat' satisfies AnimName;
 
+function throwProgress(play: PlayState): number {
+  const flight = play.throw!;
+  const duration = flight.arrivesAtSec - flight.releasedAtSec;
+  return duration <= 0 ? 1 : Math.min(1, Math.max(0, (play.elapsedSec - flight.releasedAtSec) / duration));
+}
+
+/** While a throw is in flight the reducer leaves the loose ball at the
+ * pickup. Draw the equal-height projectile solved by throwFlightSec using
+ * its actual endpoints and clock, including throws to the cutoff. */
+function placeLiveBall(ball: Object3D, play: PlayState): void {
+  const flight = play.throw;
+  if (!flight) {
+    ball.position.copy(play.ball.p);
+    return;
+  }
+  const from = flight.from;
+  const to = flight.target.kind === 'base' ? basePos(flight.target.base) : flight.target.at;
+  const f = throwProgress(play);
+  const duration = flight.arrivesAtSec - flight.releasedAtSec;
+  const arc = G * duration * duration * f * (1 - f) / 2;
+  ball.position.set(from.x + (to.x - from.x) * f, DEFENSE.CATCH_CENTRE_FT + arc, from.z + (to.z - from.z) * f);
+}
+
 /** A ball in play: nine fielders, the runners, and the ball itself. */
 function applyLive(
   refs: SceneRefs,
@@ -427,7 +452,7 @@ function applyLive(
   protectedIds: ReadonlySet<string>,
   holdElapsedSec?: number
 ): void {
-  refs.ball.position.set(play.ball.p.x, play.ball.p.y, play.ball.p.z);
+  placeLiveBall(refs.ball, play);
   // The home-run trot: choreography for a play the sim has already scored.
   // Positions come from the cue instead of the runner's frozen leg; the
   // `PlayState` itself is read and never written, as everything here is.

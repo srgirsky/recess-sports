@@ -55,12 +55,12 @@ interface ResultData {
 
 /** The box-score columns, left to right: header + how to read a line. */
 const BOX_COLS: Array<{ head: string; val: (l: BoxLine) => number }> = [
-  { head: 'AB', val: (l) => l.ab },
-  { head: 'H', val: (l) => l.h },
-  { head: 'HR', val: (l) => l.hr },
-  { head: 'RBI', val: (l) => l.rbi },
-  { head: 'R', val: (l) => l.r },
-  { head: 'K thrown', val: (l) => l.k },
+  { head: 'Tries', val: (l) => l.ab },
+  { head: 'Hits', val: (l) => l.h },
+  { head: 'Home\nruns', val: (l) => l.hr },
+  { head: 'Sent\nhome', val: (l) => l.rbi },
+  { head: 'Runs', val: (l) => l.r },
+  { head: 'Batters\nstruck out', val: (l) => l.k },
 ];
 
 export class ResultScene extends Phaser.Scene {
@@ -114,8 +114,9 @@ export class ResultScene extends Phaser.Scene {
 
     // Away on the left, home on the right, labelled from THIS device's seat —
     // a net game has no CPU, and the guest's own runs are the right-hand ones.
-    const scoreLine =
-      data.matchType === 'net'
+    const scoreLine = !passplay && data.awayIdentity && data.homeIdentity
+      ? `${teamName(data.awayIdentity)} ${data.playerScore}   —   ${data.aiScore} ${teamName(data.homeIdentity)}`
+      : data.matchType === 'net'
         ? netGuest
           ? `FRIEND ${data.playerScore}   —   ${data.aiScore} YOU`
           : `YOU ${data.playerScore}   —   ${data.aiScore} FRIEND`
@@ -339,16 +340,16 @@ export class ResultScene extends Phaser.Scene {
     const TOP = 164;
     const H = 360;
     panel(this, X, TOP + H / 2, W, H, { fill: COLORS.cream, strokeWidth: 6 });
-    heading(this, X, TOP + 26, '📋 BOX SCORE', 22, '#ffce3a');
+    heading(this, X, TOP + 26, '📋 TEAM STATS', 22, '#ffce3a');
 
     const left = X - W / 2 + 22;
     const nameW = 172;
     const statW = W - 44 - nameW;
-    const pitchW = 82;
+    const pitchW = 80;
     const colW = (statW - pitchW) / (BOX_COLS.length - 1);
     const colX = (i: number) => left + nameW +
       (i === BOX_COLS.length - 1 ? statW - pitchW / 2 : colW * (i + 0.5));
-    const headY = TOP + 62;
+    const headY = TOP + 60;
     const rowH = 30;
     const style = (size: number, color: string, bold = false) => ({
       fontFamily: FONT,
@@ -358,14 +359,14 @@ export class ResultScene extends Phaser.Scene {
     });
 
     BOX_COLS.forEach((c, i) =>
-      this.add.text(colX(i), headY, c.head, style(16, '#5a6676', true)).setOrigin(0.5)
+      this.add.text(colX(i), headY, c.head, { ...style(14, '#445261', true), align: 'center' }).setOrigin(0.5)
     );
     const rule = this.add.graphics();
     rule.lineStyle(2, 0xc9bfa6, 1);
-    rule.lineBetween(left, headY + 14, X + W / 2 - 22, headY + 14);
+    rule.lineBetween(left, headY + 19, X + W / 2 - 22, headY + 19);
 
     team.forEach((id, r) => {
-      const y = headY + 14 + rowH * (r + 0.5) + 2;
+      const y = headY + 19 + rowH * (r + 0.5) + 2;
       const line = box[id];
       const star = id === starId;
       if (star) {
@@ -374,7 +375,7 @@ export class ResultScene extends Phaser.Scene {
         hl.fillRoundedRect(left - 8, y - rowH / 2 + 2, W - 28, rowH - 4, 8);
       }
       const name = this.add.text(left, y, getCharacter(id).name, style(17, '#14202e', star)).setOrigin(0, 0.5);
-      // Long names shrink to their column rather than running into AB.
+      // Long names shrink to their column rather than running into Tries.
       if (name.width > nameW - 8) name.setScale((nameW - 8) / name.width);
       BOX_COLS.forEach((c, i) => {
         const v = line ? c.val(line) : 0;

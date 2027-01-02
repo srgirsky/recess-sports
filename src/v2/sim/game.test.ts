@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 
 import { beforeAll, describe, it, expect } from 'vitest';
-import { simulateGame, simulateGameLive, type GameResult, type GameSpec, type LiveFrame, type SimEvent } from './game';
+import { pickoffBase, simulateGame, simulateGameLive, type GameResult, type GameSpec, type LiveFrame, type SimEvent } from './game';
 import type { PlayInputs } from './play';
 import { battingOrder, planDefence, throwDemandFt } from './lineup';
 import { GAME, RUN } from './params';
@@ -1496,4 +1496,10 @@ describe('playtest replays at the plate', () => {
     expect(fairs).toBeGreaterThan(0);
     expect(resumed).toBeGreaterThan(0);
   }, PLAYS_GAMES);
+});
+
+it('shows the same throw as the pitcher makes even with several bases occupied', () => {
+  expect(pickoffBase([true, true, true])).toBe(2);
+  expect(pickoffBase([true, false, true])).toBe(1);
+  expect(pickoffBase([false, false, true])).toBeNull();
 });

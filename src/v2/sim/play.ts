@@ -430,9 +430,9 @@ export function beginPlay(spec: PlaySpec, rng: Rng): PlayState {
   // A nearest-bounce read can start the catcher on a ball already past
   // the plate. For manual steering choose the intercept before showing
   // the first control label, instead of waiting for the next defensive read.
-  const inAir = spec.control === 'field'
-    ? isCatchableFly({ trace, landedAtSec: null }) : trace.landAtSec !== null;
-  const chase = electChaser({ fielders, trace, inAir, nowSec: 0 });
+  const manual = spec.control === 'field';
+  const inAir = manual ? fieldingFly({ trace, landedAtSec: null }) : trace.landAtSec !== null;
+  const chase = electChaser({ fielders, trace, inAir, nowSec: 0, manual });
 
   const s: PlayState = {
     humanRunning: spec.control && spec.control === 'run',
@@ -668,7 +668,8 @@ function reelect(s: PlayState, retrace: boolean): void {
     s.traceAtSec = s.elapsedSec;
   }
   const onTrace = s.elapsedSec - s.traceAtSec;
-  const inAir = isCatchableFly(s);
+  const manual = s.humanRunning === false;
+  const inAir = manual ? fieldingFly(s) : isCatchableFly(s);
   // ★ THE TRACE RESTARTS AT ZERO AND THE PLAY CLOCK DOES NOT, and reconciling
   // the two is not optional. `electChaser` adds each kid's REMAINING read to
   // their travel time (PR 5's finding), measuring it as `readyAtSec - nowSec` on
@@ -679,7 +680,7 @@ function reelect(s: PlayState, retrace: boolean): void {
   const onTraceClock = s.fielders.map((f) =>
     f.readyAtSec <= s.traceAtSec ? f : { ...f, readyAtSec: f.readyAtSec - s.traceAtSec }
   );
-  const pick = electChaser({ fielders: onTraceClock, trace: s.trace, inAir, nowSec: onTrace });
+  const pick = electChaser({ fielders: onTraceClock, trace: s.trace, inAir, manual, nowSec: onTrace });
   const incumbent = s.fielders[s.active];
   // ★ THE INCUMBENT IS SCORED TOO, by a solo election from where they are NOW.
   // `shouldSwitch`'s third guard is "the challenger must beat the incumbent's
@@ -693,6 +694,7 @@ function reelect(s: PlayState, retrace: boolean): void {
   // even when the final answer is the same, and because it costs one election.
   const solo = electChaser({
     fielders: [onTraceClock[s.active]],
+    manual,
     trace: s.trace,
     inAir,
     nowSec: onTrace,
@@ -737,6 +739,16 @@ function reelect(s: PlayState, retrace: boolean): void {
  */
 export function isCatchableFly(s: Pick<PlayState, 'trace' | 'landedAtSec'>): boolean {
   return s.landedAtSec === null && s.trace.apexFt > DEFENSE.CATCH_CENTRE_FT + reachFt();
+}
+
+/** The full trace's apex can be the rebound of a hard chop. A fielding
+ * marker for a catch belongs only to the initial flight. Remote views
+ * without samples still have the host's landing and apex. */
+export function fieldingFly(s: Pick<PlayState, 'trace' | 'landedAtSec'>): boolean {
+  if (!isCatchableFly(s)) return false;
+  const { samples, landAtSec } = s.trace;
+  return !samples || landAtSec === null || samples.some(p =>
+    p.tSec < landAtSec && p.h > DEFENSE.CATCH_CENTRE_FT + reachFt());
 }
 
 /**
@@ -788,7 +800,7 @@ export function steeringActive(drag: PlayState['drag'], pointer: Vec2, target: V
 function moveFielders(s: PlayState, dtSec: number, inputs: PlayInputs = {}): void {
   const ballP = { x: s.ball.p.x, z: s.ball.p.z };
   const useMarker = s.humanRunning === false || inputs.pointer !== undefined;
-  const inAir = (useMarker ? isCatchableFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
+  const inAir = (useMarker ? fieldingFly(s) : s.ballPhase === 'flight') && s.heldBy === null && !s.throw;
   if (!inputs.pointer && s.drag) s.drag = undefined;
   const route = manualRoute(s);
   for (let i = 0; i < s.fielders.length; i++) {
@@ -1169,7 +1181,7 @@ export function manualRoute(s: PlayState) {
       }
     }
   }
-  return { base, cutoff, carry: cutoff === null };
+  return { base, cutoff, carry: cutoff === null, outOfRange: true };
 }
 
 function maybeThrow(s: PlayState, inputs: PlayInputs): void {

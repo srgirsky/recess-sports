@@ -39,7 +39,7 @@ import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
-import { kidRunPrompt, pathPrompt, throwBand } from './classicCues';
+import { bagName, kidRunPrompt, pathPrompt, throwBand } from './classicCues';
 import { row } from '../../ui/layout';
 import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
@@ -204,8 +204,9 @@ export class LivePlayView {
       case 'catch': {
         audio.pop();
         const bq = project(s.ball.pos);
-        const x = Phaser.Math.Clamp(bq.x, 120, GAME_WIDTH - 120);
-        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
+        const name = getCharacter(e.fielder).name.split(' ')[0].toUpperCase();
+        const x = Phaser.Math.Clamp(bq.x, 170, GAME_WIDTH - 170);
+        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), `CAUGHT BY ${name}!`, COLORS.gold, 24);
         if (s.mode === 'defense') audio.cheer();
         // The catcher's glove-up beat.
         const cspr = this.fielderSprites.find((f) => f.charId === e.fielder);
@@ -312,7 +313,7 @@ export class LivePlayView {
           this.catchIcon = undefined;
           this.catchCall?.destroy();
           this.catchCall = undefined;
-          this.liveCall(p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+          this.liveCall(p.x, p.y - 46, `OUT AT ${bagName(e.base)}!`, COLORS.red, 28);
           if (s.mode === 'defense') audio.cheer();
         }
         screenShake(this.scene, 4);
@@ -540,10 +541,22 @@ export class LivePlayView {
       }
       for (const r of s.runners) {
         if (r.done !== null || r.returning || r.tagging) continue;
-        const from = Math.min(r.from, r.to);
+        // Show the recommended leg while the batter is still racing to
+        // first. The same path already accepts a tap to round the bag.
+        const advised = advice && advice.base === r.to + 1 && r.from <= r.to;
+        const from = advised ? r.to : Math.min(r.from, r.to);
         if (from < 1 || from > 3) continue;
         const a = project(basePos(from));
         const b = project(basePos(from + 1));
+        if (advised && !r.queued) {
+          // Dashes invite a tap. The solid line above confirms the order.
+          const dx = (b.x - a.x) / 11, dy = (b.y - a.y) / 11;
+          for (let i = 2; i < 9; i++) {
+            const x = a.x + dx * i, y = a.y + dy * i;
+            g.lineStyle(9, COLORS.ink, 0.8).lineBetween(x, y, x + dx * 0.6, y + dy * 0.6);
+            g.lineStyle(5, pathColor, 1).lineBetween(x, y, x + dx * 0.6, y + dy * 0.6);
+          }
+        }
         const angle = Math.atan2(b.y - a.y, b.x - a.x);
         const x = (a.x + b.x) / 2;
         const y = (a.y + b.y) / 2;
@@ -674,13 +687,22 @@ export class LivePlayView {
 
   /** Preview the release band alongside the instructions before a press.
    * Keep it fixed in the HUD while charging, clear of every fielder's face. */
-  showThrowMeter(power: number, errors: boolean, y: number): void {
+  showThrowMeter(power: number, errors: boolean, y: number, decisionLeft = 0): void {
     if (!this.chargeMeter) {
       this.chargeMeter = this.scene.add.graphics().setDepth(95);
       this.deps.pin(this.chargeMeter);
     }
     const g = this.chargeMeter.clear().setPosition(HUD.SPEND_COL.X, y);
     const p = Phaser.Math.Clamp(power, 0, 1);
+    if (decisionLeft > 0) {
+      // A countdown dial reads differently from the horizontal charge bar.
+      const top = -Math.PI / 2;
+      g.fillStyle(COLORS.ink, 0.95).fillCircle(0, 0, 21);
+      g.lineStyle(5, COLORS.gold, 1).beginPath()
+        .arc(0, 0, 15, top, top + 2 * Math.PI * decisionLeft, false).strokePath();
+      g.lineStyle(3, COLORS.white, 1).lineBetween(0, -10, 0, 0).lineBetween(0, 0, 7, 0);
+      return;
+    }
     const width = 160;
     const x = (fraction: number) => width * (fraction - 0.5);
     g.fillStyle(COLORS.ink, 0.95).fillRoundedRect(x(0) - 6, -13, width + 12, 26, 8);

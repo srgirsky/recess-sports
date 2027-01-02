@@ -1281,7 +1281,7 @@ export class SchoolyardScene extends Phaser.Scene {
     this.walkToTeam(kid, slot, () => {
       burst(this, slot.x, slot.y - 20, COLORS.gold, 10);
       this.afterPlayerPick();
-    });
+    }, this.passplay || this.netDraft ? 1 : ANIM.PICK_RUN_SPEED);
   }
 
   private afterPlayerPick(): void {
@@ -1416,7 +1416,7 @@ export class SchoolyardScene extends Phaser.Scene {
       }
       this.phase = 'idle';
       this.refreshStatus();
-    });
+    }, ANIM.CPU_PICK_RUN_SPEED);
   }
 
   // --- Auto draft ---------------------------------------------------------------

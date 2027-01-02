@@ -70,6 +70,7 @@ try {
             const g = __spike;
             g.devPaint(1);
             return {
+              finish: g.spreadGuide.position.x,
               dx: g.spreadGuide.position.x - g.spotMarker.position.x,
               dy: g.spreadGuide.position.y - g.spotMarker.position.y,
               visible: g.spreadGuide.visible && g.spreadGuide.scale.x > 0,
@@ -80,6 +81,7 @@ try {
           const side = kind === 'curve' ? -1 : kind === 'screwball' ? 1 : 0;
           assert.ok(preview.visible && Math.abs(preview.dy) < 0.01, 'Pitch spread must follow aim height');
           if (side) {
+            assert.ok(Math.abs(preview.finish) < .01, 'Picking a bending pitch should suggest a center finish');
             assert.ok(preview.dx * side > 0.8, mode + ' ' + kind + ' must show its lateral break');
             assert.match(preview.hint, side < 0 ? /LEFT/ : /RIGHT/);
           } else assert.equal(preview.dx, 0, kind + ' must stay centred');
@@ -129,6 +131,17 @@ try {
     assert.ok(delivered, 'The pitch should launch and close the picker');
     await reachMound();
   }
+  // Even a full previous call must leave eight usable seconds to choose.
+  const reviewClock = await page.evaluate(() => {
+    const g = __spike;
+    g.callouts.show({ kind: 'strike', label: 'STRIKE', detail: 'NO SWING' });
+    const start = g.windupElapsed;
+    g.devStepFixedClock(60);
+    g.devPaint(1);
+    return [g.callouts.visible, g.windupElapsed - start, g.controlHintEl.textContent];
+  });
+  assert.deepEqual(reviewClock.slice(0, 2), [true, 0], 'The pitching clock ran under a call');
+  assert.doesNotMatch(reviewClock[2], /⏱/);
   const idle = await page.evaluate(() => {
     for (let i = 0; i < 600; i++) {
       __spike.devStepFixedClock(1);
@@ -231,12 +244,36 @@ try {
       const { basePos } = await import('/src/v2/sim/field.ts');
       const { reachFt } = await import('/src/v2/sim/athletes.ts');
       const g = __spike;
-      const { target, arrivesAtSec } = g.frame.play.throw;
+      const { target, from, releasedAtSec, arrivesAtSec } = g.frame.play.throw;
       const bag = basePos(target.base);
+      // A correct catch used to pass with the on-screen ball frozen at
+      // release. Check the real mesh and its visible marker mid-flight.
+      const marker = () => {
+        const box = document.querySelector('.field-ball').getBoundingClientRect();
+        if (!box.width || !box.height) throw Error('Missing throw marker');
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const start = marker();
+      const mid = (releasedAtSec + arrivesAtSec) / 2;
+      let seen = false;
       for (let i = 0; i < 120; i++) {
         const play = g.devStepFixedClock(1)?.play;
         if (!play || play.elapsedSec < arrivesAtSec && !play.throw) break;
-        if (play.throw) continue;
+        if (play.throw) {
+          if (!seen && play.elapsedSec >= mid) {
+            g.devPaint(1);
+            const at = g.refs.ball.position;
+            const f = (play.elapsedSec - releasedAtSec) / (arrivesAtSec - releasedAtSec);
+            const expectedX = from.x + (bag.x - from.x) * f;
+            const expectedZ = from.z + (bag.z - from.z) * f;
+            if (Math.hypot(at.x - expectedX, at.z - expectedZ) > 0.01) throw Error('Ball missed its mid-flight position');
+            const now = marker();
+            if (Math.hypot(start.x - now.x, start.y - now.y) < 2) throw Error('Throw marker stayed at release');
+            seen = true;
+          }
+          continue;
+        }
+        if (!seen) throw Error('No mid-flight paint');
         // A throw to an uncovered bag lands on the dirt. Check the actual
         // location and recovery as well as a clean catch on a covered bag.
         const at = play.heldBy === null ? play.ball.p : play.fielders[play.heldBy].p;
@@ -357,6 +394,7 @@ try {
       }
       throw Error('Missing steal attempt');
     }, tap);
+    assert.match(await page.locator('.control-hint.steal-alert').innerText(), /STEALING! TAP TO THROW/);
     const target = await page.locator('.throw-chip').boundingBox();
     assert.ok(target && target.width >= 44 && target.height >= 44);
     if (tap) await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);

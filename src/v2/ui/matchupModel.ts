@@ -1,13 +1,8 @@
 // ---------------------------------------------------------------------------
 // The matchup plate's numbers — pure, fed by `pa` events, owns no DOM.
 //
-// BB2001 and BB2026 both put a batter-vs-pitcher plate in the corner of the
-// pitching view, and the thing that makes it read is the TODAY-LINE — "1 FOR
-// 2 TODAY" tells a six-year-old the story of the game in four words. The sim
-// already computes all of it; `SimEvent`'s `pa` restates the two stat pushes
-// so this can tally live without a second source of truth (see the event's
-// own header in `sim/game.ts`).
-//
+// Name the stats for beginning readers. A walk leaves the batter without an
+// official try, even when this is their second visit to the plate.
 // Deliberately a fold over events rather than a read of `GameResult`: the
 // result does not exist until the game ends, and the plate is for DURING.
 // ---------------------------------------------------------------------------
@@ -15,9 +10,9 @@
 import type { SimEvent } from '../sim/game';
 
 export interface MatchupLines {
-  /** "FIRST AT-BAT" until the kid has one, then "1 FOR 2 TODAY". */
+  /** "UP TO BAT" until the kid has one, then "1 HIT IN 2 TRIES". */
   batter: string;
-  /** "0 K · 0 BB" — the pitcher's day so far. */
+  /** "0 STRIKEOUTS · 0 WALKS" — the pitcher's day so far. */
   pitcher: string;
 }
 
@@ -50,9 +45,12 @@ export class MatchupTally {
 
   lines(batterId: string, pitcherId: string): MatchupLines {
     const ab = this.atBats.get(batterId) ?? 0;
+    const hits = this.hits.get(batterId) ?? 0;
+    const ks = this.ks.get(pitcherId) ?? 0;
+    const walks = this.walks.get(pitcherId) ?? 0;
     return {
-      batter: ab === 0 ? 'FIRST AT-BAT' : `${this.hits.get(batterId) ?? 0} FOR ${ab} TODAY`,
-      pitcher: `${this.ks.get(pitcherId) ?? 0} K · ${this.walks.get(pitcherId) ?? 0} BB`,
+      batter: ab === 0 ? 'UP TO BAT' : `${hits} ${hits === 1 ? 'HIT' : 'HITS'} IN ${ab} ${ab === 1 ? 'TRY' : 'TRIES'}`,
+      pitcher: `${ks} ${ks === 1 ? 'STRIKEOUT' : 'STRIKEOUTS'} · ${walks} ${walks === 1 ? 'WALK' : 'WALKS'}`,
     };
   }
 }
