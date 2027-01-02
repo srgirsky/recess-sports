@@ -4171,3 +4171,7 @@ The old 3D throw check stopped at an early tap during pursuit. A player
 who waited to see the pickup could miss the entire transfer. In solo play
 the race now pauses briefly for a choice. The field display follows the
 destination through release. The browser check follows the ball to receipt.
+
+More Games now loads when opened, like the draft and the online lobby.
+The clubhouse statistics code travels with its screen. These changes keep
+the new throwing cues within the existing startup budget.

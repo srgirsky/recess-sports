@@ -105,3 +105,9 @@ export function verdictLine({ verdict, theirName }: Pick<ResultModel, 'verdict' 
   if (verdict === 'loss') return `${theirName.toUpperCase()} WON!`;
   return verdict === 'win' ? 'YOU WIN!' : 'ALL TIED!';
 }
+
+/** Who won a pass-and-play game. Player 1 is the away side (bats first). */
+export function versusHeadline(away: number, home: number): string {
+  if (away === home) return 'TIE GAME!';
+  return away > home ? '🏆 PLAYER 1 WINS!' : '🏆 PLAYER 2 WINS!';
+}

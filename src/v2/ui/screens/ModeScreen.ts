@@ -9,13 +9,15 @@ import type { Screen } from '../Router';
 
 export type ExtraModeId = 'lesson' | 'versus' | 'online' | 'batting' | 'pitching' | 'watch';
 
-export const EXTRA_MODES: ReadonlyArray<{
+export interface ExtraMode {
   id: ExtraModeId;
   icon: string;
   title: string;
   line: string;
   controls: PlayerControlMode;
-}> = [
+}
+
+export const EXTRA_MODES: readonly ExtraMode[] = [
   // The lesson: one T-BALL inning each way with the coach speaking every verb
   // and the timing ring on. First, because it is where a new player belongs.
   { id: 'lesson', icon: '🎓', title: 'LEARN TO PLAY', line: 'A COACH SHOWS YOU HOW', controls: 'both' },
@@ -29,15 +31,9 @@ export const EXTRA_MODES: ReadonlyArray<{
   { id: 'watch', icon: '🍿', title: 'WATCH A GAME', line: 'KIDS PLAY · YOU CHEER', controls: 'watch' },
 ];
 
-/** Who won a pass-and-play game. Player 1 is the away side (bats first). */
-export function versusHeadline(away: number, home: number): string {
-  if (away === home) return 'TIE GAME!';
-  return away > home ? '🏆 PLAYER 1 WINS!' : '🏆 PLAYER 2 WINS!';
-}
-
 export class ModeScreen implements Screen {
   constructor(
-    private readonly onChoose: (mode: ExtraModeId) => void,
+    private readonly onChoose: (mode: ExtraMode) => void,
     private readonly onBack: () => void
   ) {}
 
@@ -50,7 +46,7 @@ export class ModeScreen implements Screen {
     );
     const cards = el('div', 'mode-cards');
     for (const mode of EXTRA_MODES) {
-      const card = button('', () => this.onChoose(mode.id), 'mode-card');
+      const card = button('', () => this.onChoose(mode), 'mode-card');
       card.dataset.mode = mode.id;
       card.setAttribute('aria-label', `${mode.title}, ${mode.line}`);
       card.append(

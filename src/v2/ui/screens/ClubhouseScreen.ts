@@ -12,6 +12,7 @@ import { button, el } from '../dom';
 import { portrait } from '../portrait';
 import type { Screen } from '../Router';
 import type { ClubhouseModel } from '../clubhouseModel';
+export { clubhouseModel } from '../clubhouseModel';
 
 export class ClubhouseScreen implements Screen {
   constructor(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EXTRA_MODES, versusHeadline } from './ModeScreen';
+import { EXTRA_MODES } from './ModeScreen';
+import { versusHeadline } from '../resultModel';
 
 describe('extra modes', () => {
   it('offers a lesson, focused batting, pitching, and a genuinely hands-free game', () => {
