@@ -100,7 +100,7 @@ async function classic(page, url, shot, trace) {
         if (!f.img.texture.key.includes(':t')) quality.wrongJersey++;
       }
       const calls = game.children.list.filter(o => o.type === 'Text' && o.visible && o.alpha > 0.01 &&
-        ['CAUGHT!', 'CAUGHT IT!', 'OUT!'].includes(o.text));
+        /^(CAUGHT(?: IT)?!|CAUGHT BY .+!|OUT!|OUT AT .+!)$/.test(o.text));
       if (calls.some(o => o.text.startsWith('CAUGHT')) && calls.length > 1) quality.stacked++;
     });
   });
@@ -135,6 +135,13 @@ async function classic(page, url, shot, trace) {
         const result = __game.scene.getScene('Result');
         const data = result.sys.settings.data;
         const { poseKey } = await import('/src/art/textureFactory.ts');
+        const { teamName } = await import('/src/systems/team.ts');
+        const visibleText = o => !o.visible ? [] : o.type === 'Text' ? [o.text] : (o.list ?? []).flatMap(visibleText);
+        const labels = result.children.list.flatMap(visibleText);
+        const line = labels.find(s => s.includes(teamName(data.awayIdentity)) && s.includes(teamName(data.homeIdentity)));
+        if (!line || !labels.includes('Hits') || !labels.includes('Batters\nstruck out')) {
+          throw Error('Classic result must name both teams and explain the stats');
+        }
         const jerseys = data.playerTeam.map(id => poseKey(id, 'stand'));
         if (!result.children.list.some(o => o.type === 'Image' && jerseys.includes(o.texture.key))) {
           throw Error('Classic MVP portrait must use the playing team’s jersey');
@@ -299,10 +306,15 @@ async function three(page, url, shot, trace) {
   await page.evaluate(() => __spike.game.devPaint(1));
   await shot('setup');
   const team = page.locator('.screen--team');
-  const headings = await team.locator('.team-row__label:visible').allInnerTexts();
-  for (const name of ['How hard?', 'How long?', 'Jersey color', 'Team logo']) {
-    assert.ok(headings.some(h => h.toLowerCase().includes(name.toLowerCase())), 'Explain ' + name + ' on setup');
-  }
+  const checkHeadings = async (...names) => {
+    const headings = await team.locator('.team-row__label:visible').allInnerTexts();
+    for (const name of names) {
+      assert.ok(headings.some(h => h.toLowerCase().includes(name.toLowerCase())), 'Explain ' + name + ' on setup');
+    }
+  };
+  await checkHeadings('How hard?', 'How long?');
+  assert.equal(await team.locator('.swatch:visible, .logo:visible').count(), 0, 'Keep the 15 kit choices behind one clear control');
+  assert.match(await team.locator('.setup-kit').innerText(), /color & logo/i);
   const hints = await team.locator('[data-skill] .skillchip__hint:visible').allInnerTexts();
   assert.equal(new Set(hints.filter(Boolean)).size, 4, 'Explain each difficulty before selection');
   assert.match(await team.locator('.setup-switch').innerText(), /park & batting order/i);
@@ -315,6 +327,26 @@ async function three(page, url, shot, trace) {
       return [r.top + 2, r.bottom - 2].some(y => !b.contains(document.elementFromPoint(r.x + r.width / 2, y)));
     }).map(b => b.getAttribute('aria-label') || b.textContent));
   assert.deepEqual(await covered(), [], 'A setup row is clipped behind the action bar');
+  await click('.team-actions button:first-child');
+  const tip = team.locator('.setup-guide-tip:visible');
+  assert.match(await tip.innerText(), /First game.*T-Ball.*Rookie/s);
+  await click('.screen--team .setup-guide summary');
+  await click('.screen--team .setup-guide-choices button:nth-child(3)');
+  assert.match(await tip.innerText(), /Rookie.*help aiming and timing/s);
+  await click('.screen--team .setup-guide-close');
+  await click('.setup-kit');
+  await checkHeadings('Jersey color', 'Team logo');
+  assert.equal(await team.locator('.swatch:visible, .logo:visible').count(), 15);
+  assert.deepEqual(await covered(), [], 'A kit choice is clipped');
+  const green = '.swatch[data-color="2"]';
+  await click(green);
+  await click('.logo[data-logo="6"]');
+  const selectedColor = await team.locator(green).evaluate(o => o.style.background);
+  await click('.setup-switch');
+  assert.match(await team.locator('.team-name').innerText(), /GREEN FROGS/);
+  assert.equal(await team.locator('.setup-badge').innerText(), '🐸');
+  assert.equal(await team.locator('.setup-badge').evaluate(o => o.style.background), selectedColor);
+
   await click('.setup-switch');
   await ready('.team-row--venue button');
   assert.deepEqual(await covered(), [], 'A park or order choice is clipped');

@@ -1,6 +1,6 @@
 import { runnerOrder } from '../../ui/basepaths';
 import { basePos, clampToField, type Vec2 } from '../sim/field';
-import { extraBaseRisk, baseIsOpen, isForced, isCatchableFly, steeringActive, type PlayState } from '../sim/play';
+import { extraBaseRisk, baseIsOpen, isForced, fieldingFly, steeringActive, type PlayState } from '../sim/play';
 import { chaseTarget } from '../sim/fielders';
 import { showRunningTargets } from './playGuidance';
 import './styles/fieldGuidance.css';
@@ -18,7 +18,7 @@ export function fieldFocus(play: PlayState) {
  * Remote viewers receive the landing and settle, but no election details. */
 export function fieldTarget(play: PlayState): Vec2 | null {
   if (play.heldBy !== null || play.throw || !showRunningTargets(play) || play.trace.leftPark) return null;
-  const fly = isCatchableFly(play);
+  const fly = fieldingFly(play);
   if (fly && play.trace.landing) return play.trace.landing;
   return play.chase ? chaseTarget(play.trace, play.ball.p, play.chase, false) : play.trace.settle;
 }

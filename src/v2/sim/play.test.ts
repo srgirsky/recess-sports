@@ -34,7 +34,7 @@ import { startLeg } from './runners';
 import { traceLooseBall } from './bounce';
 import { launch, type LaunchSpec } from './launch';
 import { DEFENSE, PLAY } from './params';
-import { sprintTimeSec } from './athletes';
+import { reachFt, sprintTimeSec } from './athletes';
 import { BASEPATH, basePos, FIELD_POSITIONS, VENUE_GEOMETRY, dist, type VenueId } from './field';
 import { makeRng } from './rng';
 import { mphToFts } from './units';
@@ -916,6 +916,37 @@ describe('★ PlayInputs is finally read', () => {
       cpuCaught / 2
     );
   });
+
+  it.each([
+    [89.21, -43.71, 37.58, -5180, 'RF'],
+    [66.63, -45.69, -40.19, -4368, '3B'],
+  ] as const)('chooses a reachable intercept from contact on a %s ft/s high hopper',
+    (exitVelocityFts, launchAngleDeg, sprayDeg, spinRpm, position) => {
+      const s = beginPlay(spec({ exitVelocityFts, launchAngleDeg, sprayDeg, spinRpm, heightFt: 2.5 }, {
+        control: 'field', story: true, batter: getCharacter(position === 'RF' ? 'big_lou' : 'turbo'),
+        runners: position === 'RF' ? [{ base: 1, char: getCharacter('chip') }, { base: 2, char: getCharacter('turbo') }] : [],
+        defence: { moose: 'P', flash: 'LF', rocket: 'RF', dex: '3B', sprout: 'CF',
+          tank: 'C', grizz: 'SS', nostrike: '2B', mimi_mash: '1B' },
+      }), makeRng('high hop'));
+      // These chops bounce near the catcher and only THEN rise over a glove.
+      const ceiling = DEFENSE.CATCH_CENTRE_FT + reachFt();
+      expect(s.trace.landAtSec).toBeLessThan(0.06);
+      expect(s.trace.apexFt).toBeGreaterThan(ceiling);
+      expect(s.trace.samples.find(x => x.h > ceiling)!.tSec).toBeGreaterThan(s.trace.landAtSec!);
+      expect(s.fielders[s.active].position).toBe(position);
+      expect(s.trace.samples.find(p => p.tSec === s.chase.sec)!.h).toBeLessThanOrEqual(ceiling);
+      const wait = position === 'RF' ? 4 : 27;
+      for (let i = 0; i < wait; i++) stepPlay(s, 1 / 60);
+      expect(s.fielders[s.active].position).toBe(position);
+      expect(s.chase.index).toBe(s.active);
+      // A finger just right of the old first-base marker kept the
+      // outfielder at first until all three runners were racing home.
+      const pointer = { ...s.chase.point };
+      if (position === 'RF') pointer.x += 4;
+      for (let i = 0; i < 300 && s.heldBy === null; i++) stepPlay(s, 1 / 60, { pointer });
+      expect(s.heldBy).not.toBeNull();
+      expect(s.runs).toBe(0);
+    });
 
   describe('holding a drag through the first bounce', () => {
     const start = () => beginPlay(spec({

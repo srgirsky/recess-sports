@@ -101,6 +101,9 @@ including behavior seen only with a clock driver or a simulated device.
 | 90 | Classic | Let a fielder pick up a grounder with a runner moving. Wait half a second and tap a bag. Compare with charging, carrying and doing nothing. Watch for a visible throw and its result. An ordinary wall single should leave play uninterrupted. |
 | 91 | 3D | Identify each side before the pitch and again after contact. Watch the opener, take a strike and predict who bats next at the break. Explain both stat lines and the base a pre-pitch throw will target. |
 | 92 | 3D | Pick first from deep left with a weak arm. Follow the choice until the runner is safe. Explain any change of target. Compare with a reachable throw and check the glove is visible before the out call. |
+| 93 | 3D | Use Help, change the team color and logo and go back. Confirm the badge, difficulty and innings. Check the park picker and return without losing changes. |
+| 94 | 3D | Try a big batter in portrait and landscape. Track the ball from the hand to the box. On defense, wait out a call before timing the eight seconds. Pick a Curve, try the blue center target and then deliberately aim wide. |
+| 95 | 3D | Follow a sharp chop that hops over first. The initial marker should point toward a fielder who can reach the ball at glove height. Compare with a real pop fly and a routine roller. |
 
 ## First-look UI review
 

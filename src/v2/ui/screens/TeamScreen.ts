@@ -56,6 +56,7 @@ export const VENUE_OPTIONS: ReadonlyArray<{ id: VenueId; icon: string; label: st
 export class TeamScreen implements Screen {
   private choice: TeamIdentity;
   private nameEl!: HTMLElement;
+  private badge!: HTMLElement;
   private root!: HTMLElement;
 
   private innings: number;
@@ -82,6 +83,9 @@ export class TeamScreen implements Screen {
   ) {
     this.skill = startSkill;
     this.choice = { ...start };
+    // A saved Classic kit may carry indices from an older palette.
+    if (!TEAM_LOGOS[start.logo]) this.choice.logo = 0;
+    if (!UNIFORM_COLORS[start.color]) this.choice.color = 0;
     this.innings = startInnings;
     this.night = startNight;
     this.venue = startVenue;
@@ -175,45 +179,55 @@ export class TeamScreen implements Screen {
     // stay on glass, so PLAY BALL is always visible (round-2 re-audit).
     const scroll = el('div', 'screen-scroll');
     const guide = setupHelp([
-      ['T-Ball', 'Fastballs down the middle. Lots of swing help. Rivals won’t steal.'],
-      ['Rookie', 'Mixed pitches and some swing help. Rivals won’t steal.'],
-      ['Normal', 'Aim at gold arrows. Pink arrows mean wait. Watch for steals!'],
-      ['All-Star', 'Rivals can steal, hit better and pitch near the edges of the box.'],
-      ['Pitching', 'Tap blue for a pitch that bends. Otherwise tap the box. Bigger pink rings mean less control. At zero, your pitcher throws for you.'],
-      ['Game length', 'Minutes are an estimate. A tie can add extra innings.'],
-      ['Team name', 'Pick a jersey color and a logo to name your team.'],
-      ['Field', 'Tap a park to see it behind your team. Try day or night. The fences and the way the ball bounces change from park to park.'],
-      ...(this.onOrder ? [['Batting order', 'Choose who bats first and who follows. Skip this to use the suggested order.'] as const] : []),
-    ], this.read);
-    // Keep all four levels together, including on short landscape screens.
-    guide.classList.add('setup-guide-levels');
+      ['First game?', 'Tap Play Ball to start. Try T-Ball or Rookie for swing help.'],
+      ['🐣 T-Ball', 'Fastballs down the middle. We help aim and time your swing. Rivals won’t steal.'],
+      ['🧢 Rookie', 'Mixed pitches. Some help aiming and timing your swing. Rivals won’t steal.'],
+      ['⚾ Normal', 'Match gold arrows. Wait on pink. Watch for steals!'],
+      ['⭐ All-Star', 'Rivals steal, hit better and pitch near the edges.'],
+      ['Pitching', 'Tap the box to pitch. Blue pitches bend. Bigger pink rings mean less control. At zero we throw for you.'],
+      ['Length', 'Times are estimates. A tie can add innings.'],
+      ['Name', 'Tap Color & Logo to name your team.'],
+      ['Field', 'Tap a park to see it. Fences and bounces change. Try day or night.'],
+      ...(this.onOrder ? [['Order', 'Choose who bats first or keep the suggested order.'] as const] : []),
+    ], this.read, 'Game setup', true);
     this.root.append(guide);
     const actions = el('div', 'team-actions');
-    const help = button('? HELP', () => guide.showModal(), 'btn--small btn--quiet');
+    const help = button('? HELP', () => {
+      guide.showModal();
+      guide.querySelector<HTMLElement>('[aria-pressed=true]')?.click();
+    }, 'btn--small btn--quiet');
     // Flip whole groups instead of leaving a half-hidden row behind Play.
     // Keep every control mounted so previews, selection and focus survive.
     const basics = el('div', 'setup-page setup-page--game');
     const extras = el('div', 'setup-page setup-page--park');
-    extras.hidden = true;
-    const showDestination = () => {
-      more.setAttribute('aria-expanded', String(!extras.hidden));
-      more.textContent = extras.hidden ? (this.onOrder ? 'PARK & BATTING ORDER\u00a0→' : 'PICK A PARK\u00a0→') : '← TEAM';
-      if (extras.hidden) {
+    const kit = el('div', 'setup-page');
+    const show = (page: HTMLElement) => {
+      for (const group of [basics, extras, kit]) group.hidden = group !== page;
+      more.setAttribute('aria-expanded', String(basics.hidden));
+      more.textContent = basics.hidden ? '← BACK' : this.onOrder ? 'PARK & BATTING ORDER\u00a0→' : 'PICK A PARK\u00a0→';
+      if (!basics.hidden) {
         const park = VENUE_OPTIONS.find((v) => v.id === this.venue)!;
         more.appendChild(el('span', 'setup-switch__venue', `${park.icon} FIELD · ${park.label}`));
       }
+      scroll.scrollTop = 0;
+      if (page === kit) colours.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
     };
     const more = button('', () => {
-      extras.hidden = !extras.hidden;
-      basics.hidden = !extras.hidden;
-      showDestination();
-      scroll.scrollTop = 0;
+      const fromKit = !kit.hidden;
+      show(basics.hidden ? basics : extras);
+      if (fromKit) edit.focus();
     }, 'btn--small btn--quiet setup-switch');
-    showDestination();
+    const edit = button('COLOR & LOGO →', () => show(kit), 'btn--quiet setup-kit');
+    this.badge = el('span', 'setup-badge');
+    edit.prepend(this.badge);
+    show(basics);
     actions.append(help, button('⚾ PLAY BALL', () => this.onReady(this.choice), 'btn--hero'), more);
     basics.append(
       choiceRow('How hard?', skills),
       choiceRow('How long?', lengths),
+      edit
+    );
+    kit.append(
       choiceRow('Jersey color', colours),
       choiceRow('Team logo', logos)
     );
@@ -226,7 +240,7 @@ export class TeamScreen implements Screen {
       extras.appendChild(order);
     }
     extras.appendChild(venues);
-    scroll.append(basics, extras);
+    scroll.append(basics, extras, kit);
     this.root.append(head, scroll, actions);
     this.paint();
     return this.root;
@@ -267,6 +281,8 @@ export class TeamScreen implements Screen {
 
   private paint(): void {
     this.nameEl.textContent = teamName(this.choice);
+    this.badge.textContent = TEAM_LOGOS[this.choice.logo].icon;
+    this.badge.style.background = UNIFORM_COLORS[this.choice.color].jersey;
     for (const node of this.root.querySelectorAll<HTMLElement>('.swatch')) {
       mark(node, Number(node.dataset.color) === this.choice.color);
     }

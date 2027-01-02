@@ -56,6 +56,8 @@ export interface FrameViewOptions {
   readability?: boolean;
   /** Human placement, including misses; absent for CPU batting. */
   batAimHeightFt?: number;
+  /** Stage the catcher to the side of the closer batting camera. */
+  battingView?: boolean;
   /** True only when this live half routes human input to the defence. */
   fieldingFocus?: boolean;
   /**
@@ -142,7 +144,7 @@ export function applyFrame(
     // first thing watching the page found: with no live `PlayState` the view
     // drew nobody but the batter, so the park was empty until contact and full
     // afterwards. A fielder is on the field the whole time.
-    applyIdleDefence(refs, frame, protectedIds, view.batAimHeightFt, view.stealRun);
+    applyIdleDefence(refs, frame, protectedIds, view);
     if (frame.phase === 'pitch' && frame.pitch) applyPitch(refs, frame, pitchElapsedSec);
     else if (frame.phase === 'windup' && view.pickoffThrow && view.pickoffThrow.frac >= 0) applyPickoffBall(refs, view.pickoffThrow);
     else if (frame.phase === 'windup') restBall(refs);
@@ -303,8 +305,7 @@ function applyIdleDefence(
   refs: SceneRefs,
   frame: LiveFrame,
   protectedIds: ReadonlySet<string>,
-  batAimHeightFt?: number,
-  stealRun?: FrameViewOptions['stealRun']
+  { batAimHeightFt, stealRun, battingView }: FrameViewOptions
 ): void {
   for (const [id, pos] of Object.entries(frame.defence)) {
     const kid = refs.kids.get(id);
@@ -312,7 +313,7 @@ function applyIdleDefence(
     const at = frame.shift ? shiftedPost(pos, frame.shift) : FIELD_POSITIONS[pos];
     // Open a clear receiving lane for the plate camera. This is only
     // staging while at the plate. The sim's post owns every live play.
-    const x = pos === 'C' ? at.x + 0.85 : at.x;
+    const x = pos === 'C' ? at.x + (battingView ? 1.8 : 0.85) : at.x;
     kid.setPosition(x, at.z);
     kid.setFacing(Math.atan2(HOME.x - x, HOME.z - at.z));
     // ★ THE CATCHER CROUCHES, AND IT IS FRAMING RATHER THAN FLAVOUR. His post

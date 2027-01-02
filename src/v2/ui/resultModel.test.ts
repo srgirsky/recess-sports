@@ -153,3 +153,14 @@ it('spotlights a kid from the local side even when the opponent swept all the aw
   expect(resultModel(only, { ...TEAMS, you: 'home' }, ORDER, ORDER.slice(9, 18)).yourStarId).toBe(ORDER[14]);
   expect(resultModel(only, { ...TEAMS, you: 'away' }, ORDER).yourStarId).toBeNull();
 });
+
+it('shows the local star’s contribution even when the other team wins MVP', () => {
+  const game = { ...GAMES[0], lines: {
+    [ORDER[14]]: { ab: 3, h: 3, r: 1, hr: 1, k: 3 },
+    [ORDER[0]]: { ab: 2, h: 1, r: 0, hr: 0, k: 0 },
+  } };
+  const star = (side: 'away' | 'home', start: number) =>
+    resultModel(game, { ...TEAMS, you: side }, ORDER, ORDER.slice(start, start + 9));
+  expect(star('away', 0).yourStarStat).toBe('1 HIT');
+  expect(star('home', 9).yourStarStat).toBeUndefined();
+});

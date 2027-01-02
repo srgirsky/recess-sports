@@ -4197,3 +4197,22 @@ order and awards spell out what the numbers mean.
 The production build keeps the measured audio gains and leaves the
 measurement report on disk for validation. This keeps the new cues
 within the existing startup budget.
+
+The next blind game ended on a sharp chop. The catcher was highlighted
+because the height of a later bounce made the first few feet look like
+a fly. The first baseman could reach the spot on the ground while the
+ball was still well overhead. When a person fields, the initial read now
+separates flight from rebounds and the chase considers reachable height.
+The batting camera also looks past the hitter’s shoulder so a large helmet
+leaves the lane open. Pitchers keep their original view.
+
+Selecting a basic pitch in solo play through Normal now previews where to
+aim for the middle. A tap can still pick another target and each arm keeps
+its own scatter. The previous call costs no time on the solo pitch clock.
+The steal alert appears as the runner goes, separate from the pre-pitch
+throw. Team customization has its own page and setup help speaks one
+topic at a time.
+
+Classic now names the fielder on a catch and the base on a tag or force.
+A well-timed swing can still go right to a glove. The final score names
+both teams and the scorecard spells out the batting and pitching numbers.

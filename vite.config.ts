@@ -12,7 +12,11 @@ export default defineConfig({
     transform(source, id) {
       if (!id.endsWith('/src/v2/ui/audioLoudness.json')) return;
       const { files } = JSON.parse(source) as typeof import('./src/v2/ui/audioLoudness.json');
-      const gains = Object.entries(files).map(([key, { gainDb }]) => [key, { gainDb }]);
+      // playbackVolume defaults to full volume and caps positive gains
+      // there too, so only the clips that need attenuation take bytes.
+      const gains = Object.entries(files)
+        .filter(([, row]) => row.gainDb < 0)
+        .map(([key, { gainDb }]) => [key, { gainDb }]);
       return JSON.stringify({ files: Object.fromEntries(gains) });
     },
   }],

@@ -49,7 +49,8 @@ can still play, but saves and preferences may disappear on reload.
   In both drafts, pick Winnie yourself if you want to try her walk-only
   challenge. Auto leaves her off your team unless you already picked her.
   In 3D setup use **Park & Batting Order** for the field, day or night, and batting order.
-  **Team** returns to colors, logos, difficulty and innings.
+  **Team** returns to the difficulty and innings. **Color & Logo** opens
+  the jersey choices. Tap **Help** for one spoken tip at a time.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
   view to keep both the mound and plate on screen. A cream dot with a dark
@@ -66,8 +67,11 @@ can still play, but saves and preferences may disappear on reload.
   tap at the gold arrows’ height. Yaz closes her eyes, so watch the ball early
   without arrows. When pitching, the pink ring shows where the pitch
   should finish. A larger ring means more uncertainty. Tap the blue
-  target to aim a breaking pitch back toward the middle. If you let the clock run out the
-  pitcher throws for you.
+  target to aim a breaking pitch back toward the middle. Choosing a basic
+  pitch in solo play through Normal previews a center finish. Move the
+  pointer or tap another spot to aim elsewhere. You can pitch immediately
+  or wait for the last call to clear before your eight seconds begin.
+  If the clock runs out the pitcher throws for you.
 - On defense in 3D, follow the highlighted ball to the landing marker. Drag
   to help the named fielder. Pick a base on the field or the fixed diamond
   before the pickup to queue a throw. In solo play you can also wait for

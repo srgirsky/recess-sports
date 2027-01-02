@@ -39,7 +39,7 @@ import { project, depthScale } from '../../art/projection';
 import { poseKey } from '../../art/textureFactory';
 import { idleBob, squashHop, groundShadow, runCycle, reactPose } from '../../ui/anim';
 import { screenShake, burst, floatingText } from '../../ui/effects';
-import { kidRunPrompt, pathPrompt, throwBand } from './classicCues';
+import { bagName, kidRunPrompt, pathPrompt, throwBand } from './classicCues';
 import { row } from '../../ui/layout';
 import { overlaps, type Box } from '../../ui/layoutMath';
 import { FONT, pill } from '../../ui/theme';
@@ -204,8 +204,9 @@ export class LivePlayView {
       case 'catch': {
         audio.pop();
         const bq = project(s.ball.pos);
-        const x = Phaser.Math.Clamp(bq.x, 120, GAME_WIDTH - 120);
-        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), 'CAUGHT!', COLORS.gold, 30);
+        const name = getCharacter(e.fielder).name.split(' ')[0].toUpperCase();
+        const x = Phaser.Math.Clamp(bq.x, 170, GAME_WIDTH - 170);
+        this.catchCall = this.liveCall(x + 20, Math.max(85, bq.y - 40), `CAUGHT BY ${name}!`, COLORS.gold, 24);
         if (s.mode === 'defense') audio.cheer();
         // The catcher's glove-up beat.
         const cspr = this.fielderSprites.find((f) => f.charId === e.fielder);
@@ -312,7 +313,7 @@ export class LivePlayView {
           this.catchIcon = undefined;
           this.catchCall?.destroy();
           this.catchCall = undefined;
-          this.liveCall(p.x, p.y - 46, 'OUT!', COLORS.red, 32);
+          this.liveCall(p.x, p.y - 46, `OUT AT ${bagName(e.base)}!`, COLORS.red, 28);
           if (s.mode === 'defense') audio.cheer();
         }
         screenShake(this.scene, 4);

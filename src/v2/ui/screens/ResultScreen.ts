@@ -77,6 +77,7 @@ export class ResultScreen implements Screen {
     const labels = new Map<string, string[]>();
     for (const [icon, label, id] of [
       ['🏅', 'YOUR STAR', m.yourStarId ?? null],
+      ['', m.yourStarStat ?? '', m.yourStarStat ? m.yourStarId ?? null : null],
       ['⭐', m.mvpHits ? `MVP · ${m.mvpHits} ${m.mvpHits === 1 ? 'HIT' : 'HITS'}` : 'MVP', m.mvpId],
       ['💥', m.homers ? m.homers + (m.homers === 1 ? ' HOMER' : ' HOMERS') : 'HOMERS', m.homerId],
       ['🔥', m.strikeouts ? m.strikeouts + (m.strikeouts === 1 ? ' STRIKEOUT' : ' STRIKEOUTS') : 'STRIKEOUTS', m.strikeoutId],

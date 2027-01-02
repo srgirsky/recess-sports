@@ -818,6 +818,11 @@ export class GameView {
     return this.frame?.phase === 'windup' && !this.stealRun && controlsAt(this.controlMode, this.frame.half).pitch;
   }
 
+  private get reviewingCall(): boolean {
+    return this.onTheMound && !this.deliveryStarted && !this.net &&
+      this.controlMode !== 'versus' && this.callouts.visible;
+  }
+
   /** Live-ball steering/taps exist only in the halves this mode promises. */
   private get liveControl(): 'run' | 'field' | null {
     if (!this.frame || this.frame.phase !== 'live') return null;
@@ -1025,9 +1030,7 @@ export class GameView {
     if (this.onTheMound && !this.deliveryStarted) {
       const kind = KINDS[Number(e.key) - 1];
       if (kind && !this.baseCards.get(kind)?.hidden) {
-        this.lockedPitch = null;
-        this.crossingSec = 0;
-        this.pitchKind = kind;
+        this.selectBasePitch(kind);
       }
       const special = SPECIAL_KINDS.find((k) => specialKey(k) === Number(e.key));
       if (special) this.pickSpecial(special);
@@ -1764,6 +1767,7 @@ export class GameView {
         this.spreadGuide.scale.setScalar(spread);
         this.breakTarget.visible = dx !== 0;
         this.breakTarget.position.x = -dx;
+        if (dx) this.breakTarget.scale.setScalar(1.25 + 0.2 * Math.sin(this.calloutMs / 160));
       }
     }
     // Base targets: while the person fields a live ball (any bag is a throw)
@@ -2483,6 +2487,18 @@ export class GameView {
     this.crossingSec = CALLOUT_TOTAL_MS / 1000;
   }
 
+  /** Show what a bend does before the first tap. Selecting the card
+   * suggests the blue target. Moving or tapping the field still chooses
+   * the actual aim, with the pitcher's usual accuracy. */
+  private selectBasePitch(kind: PitchKind): void {
+    this.lockedPitch = null;
+    this.crossingSec = 0;
+    this.pitchKind = kind;
+    if (!this.frame || this.net || this.controlMode === 'versus' || this.skill === 'allstar') return;
+    const { dx } = pitchPreview(this.character(this.frame.pitcherId), kind, this.storiesOn, this.frame.stamina);
+    this.spot = { x: -dx, y: this.breakTarget.position.y };
+  }
+
   /** The clock and the button commit exactly the same aim and pitch kind. */
   private deliverChoice(): void {
     this.inputs.pitch = {
@@ -3017,6 +3033,7 @@ export class GameView {
       applyFrame(this.refs, painted, this.throwChoiceTicks > 0 ? 0 : dt, this.pitchElapsed, this.draftProtected, {
         readability: this.screenCue === null,
         fieldingFocus: this.liveControl === 'field',
+        battingView: this.cue?.preset === 'BATTING',
         batAimHeightFt: this.humanBats ? this.inputs.swing?.aimHeightFt ?? this.aimHeightFt : undefined,
         holdElapsedSec,
         stealRun: this.stealRunView(),
@@ -3115,6 +3132,9 @@ export class GameView {
         this.advancePickoffRun(step);
         return;
       }
+      // Give the solo pitcher the full clock after the previous call.
+      // A player can still pitch immediately. Online clocks stay in sync.
+      if (this.reviewingCall && !this.inputs.pitch) return;
       this.windupElapsed += step;
       // A person gets until the pitch clock to choose. Once chosen (or timed
       // out), the complete visible delivery reaches RELEASE before the sim is
@@ -3338,6 +3358,7 @@ export class GameView {
       return;
     }
     const input = cameraInputFor(frame, holdElapsedSec, this.stealCam(frame));
+    input.humanBats = this.humanBats;
     this.applyCue(chooseCamera(input, this.cue ?? undefined, this.camera.aspect), dt);
   }
 
@@ -3467,9 +3488,7 @@ export class GameView {
     KINDS.forEach((kind, i) => {
       const card = pitchCard(kind, i + 1);
       bind(card, () => {
-        this.lockedPitch = null;
-        this.crossingSec = 0;
-        this.pitchKind = kind;
+        this.selectBasePitch(kind);
       });
       this.baseCards.set(kind, card);
       choices.appendChild(card);
@@ -3632,7 +3651,7 @@ export class GameView {
           hint = frame.juice ? `🔒 ${action} · NEED ${cost} JUICE · HAVE ${frame.juice[this.humanSide]}` : '🔒 NEED JUICE MODE';
         }
         if (!this.lockedPitch && left <= 3 && this.controlMode !== 'versus') hint = `👆 TAP NOW · AUTO PITCH IN ${left}`;
-        else hint += ` · ⏱ ${left}`;
+        else if (!this.reviewingCall) hint += ` · ⏱ ${left}`;
       } else if (frame.phase === 'live' && frame.play) {
         const runner = frame.play.runners.find(r => r.queued && !r.done);
         const route = controls.field ? fieldRouteHint(manualRoute(frame.play), frame.play.queuedThrow, this.safeAt) : '';
@@ -3667,6 +3686,8 @@ export class GameView {
           hint = '🏏 TAP AS THE RING CLOSES';
         }
       }
+      this.controlHintEl.classList.toggle('steal-alert',
+        controls.field && frame.phase === 'pitch' && !!frame.steal && this.inputs.throwDown === undefined);
       if (this.controlHintEl.textContent !== hint) this.controlHintEl.textContent = hint;
       this.controlHintEl.hidden = !hint;
       if (hint !== this.lastHint) {

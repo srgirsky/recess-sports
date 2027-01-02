@@ -89,6 +89,21 @@ it('clears the plate on the first frame after a cheer and marks a pitch behind S
     }
   }
   expect(obstructed).toBeGreaterThan(0);
+  // The outline above is a fallback. A human batting behind this helmet
+  // must see the actual delivery all the way from release to the plate.
+  applyFrame(refs, windup, 0, 0, undefined, { battingView: true });
+  scene.updateMatrixWorld(true);
+  eye.set(...RIGS.BATTING.eye);
+  for (const z of [0, 3, 6, 10, 15, 20, 30, 40]) {
+    for (const x of [-.8, 0, .8]) {
+      for (const y of z <= 3 ? [1.2, 2, 2.7] : [3, 5, 7]) {
+        const path = new Vector3(x, y, z).sub(eye);
+        ray.far = path.length();
+        ray.set(eye, path.normalize());
+        expect(ray.intersectObject(scene, true).length, 'blocked pitch at ' + [x, y, z]).toBe(0);
+      }
+    }
+  }
   const marker = pitchMarker(new SphereGeometry());
   const outline = marker.children.filter(c => c instanceof Mesh && c.material.side === BackSide);
   // Even the smallest 14px pitch has two visible pixels of each colour.

@@ -36,7 +36,7 @@
  */
 export const CAMERA_FAR_FT = 1600;
 
-export type CameraPreset = 'PITCH' | 'PITCH_HERO' | 'PLAY' | 'FIELD' | 'DEEP' | 'BANG' | 'HOMER';
+export type CameraPreset = 'PITCH' | 'BATTING' | 'PITCH_HERO' | 'PLAY' | 'FIELD' | 'DEEP' | 'BANG' | 'HOMER';
 
 /**
  * ★ THE FINDING THAT SPLITS `FIELD` FROM `PLAY`.
@@ -88,7 +88,7 @@ export interface CameraRig {
 /**
  * The preset rigs.
  *
- * PITCH is the behind-the-catcher view every pitch plays out in — the TV angle,
+ * PITCH is the behind-the-catcher view for the mound and spectators — the TV angle,
  * and v1's `BattingView` rig without the hand-placed backdrop. FIELD is the
  * play camera. Note FIELD sits BEHIND home (negative z) looking out, which is
  * the classic looking-across-the-yard framing.
@@ -136,6 +136,10 @@ export const RIGS: Record<CameraPreset, CameraRig> = {
   // rather than with distance. The eye stays offset 7.5 for the reason above
   // it; occlusion is angular and no amount of dolly or lens changes that.
   PITCH: { eye: [7.5, 5, -16], target: [0, 3.2, 0], fov: 34 },
+  // The offset TV shot puts the incoming ball behind the batter’s
+  // helmet. A player at bat looks down the lane from just above the
+  // catcher’s shoulder, with a wider lens to keep the whole zone and bat.
+  BATTING: { eye: [1.2, 5.6, -10], target: [0, 2.55, 1], fov: 52 },
   PITCH_HERO: { eye: [3.6, 4.4, -11], target: [0, 2.6, 2], fov: 36 },
   // ★ SOLVED, not chosen. See FIELD_SOLVE below and cameraCues.test.ts.
   // The ESTABLISHING shot: conforms to `geometry.fieldScale`, shows the whole
@@ -210,6 +214,8 @@ export interface CameraCue {
 }
 
 export interface CameraInput {
+  /** Hold the batting view from windup through the pitch and its verdict. */
+  humanBats?: boolean;
   phase: 'pitch' | 'contact' | 'live' | 'between';
   /** Ball position, ft. */
   ball?: [number, number, number];
@@ -373,6 +379,15 @@ export function chooseCamera(input: CameraInput, prev?: CameraCue, aspect = 4 / 
   }
 
   if (input.phase === 'pitch' || input.phase === 'between') {
+    if (input.humanBats) {
+      const { target, fov } = RIGS.BATTING;
+      const halfAngle = fov * Math.PI / 360;
+      return {
+        preset: 'BATTING', focus: [...target],
+        fov: aspect < 1 ? Math.atan(Math.tan(halfAngle) / aspect) * 360 / Math.PI : fov,
+        transition: prev?.preset === 'BATTING' ? { blendMs: 0 } : 'cut',
+      };
+    }
     // Keep the offset eye that clears the catcher. As the window narrows
     // from 4:3 to square, aim a little toward the mound (mirrored sim x).
     // Below square, preserve the horizontal span by widening the vertical
