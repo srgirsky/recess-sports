@@ -105,6 +105,7 @@ including behavior seen only with a clock driver or a simulated device.
 | 94 | 3D | Try a big batter in portrait and landscape. Track the ball from the hand to the box. On defense, wait out a call before timing the eight seconds. Pick a Curve, try the blue center target and then deliberately aim wide. |
 | 95 | 3D | Follow a sharp chop that hops over first. The initial marker should point toward a fielder who can reach the ball at glove height. Compare with a real pop fly and a routine roller. |
 | 96 | Classic | Start Dev on the mound. Mix good and perfect releases with two strikes, then compare with another pitcher. Note how many balls reach a fielder. Check a fly out, a force and both team names on the final score. |
+| 97 | Classic | Hit the wall against an ordinary center fielder. Watch for a cutoff and a safe first base. Compare a strong arm and a shallow grounder. Check the automatic run to first, then queue and cancel second. |
 
 ## First-look UI review
 

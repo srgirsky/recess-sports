@@ -1133,6 +1133,18 @@ describe('live play: the cutoff relay (CPU defense)', () => {
     expect(bat.from).toBeGreaterThanOrEqual(2); // at least a double
   });
 
+  it('keeps the cutoff on a wall hit even when the center fielder could run into direct range during the gather', () => {
+    const initial = startLivePlay({
+      mode: 'offense', launch: { ...gapLanded, landing: { x: 550, y: 201 } },
+      batter: { charId: 'bat', speed: 5 }, baseRunners: [], outs: 0,
+      defense: DEFENSE.map(f => ({ ...f, speed: 7 })), params: main,
+    });
+    const { events } = runPlay(initial, main, () => ({}), () => 0.5, 20);
+    expect(events).toContainEqual({ t: 'carom' });
+    expect(events.some(e => e.t === 'relay')).toBe(true);
+    expect(events).toContainEqual({ t: 'safe', base: 1, runner: 'bat' });
+  });
+
   it('marks only a genuine automatic relay turn and clears the reason on a return tap', () => {
     const s = startLivePlay({
       mode: 'offense', launch: gapLanded, batter: { charId: 'bat', speed: 5 },

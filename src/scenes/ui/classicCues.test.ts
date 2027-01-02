@@ -199,6 +199,10 @@ describe('Classic action prompts', () => {
 
   it('pairs extra-base risk with the available tap, including a queued turn', () => {
     const risk = { base: 2, risky: true };
+    const batter = { startBase: 0, from: 0, to: 1, done: null, returning: false } as const;
+    expect(pathPrompt(undefined, [batter], false, false, risk)).toContain('AUTO TO 1ST');
+    expect(pathPrompt(1, [{ ...batter, queued: true }], false, false, risk)).toContain('TAP 1ST TO STOP');
+    expect(pathPrompt(undefined, [{ ...batter, from: 1 }], false, false, risk)).toContain('TAP PATH TO TRY');
     expect(pathPrompt(undefined, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP PATH TO TRY/);
     expect(pathPrompt(1, [], false, false, risk)).toMatch(/2ND IS RISKY.*TAP 1ST TO STOP/);
     expect(pathPrompt(undefined, [], false, false, { base: 4, risky: false })).toMatch(/ROOM FOR HOME.*TAP PATH TO GO/);

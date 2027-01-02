@@ -146,6 +146,10 @@ export function pathPrompt(
   if (advice?.risky && next !== undefined) return `${bagName(advice.base)} IS RISKY · TAP ${bagName(next)} TO STOP`;
   if (next !== undefined) return `${bagName(next)} THEN ${bagName(next + 1)}  ·  TAP ${bagName(next)} TO STOP`;
   const auto = runners.find(r => r.autoAdvance && !r.done && !r.returning && !r.tagging && r.from < r.to);
+  if (!auto && advice?.risky && advice.base === 2 &&
+      runners.some(r => !r.done && r.from === 0 && r.to === 1)) {
+    return 'AUTO TO 1ST · NO TAP NEEDED';
+  }
   if (!auto && advice) return advice.risky
     ? `${bagName(advice.base)} IS RISKY · TAP PATH TO TRY`
     : `ROOM FOR ${bagName(advice.base)} · TAP PATH TO GO`;

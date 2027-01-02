@@ -4223,3 +4223,10 @@ before the corner and deception checks. On two strikes a computer batter
 now protects against that combination. Dev keeps his contact advantage,
 a real miss stays a miss and the umpire still judges the actual crossing.
 The adjustment only applies to computer batters facing aimed pitches.
+
+A third Classic game revealed three outs at first after the ball bounced
+off the wall. An ordinary outfielder could start chasing the batter during
+the throwing delay, cross the cutoff threshold and throw directly to first.
+The fielder now stays put for the relay on a deep pickup. Strong arms can
+still throw straight to the bag. While the batter races to first, a risky
+extra base now prompts a reminder that the first leg is automatic.

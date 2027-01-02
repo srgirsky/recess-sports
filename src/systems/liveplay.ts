@@ -713,7 +713,11 @@ function moveFielders(
     s.mode === 'offense' &&
     params.manualBaserunning &&
     s.ball.phase === 'held' &&
-    s.ball.heldBy !== null
+    s.ball.heldBy !== null &&
+    // A deep pickup commits the ordinary arm to a cutoff. Starting a tag
+    // chase during the gather can carry them inside the relay boundary
+    // before the throw decision, even on a ball off the center-field wall.
+    (cannonOf(s.fielders[s.ball.heldBy]) > 1 || !shouldRelay(s, params))
   ) {
     const carrier = s.fielders[s.ball.heldBy];
     let target: RunnerState | null = null;
