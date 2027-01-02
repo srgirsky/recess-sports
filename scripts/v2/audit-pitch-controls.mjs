@@ -227,14 +227,33 @@ try {
     if (when !== 'automatic') assert.ok(flight.ticks < 75, 'Manual choice must skip the remaining wait');
     assert.match(await hint.innerText(), flight.base === 2 ? /2ND/ : /1ST/);
     assert.equal(await page.locator('.field-throws button[aria-pressed="true"]').innerText(), flight.base === 2 ? '2ND' : '1ST');
-    const caught = await page.evaluate(() => {
+    const receipt = await page.evaluate(async () => {
+      const { basePos } = await import('/src/v2/sim/field.ts');
+      const { reachFt } = await import('/src/v2/sim/athletes.ts');
+      const g = __spike;
+      const { target, arrivesAtSec } = g.frame.play.throw;
+      const bag = basePos(target.base);
       for (let i = 0; i < 120; i++) {
-        const play = __spike.devStepFixedClock(1)?.play;
-        if (!play?.throw) return play?.heldBy != null;
+        const play = g.devStepFixedClock(1)?.play;
+        if (!play || play.elapsedSec < arrivesAtSec && !play.throw) break;
+        if (play.throw) continue;
+        // A throw to an uncovered bag lands on the dirt. Check the actual
+        // location and recovery as well as a clean catch on a covered bag.
+        const at = play.heldBy === null ? play.ball.p : play.fielders[play.heldBy].p;
+        const distance = Math.hypot(at.x - bag.x, at.z - bag.z);
+        if (play.heldBy !== null) return { caught: true, onTarget: distance <= reachFt() };
+        if (play.ballPhase !== 'atRest' || distance > 0.01) break;
+        for (let j = 0; j < 120; j++) {
+          const next = g.devStepFixedClock(1)?.play;
+          if (!next) break;
+          if (next.heldBy !== null) return { caught: false, onTarget: true };
+        }
+        break;
       }
-      return false;
+      throw Error('Throw ended without a catch or a pickup at its destination');
     });
-    assert.ok(caught, 'Check receipt ' + when);
+    assert.ok(receipt.onTarget, 'Ball reached the bag ' + when);
+    if (flight.base === 1) assert.ok(receipt.caught, 'First baseman caught the automatic throw');
   }
   console.log('3D throws on pickup, after a reaction delay and on timeout reached the selected bags.');
   await grounder();
