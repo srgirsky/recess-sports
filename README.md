@@ -48,7 +48,7 @@ can still play, but saves and preferences may disappear on reload.
   lineup, park and team colors. Automatic teams skip the draft vote tally.
   In both drafts, pick Winnie yourself if you want to try her walk-only
   challenge. Auto leaves her off your team unless you already picked her.
-  In 3D setup use **Park & Order** for the field, day or night, and batting order.
+  In 3D setup use **Park & Batting Order** for the field, day or night, and batting order.
   **Team** returns to colors, logos, difficulty and innings.
 - In 3D, move the pointer to aim, drag to field a ball, and tap a base to
   throw or send a runner. Narrow windows automatically widen the pitch
@@ -69,9 +69,15 @@ can still play, but saves and preferences may disappear on reload.
   pitcher throws for you.
 - On defense in 3D, follow the highlighted ball to the landing marker. Drag
   to help the named fielder. Pick a base on the field or the fixed diamond
-  before the pickup to queue a throw. A short arm can use a teammate
+  before the pickup to queue a throw. In solo play you can also wait for
+  the catch, then tap a base during the short countdown. Runners wait while
+  you choose. At zero your team handles the play. A short arm can use a teammate
   to relay the ball. Near an uncovered base the fielder runs it in.
   **Dive** is a separate button.
+- In Classic setup, **Fielding Mistakes** lets either team drop catches,
+  fumble pickups or throw wild on Medium and Hard. **Aim Pitches** lets you
+  pick a pitch and aim it. Keep that on to use **Aim Swings**. Turn both
+  off to play by timing alone. Tap **?** by a setting for a spoken explanation.
 - In Classic, turning a phone sideways gives you a bigger field. In portrait
   you can also use the large **Swing** or **Pitch** button below the field.
   On the lineup screen, select two names to swap batting order or two
@@ -218,7 +224,8 @@ Use Node 22.18+ and install the test browser once with `npx playwright install c
    changes to the seeded Classic path also compare `scripts/goldlog.browser.js`.
 4. Review the screenshots and traces. Retest the original gesture at normal
    speed on the affected screen sizes. For discoverability or feel, have a
-   fresh player try without hints. Record any untested devices or modes.
+   fresh player try without hints. Include the [first-look UI review](docs/playtests/GAMEPLAY.md#first-look-ui-review)
+   for controls and settings. Record any untested devices or modes.
 5. Fix failures and repeat the checks on the same revision. Attach the evidence
    and remaining uncertainties to the pull request.
 
@@ -228,7 +235,7 @@ and proxy players for 3D. It checks selected pitches against delivery,
 runner commands and cancellation, scores and restart behavior. It also checks
 shirt changes, half-inning cleanup, auto pitches, setup pages, batting cues
 and the player's highlight. The controls audit checks the field camera, all
-four base buttons, drag safety and the separate Dive action. Inspect
+four base buttons, throw delivery before and after pickup, drag safety and the separate Dive action. Inspect
 `.art-review/game-replays/` locally or the `game-replays` CI artifact.
 The separate batting and draft audits cover the delivered character models.
 

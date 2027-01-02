@@ -2884,9 +2884,24 @@ body:has(.screen--draft) .btn--log {
     var(--shadow);
 }
 
+.swatch.is-picked::after, .logo.is-picked::after {
+  content: '✓';
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  inline-size: 1.15rem;
+  border: 0.12rem solid var(--outline);
+  border-radius: 50%;
+  background: var(--gold);
+  font-size: 0.85rem;
+  line-height: 1.15rem;
+}
+
 /* ---- Game length: innings and approximate minutes ---- */
 .team-row--length {
   gap: var(--s2);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 /* Field select as a physical clubhouse viewing station: a wood shelf carrying
@@ -2966,8 +2981,8 @@ body:has(.screen--draft) .btn--log {
   letter-spacing: 0.08em;
 }
 .length__mins {
-  font-size: 0.62rem;
-  opacity: 0.75;
+  font-size: 0.82rem;
+  font-weight: 500;
 }
 
 /*
@@ -2983,7 +2998,35 @@ body:has(.screen--draft) .btn--log {
 
 /* Skill level — the time chips' language, one picture per level. */
 .team-row--skill {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s2);
+}
+.setup-choice {
+  display: grid;
+  inline-size: min(100%, 44rem);
+  align-items: center;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--s3);
+}
+.team-row__label {
+  margin: 0;
+  text-align: end;
+  font-size: 1.1rem;
+  line-height: 1;
+  text-shadow: 0 0.12rem var(--outline), 0 0 0.25rem var(--ink);
+}
+.setup-choice .skillchip, .setup-choice .length {
+  padding: var(--s1);
+  opacity: 1;
+}
+.skillchip .timechip__label { font-size: 0.78rem; }
+.skillchip__hint {
+  text-wrap: balance;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0;
 }
 
 /* The right-edge stickers while a pitch is coming — STEAL and BUNT for the
@@ -3137,8 +3180,7 @@ body:has(.screen--draft) .btn--log {
   .team-actions .btn { padding-inline: var(--s2); letter-spacing: 0; }
   .screen--team .team-actions { gap: var(--s2); }
   .team-actions .btn--hero { font-size: 1.1rem; }
-  .screen--team .length, .screen--team .skillchip { padding-inline: var(--s2); min-inline-size: var(--tap-min); }
-  .screen--team .team-row--skill, .screen--team .team-row--length { gap: var(--s2); }
+  .screen--team .length, .screen--team .skillchip { min-inline-size: var(--tap-min); }
 }
 
 .draft-browse {
@@ -3178,30 +3220,36 @@ body:has(.screen--draft) .btn--log {
 .screen--team .setup-page[hidden] { display: none; }
 .screen--team .screen-scroll { align-content: safe center; }
 .screen--team .setup-switch {
-  max-inline-size: 8em;
-  white-space: normal;
+  max-inline-size: 14rem;
   line-height: 1.08;
 }
-@media (max-height: 540px) {
+.setup-switch__venue {
+  display: block;
+  margin-block-start: var(--s1);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+@media (max-width: 549px) {
+  .setup-choice { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .team-row__label { text-align: center; }
+  .setup-choice .team-row { gap: var(--s2); }
+  .screen--team .setup-switch { max-inline-size: 7.5rem; }
+  .skillchip .timechip__label { font-size: 0.7rem; }
+}
+@media (max-height: 640px) {
   .screen--team { gap: var(--s1); padding-block: var(--s1); }
+  .screen--team .setup-page:not([hidden]) { gap: var(--s2); }
+  .screen--team .screen-scroll { padding-block: var(--s1); }
+}
+@media (max-height: 640px) and (max-width: 570px) {
+  .screen--team .draft-head__title { padding-block: var(--s1); }
+  .setup-choice { gap: var(--s1); }
+}
+@media (max-height: 540px) {
   .screen--team .draft-head { display: flex; justify-content: center; gap: var(--s3); flex-wrap: wrap; }
   .screen--team .team-name { font-size: 1.35rem; }
-  .screen--team .setup-page:not([hidden]) { gap: var(--s2); }
   .screen--team .team-row { padding-block: 0; }
   .screen--team .team-row--venue { padding-block: var(--s2); }
-}
-@media (min-width: 550px) and (max-height: 410px) {
-  .screen--team .setup-page--game:not([hidden]) {
-    grid-template-columns: 55fr 45fr;
-    align-items: center;
-  }
-  .setup-page--game .team-row { gap: var(--s1); }
-  .setup-page--game .team-row:nth-child(n + 3) {
-    max-inline-size: calc(4 * var(--tap-min) + 3 * var(--s2));
-    gap: var(--s1) var(--s2);
-  }
-  .setup-page--game .team-row--length { grid-column: 1; grid-row: 2; }
-  .setup-page--game .length, .setup-page--game .skillchip { min-inline-size: var(--tap-min); padding-inline: var(--s2); }
 }
 @media (min-width: 500px) and (max-height: 410px) {
   .screen--team .setup-page--park:not([hidden]) {
@@ -3213,9 +3261,18 @@ body:has(.screen--draft) .btn--log {
   .setup-page--park .team-row--order { justify-self: start; }
   .setup-page--park .team-row--venue { grid-column: 1 / -1; gap: var(--s1); }
 }
+/* On a short phone the first row sits beside the mute button. */
+@media (min-width: 550px) and (max-width: 739px) and (max-height: 375px) {
+  .setup-choice { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .setup-choice .team-row { column-gap: var(--s1); }
+  .team-row--skill { margin-inline-end: var(--tap-min); }
+  .team-row__label { font-size: 1rem; }
+  .skillchip .timechip__label { font-size: 0.7rem; }
+}
 @media (min-width: 550px) and (max-height: 350px) {
   .screen--team .screen-scroll { padding-block: 3px; }
-  .screen--team .setup-page--game:not([hidden]) { row-gap: 3px; }
+  .skillchip { grid-template-columns: auto auto; justify-content: center; column-gap: var(--s1); align-items: center; }
+  .skillchip__hint { grid-column: 1 / -1; }
   .screen--team .draft-head__title { font-size: 1.1rem; }
   .screen--team .team-actions button { padding-block: var(--s1); }
 }

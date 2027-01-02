@@ -528,7 +528,9 @@ const SCREENS = [
       document.querySelector('.screen--clubhouse .clubhouse-back')?.click();
       await new Promise((r) => setTimeout(r, 60));
       document.querySelector('.screen--title .btn--modes')?.click();
-      await new Promise((r) => setTimeout(r, 100));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--modes'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       // Lesson, two players, play a friend, batting, pitching, watch
       // (ModeScreen.ts EXTRA_MODES).
       return document.querySelectorAll('.mode-card').length === 6 ? 'ok' : 'no six-mode menu';
@@ -564,7 +566,9 @@ const SCREENS = [
     reach: `(async () => {
       // The lobby's BACK lands on the modes screen, whose BACK lands on the title.
       document.querySelector('.screen--lobby .mode-back')?.click();
-      await new Promise((r) => setTimeout(r, 60));
+      for (let tries = 0; tries < 100 && !document.querySelector('.screen--modes'); tries++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       document.querySelector('.screen--clubhouse .clubhouse-back')?.click();
       document.querySelector('.screen--modes .mode-back')?.click();
       await new Promise((r) => setTimeout(r, 100));

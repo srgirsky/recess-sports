@@ -161,20 +161,102 @@ try {
   // Freeze an actual loose ball. The camera and all throw buttons must
   // stay still while the player chooses. Grass alone is never a dive.
   await page.setViewportSize({ width: 880, height: 480 });
-  await page.goto(server.resolvedUrls.local[0] + 'v2/?play=1&seed=yard-playtest&proxy=1', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__spike?.frame, null, { polling: 100, timeout: 60000 });
-  await page.evaluate(() => {
-    const g = __spike;
-    g.devPaint(1);
-    for (let i = 0; i < 30000; i++) {
-      const f = g.devStepFixedClock(1);
-      if (f?.phase !== 'live' || !f.play || g.liveControl !== 'field' ||
-          f.play.elapsedSec < 0.2 || f.play.heldBy !== null || f.play.throw || f.play.trace.leftPark) continue;
+  const grounder = async () => {
+    await page.goto(server.resolvedUrls.local[0] + 'v2/?play=1&seed=yard-playtest&proxy=1', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__spike?.frame, null, { polling: 100, timeout: 60000 });
+    await page.evaluate(() => {
+      const g = __spike;
       g.devPaint(1);
-      if (document.querySelector('.field-throws:not([hidden])') && document.querySelector('.field-landing:not([hidden])')) return;
+      for (let i = 0; i < 30000; i++) {
+        const f = g.devStepFixedClock(1);
+        if (f?.phase !== 'live' || !f.play || g.liveControl !== 'field' ||
+            f.play.elapsedSec < 0.2 || f.play.heldBy !== null || f.play.throw || f.play.trace.leftPark) continue;
+        g.devPaint(1);
+        if (document.querySelector('.field-throws:not([hidden])') && document.querySelector('.field-landing:not([hidden])')) return;
+      }
+      throw new Error('No fieldable ball in the 3D control replay');
+    });
+  };
+  // The old control test stopped at earlyThrow on a frozen loose ball.
+  // A person waiting to see possession lost the buttons in 450 ms.
+  // Choose second deliberately here. Letting the CPU play gives first.
+  const second = page.locator('.field-throws button').nth(1);
+  const hint = page.locator('.control-hint');
+  for (const when of ['after pickup', 'during chase', 'automatic']) {
+    await grounder();
+    if (when === 'after pickup') {
+      await page.evaluate(() => {
+        const g = __spike;
+        for (let i = 0; i < 120; i++) {
+          const play = g.devStepFixedClock(1)?.play;
+          if (play?.heldBy == null) continue;
+          const pickup = play.elapsedSec;
+          g.devStepFixedClock(42); // 700 ms after possession
+          g.devPaint(1);
+          if (g.frame.play?.elapsedSec !== pickup) throw Error('The race ran during the throw decision');
+          return;
+        }
+        throw Error('No pickup on the first grounder');
+      });
+      assert.ok(await second.isEnabled());
+      assert.match(await hint.innerText(), /TAP A BASE.*AUTO/);
+      const box = await second.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    } else if (when === 'during chase') {
+      const box = await second.boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     }
-    throw new Error('No fieldable ball in the 3D control replay');
-  });
+    if (when !== 'automatic') {
+      await page.evaluate(() => { __spike.devStepFixedClock(1); __spike.devPaint(1); });
+      assert.equal(await second.getAttribute('aria-pressed'), 'true');
+      assert.match(await hint.innerText(), /2ND/);
+    }
+    const flight = await page.evaluate(() => {
+      const g = __spike;
+      for (let i = 1; i <= 180; i++) {
+        const play = g.devStepFixedClock(1)?.play;
+        if (!play) break;
+        if (play.throw) {
+          g.devPaint(1);
+          return { base: play.throw.target.base, ticks: i };
+        }
+      }
+      throw Error('Throw never left the glove');
+    });
+    assert.equal(flight.base, when === 'automatic' ? 1 : 2, when);
+    if (when !== 'automatic') assert.ok(flight.ticks < 75, 'Manual choice must skip the remaining wait');
+    assert.match(await hint.innerText(), flight.base === 2 ? /2ND/ : /1ST/);
+    assert.equal(await page.locator('.field-throws button[aria-pressed="true"]').innerText(), flight.base === 2 ? '2ND' : '1ST');
+    const receipt = await page.evaluate(async () => {
+      const { basePos } = await import('/src/v2/sim/field.ts');
+      const { reachFt } = await import('/src/v2/sim/athletes.ts');
+      const g = __spike;
+      const { target, arrivesAtSec } = g.frame.play.throw;
+      const bag = basePos(target.base);
+      for (let i = 0; i < 120; i++) {
+        const play = g.devStepFixedClock(1)?.play;
+        if (!play || play.elapsedSec < arrivesAtSec && !play.throw) break;
+        if (play.throw) continue;
+        // A throw to an uncovered bag lands on the dirt. Check the actual
+        // location and recovery as well as a clean catch on a covered bag.
+        const at = play.heldBy === null ? play.ball.p : play.fielders[play.heldBy].p;
+        const distance = Math.hypot(at.x - bag.x, at.z - bag.z);
+        if (play.heldBy !== null) return { caught: true, onTarget: distance <= reachFt() };
+        if (play.ballPhase !== 'atRest' || distance > 0.01) break;
+        for (let j = 0; j < 120; j++) {
+          const next = g.devStepFixedClock(1)?.play;
+          if (!next) break;
+          if (next.heldBy !== null) return { caught: false, onTarget: true };
+        }
+        break;
+      }
+      throw Error('Throw ended without a catch or a pickup at its destination');
+    });
+    assert.ok(receipt.onTarget, 'Ball reached the bag ' + when);
+    if (flight.base === 1) assert.ok(receipt.caught, 'First baseman caught the automatic throw');
+  }
+  console.log('3D throws on pickup, after a reaction delay and on timeout reached the selected bags.');
+  await grounder();
   const positions = () => page.locator('.field-throws button').evaluateAll(nodes => nodes.map(n => {
     const r = n.getBoundingClientRect();
     return [r.x + r.width / 2, r.y + r.height / 2];

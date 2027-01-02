@@ -49,7 +49,7 @@ import {
   type TeamIdentity,
 } from '../systems/team';
 import { ResultScreen } from './ui/screens/ResultScreen';
-import { resultModel } from './ui/resultModel';
+import { resultModel, versusHeadline } from './ui/resultModel';
 import { Sound } from './ui/Sound';
 import { MuteButton } from './ui/MuteButton';
 import type { SessionLog } from './ui/sessionLog';
@@ -60,7 +60,6 @@ import { makeRng } from './sim/rng';
 import { getGamesPlayed, readPickRates, recordGamePlayed } from '../systems/picklog';
 import { getAlbum, recordAlbumGame, recordTrophy } from '../systems/album';
 import type { GameResult } from './sim/game';
-import { clubhouseModel } from './ui/clubhouseModel';
 import {
   clearSeason,
   getSeason,
@@ -78,7 +77,7 @@ import {
   saveCustomPlayer,
   type CustomPlayerProfile,
 } from './ui/customPlayer';
-import { EXTRA_MODES, ModeScreen, versusHeadline, type ExtraModeId } from './ui/screens/ModeScreen';
+import type { ExtraModeId, ExtraMode } from './ui/screens/ModeScreen';
 import type { Character } from '../data/types';
 
 export class App {
@@ -351,7 +350,7 @@ export class App {
   private async showClubhouse(): Promise<void> {
     const room = await this.loadRoom('🏠', 'CLUBHOUSE', () => import('./ui/screens/ClubhouseScreen'));
     if (!room) return;
-    const { ClubhouseScreen } = room;
+    const { ClubhouseScreen, clubhouseModel } = room;
     this.game.setScreenCue('PITCH_HERO');
     const rosterOrder = ROSTER.map((c) => c.id);
     this.router.show(
@@ -390,18 +389,21 @@ export class App {
   }
 
   /** Pickup stays one tap away; focused practice and watch live behind this door. */
-  private showModes(): void {
+  private async showModes(): Promise<void> {
+    const room = await this.loadRoom('⚾', 'MORE GAMES', () => import('./ui/screens/ModeScreen'));
+    if (!room) return;
+    const { ModeScreen } = room;
     this.game.setScreenCue('PLAY');
-    this.router.show(new ModeScreen((mode) => void this.startExtraMode(mode), () => this.showTitle()));
+    this.router.show(new ModeScreen((option) => void this.startExtraMode(option), () => this.showTitle()));
   }
 
-  private async startExtraMode(mode: ExtraModeId): Promise<void> {
+  private async startExtraMode(option: ExtraMode): Promise<void> {
+    const mode = option.id;
     if (mode === 'online') return this.showLobby();
     this.activeMode = mode;
     this.seasonDraft = false;
     this.seasonGame = null;
     this.season = null;
-    const option = EXTRA_MODES.find((entry) => entry.id === mode)!;
     this.game.setControlMode(option.controls);
     // Practice is one inning; pass and play is a real (short) game.
     this.innings = mode === 'versus' ? DEFAULT_INNINGS : 1;

@@ -89,7 +89,7 @@ export function classicTips(
     );
   } else {
     tips.push(...(role === 'field' ? [field, pitch] : [pitch, field]));
-    tips.push(['⚾ Throw now', 'Hold the green base right away. If you wait for the auto throw, the runner may already be safe. Oopsies can send a throw wide.']);
+    tips.push(['⚾ Throw now', 'Hold the green base right away. If you wait for the auto throw, the runner may already be safe.' + (features.errors ? ' Fielding mistakes can send a throw wide.' : '')]);
     tips.push(['⚾ Auto pitch', features.pitchSelection
       ? `Each pitch gets ${FLOW.PITCH_CLOCK_MS / 1000} seconds to aim. At zero we aim for the middle. Miss the tap? Your pitcher throws for you.`
       : 'Missed the tap? Your pitcher throws for you. The batter can still hit it.']);

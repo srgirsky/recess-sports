@@ -29,13 +29,13 @@ import type { Skill } from '../../sim/assist';
 
 /**
  * How hard, as a picture: a chick for T-BALL up to a star. The sim owns what
- * each level does (`sim/assist.ts`); the chip only names it.
+ * each level does (`sim/assist.ts`). The hint gives one reason to pick it.
  */
-export const SKILL_OPTIONS: ReadonlyArray<{ id: Skill; icon: string; label: string }> = [
-  { id: 'tball', icon: '🐣', label: 'T-BALL' },
-  { id: 'rookie', icon: '🧢', label: 'ROOKIE' },
-  { id: 'normal', icon: '⚾', label: 'NORMAL' },
-  { id: 'allstar', icon: '⭐', label: 'ALL-STAR' },
+export const SKILL_OPTIONS: ReadonlyArray<{ id: Skill; icon: string; label: string; hint: string }> = [
+  { id: 'tball', icon: '🐣', label: 'T-BALL', hint: 'Lots of swing help' },
+  { id: 'rookie', icon: '🧢', label: 'ROOKIE', hint: 'Some swing help' },
+  { id: 'normal', icon: '⚾', label: 'NORMAL', hint: 'Rivals can steal' },
+  { id: 'allstar', icon: '⭐', label: 'ALL-STAR', hint: 'Rivals hit better' },
 ];
 
 /** Every playable geometry must have one reachable, icon-first chip. */
@@ -125,7 +125,7 @@ export class TeamScreen implements Screen {
       b.setAttribute('aria-label', `${choice.label}, ${choice.innings} innings, about ${choice.minutes} minutes`);
       b.append(
         el('span', 'length__label', `${choice.innings} INNINGS`),
-        el('span', 'length__mins', `${choice.label} · ~${choice.minutes} min`)
+        el('span', 'length__mins', `~${choice.minutes} min`)
       );
       lengths.appendChild(b);
     }
@@ -164,7 +164,10 @@ export class TeamScreen implements Screen {
       const b = button('', () => this.setSkill(k.id), 'timechip skillchip');
       b.dataset.skill = k.id;
       b.setAttribute('aria-label', k.label);
-      b.append(el('span', 'timechip__icon', k.icon), el('span', 'timechip__label', k.label));
+      const hint = el('span', 'skillchip__hint', k.hint);
+      hint.id = `skill-hint-${k.id}`;
+      b.setAttribute('aria-describedby', hint.id);
+      b.append(el('span', 'timechip__icon', k.icon), el('span', 'timechip__label', k.label), hint);
       skills.appendChild(b);
     }
 
@@ -175,7 +178,7 @@ export class TeamScreen implements Screen {
       ['T-Ball', 'Fastballs down the middle. Lots of swing help. Rivals won’t steal.'],
       ['Rookie', 'Mixed pitches and some swing help. Rivals won’t steal.'],
       ['Normal', 'Aim at gold arrows. Pink arrows mean wait. Watch for steals!'],
-      ['All-Star', 'Tougher hitters. Pitches aimed at the edges of the box.'],
+      ['All-Star', 'Rivals can steal, hit better and pitch near the edges of the box.'],
       ['Pitching', 'Tap blue for a pitch that bends. Otherwise tap the box. Bigger pink rings mean less control. At zero, your pitcher throws for you.'],
       ['Game length', 'Minutes are an estimate. A tie can add extra innings.'],
       ['Team name', 'Pick a jersey color and a logo to name your team.'],
@@ -192,17 +195,28 @@ export class TeamScreen implements Screen {
     const basics = el('div', 'setup-page setup-page--game');
     const extras = el('div', 'setup-page setup-page--park');
     extras.hidden = true;
-    const more = button('PARK & ORDER →', () => {
+    const showDestination = () => {
+      more.setAttribute('aria-expanded', String(!extras.hidden));
+      more.textContent = extras.hidden ? (this.onOrder ? 'PARK & BATTING ORDER\u00a0→' : 'PICK A PARK\u00a0→') : '← TEAM';
+      if (extras.hidden) {
+        const park = VENUE_OPTIONS.find((v) => v.id === this.venue)!;
+        more.appendChild(el('span', 'setup-switch__venue', `${park.icon} FIELD · ${park.label}`));
+      }
+    };
+    const more = button('', () => {
       extras.hidden = !extras.hidden;
       basics.hidden = !extras.hidden;
-      more.textContent = extras.hidden ? (this.onOrder ? 'PARK & ORDER →' : 'PARK →') : '← TEAM';
-      more.setAttribute('aria-expanded', String(!extras.hidden));
+      showDestination();
       scroll.scrollTop = 0;
     }, 'btn--small btn--quiet setup-switch');
-    if (!this.onOrder) more.textContent = 'PARK →';
-    more.setAttribute('aria-expanded', 'false');
+    showDestination();
     actions.append(help, button('⚾ PLAY BALL', () => this.onReady(this.choice), 'btn--hero'), more);
-    basics.append(skills, lengths, colours, logos);
+    basics.append(
+      choiceRow('How hard?', skills),
+      choiceRow('How long?', lengths),
+      choiceRow('Jersey color', colours),
+      choiceRow('Team logo', logos)
+    );
     extras.append(times);
     if (this.onOrder) {
       const order = el('div', 'team-row team-row--order');
@@ -275,6 +289,15 @@ export class TeamScreen implements Screen {
       mark(node, node.dataset.venue === this.venue);
     }
   }
+}
+
+function choiceRow(title: string, options: HTMLElement): HTMLElement {
+  const group = el('div', 'setup-choice');
+  const label = el('h2', 'team-row__label', title);
+  options.setAttribute('role', 'group');
+  options.setAttribute('aria-label', title);
+  group.append(label, options);
+  return group;
 }
 
 /**
