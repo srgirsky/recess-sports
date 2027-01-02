@@ -12,7 +12,9 @@ import { throwPreparationCue } from './actionCues';
 import { ROSTER, getCharacter } from '../../data/characters';
 import { autoAssign } from '../../systems/lineup';
 import { beginPlay, plannedThrow, stepPlay } from '../sim/play';
-import { VENUE_GEOMETRY } from '../sim/field';
+import { G } from '../sim/units';
+import { DEFENSE } from '../sim/params';
+import { basePos, VENUE_GEOMETRY } from '../sim/field';
 import { makeRng } from '../sim/rng';
 
 describe('overhand throwing',()=>{
@@ -94,15 +96,23 @@ describe('overhand throwing',()=>{
         expect(ballWorld().distanceTo(palm)).toBeLessThan(1e-6);
         // A resync replaces the throw object. Keep the offset from the
         // release hand and fade it smoothly to zero over a quarter flight.
-        const offset=refs.ball.position.clone().sub(new Vector3().copy(s.ball.p));
         const flight=s.throw!;
-        for(const progress of [.125,.25]){
-          const p={...s.ball.p,x:s.ball.p.x+40*progress};
-          const play:typeof s={...s,events:[],throw:{...flight},ball:{...s.ball,p},
-            elapsedSec:flight.releasedAtSec+(flight.arrivesAtSec-flight.releasedAtSec)*progress};
+        const from=new Vector3(flight.from.x,DEFENSE.CATCH_CENTRE_FT,flight.from.z);
+        const offset=refs.ball.position.clone().sub(from);
+        const to=flight.target.kind==='base'?basePos(flight.target.base):flight.target.at;
+        const end=new Vector3(to.x,DEFENSE.CATCH_CENTRE_FT,to.z);
+        const duration=flight.arrivesAtSec-flight.releasedAtSec;
+        // The reducer stores release and arrival, keeping the loose ball
+        // parked. Never move it by hand to make the renderer look correct.
+        for(const progress of [.125,.25,.5,.75,1]){
+          const play:typeof s={...s,events:[],throw:{...flight},
+            elapsedSec:flight.releasedAtSec+duration*progress};
           applyFrame(refs,{phase:'live',play} as LiveFrame,1/60);
-          const expected=new Vector3().copy(p).addScaledVector(offset,progress === .125 ? .5 : 0);
+          const expected=from.clone().lerp(end,progress);
+          expected.y+=G*duration*duration*progress*(1-progress)/2;
+          expected.addScaledVector(offset,progress === .125 ? .5 : 0);
           expect(refs.ball.position.distanceTo(expected)).toBeLessThan(1e-6);
+          expect(JSON.stringify(s)).toBe(before);
         }
         break;
       }

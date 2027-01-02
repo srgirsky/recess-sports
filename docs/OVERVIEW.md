@@ -4236,3 +4236,10 @@ Classic the Turbo button now appears during a race once the ball is on
 the ground, if the player can afford it. A tap speeds the distance left
 for everyone on this play. The existing pre-pitch choice still works.
 Buying early and tapping again costs nothing extra.
+
+A 3D throw to first was accepted and arrived while the baseball still
+appeared beside the left fielder. The loose ball stays at pickup during
+a throw. The renderer now draws the ball from the throw's release point
+to the base or relay target using its flight time and gravity. The HUD
+marker follows the same ball, and the controls check samples both on
+the way to the bag.

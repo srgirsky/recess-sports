@@ -244,12 +244,36 @@ try {
       const { basePos } = await import('/src/v2/sim/field.ts');
       const { reachFt } = await import('/src/v2/sim/athletes.ts');
       const g = __spike;
-      const { target, arrivesAtSec } = g.frame.play.throw;
+      const { target, from, releasedAtSec, arrivesAtSec } = g.frame.play.throw;
       const bag = basePos(target.base);
+      // A correct catch used to pass with the on-screen ball frozen at
+      // release. Check the real mesh and its visible marker mid-flight.
+      const marker = () => {
+        const box = document.querySelector('.field-ball').getBoundingClientRect();
+        if (!box.width || !box.height) throw Error('Missing throw marker');
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const start = marker();
+      const mid = (releasedAtSec + arrivesAtSec) / 2;
+      let seen = false;
       for (let i = 0; i < 120; i++) {
         const play = g.devStepFixedClock(1)?.play;
         if (!play || play.elapsedSec < arrivesAtSec && !play.throw) break;
-        if (play.throw) continue;
+        if (play.throw) {
+          if (!seen && play.elapsedSec >= mid) {
+            g.devPaint(1);
+            const at = g.refs.ball.position;
+            const f = (play.elapsedSec - releasedAtSec) / (arrivesAtSec - releasedAtSec);
+            const expectedX = from.x + (bag.x - from.x) * f;
+            const expectedZ = from.z + (bag.z - from.z) * f;
+            if (Math.hypot(at.x - expectedX, at.z - expectedZ) > 0.01) throw Error('Ball missed its mid-flight position');
+            const now = marker();
+            if (Math.hypot(start.x - now.x, start.y - now.y) < 2) throw Error('Throw marker stayed at release');
+            seen = true;
+          }
+          continue;
+        }
+        if (!seen) throw Error('No mid-flight paint');
         // A throw to an uncovered bag lands on the dirt. Check the actual
         // location and recovery as well as a clean catch on a covered bag.
         const at = play.heldBy === null ? play.ball.p : play.fielders[play.heldBy].p;

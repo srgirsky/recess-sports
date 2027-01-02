@@ -107,6 +107,7 @@ including behavior seen only with a clock driver or a simulated device.
 | 96 | Classic | Start Dev on the mound. Mix good and perfect releases with two strikes, then compare with another pitcher. Note how many balls reach a fielder. Check a fly out, a force and both team names on the final score. |
 | 97 | Classic | Hit the wall against an ordinary center fielder. Watch for a cutoff and a safe first base. Compare a strong arm and a shallow grounder. Check the automatic run to first, then queue and cancel second. |
 | 98 | Classic | With enough juice, let a liner drop. Tap Turbo twice during the run. Check that the runners speed up without jumping, the meter drops once, and the next batter starts without a boost. Repeat with Turbo bought before the pitch. |
+| 99 | 3D | Throw from the outfield to first, then watch a relay. Track the baseball and ring from the hand through mid-flight to the receiver. Check the replay and confirm there is no jump from the pickup spot to the bag. |
 
 ## First-look UI review
 
